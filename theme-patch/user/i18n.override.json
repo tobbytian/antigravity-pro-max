@@ -4955,5 +4955,22 @@
   "Account privacy": "账号隐私",
   "Continuing automations": "持续自动化任务",
   "Continuing automation": "持续自动化任务",
-  "Context quota": "上下文配额"
+  "Context quota": "上下文配额",
+  "Configure global network secrets and environment variables for your cloud environments.": "为您的云端环境配置全局网络密钥和环境变量。",
+  "Network secrets": "网络密钥",
+  "+ Add secret": "+ 添加密钥",
+  "Add secret": "添加密钥",
+  "Never exposed inside your environment. Injected by the proxy only on requests to allowed hosts.": "不会在环境内部暴露，仅由代理在发往允许主机的请求中注入。",
+  "No global network secrets saved yet.": "尚未保存任何全局网络密钥。",
+  "Environment variables": "环境变量",
+  "+ Add variable": "+ 添加变量",
+  "Add variable": "添加变量",
+  "Available directly inside your environment. Code running in the environment can read these values.": "在环境内部直接可用，环境中运行的代码可以读取这些值。",
+  "No global environment variables saved yet.": "尚未保存任何全局环境变量。",
+  "Hide name and email": "隐藏姓名和电子邮件",
+  "Hide your name, email, and profile photo from the greeting, settings, and feedback screens.": "在欢迎页、设置和反馈界面中隐藏您的姓名、电子邮件和头像。",
+  "Upgrade to AI Ultra": "升级至 AI Ultra",
+  "Cloud Agents Data": "云端智能体数据",
+  "Delete all Cloud Agents data": "删除所有云端智能体数据",
+  "Permanently delete your cloud conversations, projects, scheduled tasks, connected plugins and settings. Data in the desktop app and your Google account are not affected.": "永久删除您的云端对话、项目、定时任务、已连接的插件和设置。桌面应用中的数据和您的 Google 账号不受影响。"
 }

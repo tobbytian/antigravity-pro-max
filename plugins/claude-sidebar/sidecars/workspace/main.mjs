@@ -987,11 +987,6 @@ async function detectWindowsShells() {
 
 async function launchWindowsTerminal(workspacePath, command = '', preferred = 'auto') {
   const shells = await detectWindowsShells();
-  const safePath = workspacePath.replace(/'/g, "''");
-  const psInit = command
-    ? `Set-Location -LiteralPath '${safePath}'; ${command}`
-    : `Set-Location -LiteralPath '${safePath}'`;
-
   const useShell =
     preferred === 'powershell'
       ? 'powershell.exe'
@@ -1000,20 +995,47 @@ async function launchWindowsTerminal(workspacePath, command = '', preferred = 'a
         : (shells.hasPwsh ? 'pwsh.exe' : 'powershell.exe');
 
   const useWt = preferred === 'wt' ? shells.hasWt : (preferred === 'auto' && shells.hasWt);
+  const encodedCmd = command ? Buffer.from(command, 'utf16le').toString('base64') : '';
+  const baseEnv = {
+    ...process.env,
+    AG_TERM_DIR: workspacePath,
+    AG_TERM_SHELL: useShell,
+    AG_TERM_ENC: encodedCmd,
+  };
+
+  const runStartProcess = async (script) => {
+    await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      env: baseEnv,
+      timeout: 8000,
+      windowsHide: true,
+    });
+  };
 
   if (useWt) {
-    const args = ['-d', workspacePath, useShell, '-NoExit'];
-    if (command) args.push('-Command', psInit);
-    spawn('wt.exe', args, { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    return { ok: true, shell: `wt+${useShell}` };
+    const wtScript = `
+      $argList = @('-d', '.', $env:AG_TERM_SHELL, '-NoExit')
+      if ($env:AG_TERM_ENC) { $argList += @('-EncodedCommand', $env:AG_TERM_ENC) }
+      Start-Process -FilePath 'wt.exe' -WorkingDirectory $env:AG_TERM_DIR -ArgumentList $argList -ErrorAction Stop
+    `;
+    try {
+      await runStartProcess(wtScript);
+      return { ok: true, shell: `wt+${useShell}` };
+    } catch {
+      // wt.exe 启动失败时自动回退至直接拉起 PowerShell
+    }
   }
 
-  spawn('cmd.exe', ['/c', 'start', useShell, '-NoExit', '-Command', psInit], {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true,
-  }).unref();
-  return { ok: true, shell: useShell };
+  const shScript = `
+    $argList = @('-NoExit')
+    if ($env:AG_TERM_ENC) { $argList += @('-EncodedCommand', $env:AG_TERM_ENC) }
+    Start-Process -FilePath $env:AG_TERM_SHELL -WorkingDirectory $env:AG_TERM_DIR -ArgumentList $argList -ErrorAction Stop
+  `;
+  try {
+    await runStartProcess(shScript);
+    return { ok: true, shell: useShell };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Failed to launch Windows terminal' };
+  }
 }
 
 let serversScanCache = { at: 0, servers: [] };
@@ -1165,7 +1187,8 @@ async function runWorkspaceScript({ workspacePath, scriptName, runner = '' }) {
   try {
     if (process.platform === 'win32') {
       const preferred = readSettings().sidebar.terminal;
-      await launchWindowsTerminal(workspacePath, runCmd, preferred);
+      const launched = await launchWindowsTerminal(workspacePath, runCmd, preferred);
+      if (!launched?.ok) return { ok: false, error: launched?.error || 'Failed to launch script' };
     } else {
       spawn('x-terminal-emulator', ['-e', chosenRunner, 'run', name], { cwd: workspacePath, detached: true, stdio: 'ignore' }).unref();
     }
@@ -1367,7 +1390,8 @@ async function openExternalTarget(target, kind = 'folder') {
     if (kind === 'terminal') {
       if (process.platform === 'win32') {
         const preferred = readSettings().sidebar.terminal;
-        await launchWindowsTerminal(val, '', preferred);
+        const launched = await launchWindowsTerminal(val, '', preferred);
+        if (!launched?.ok) return { ok: false, error: launched?.error || 'Failed to open terminal' };
       } else if (process.platform === 'darwin') {
         spawn('open', ['-a', 'Terminal', val], { detached: true, stdio: 'ignore' }).unref();
       } else {

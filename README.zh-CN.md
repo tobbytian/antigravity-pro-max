@@ -1,138 +1,146 @@
 <div align="center">
 
-# Anti Pro Max
+# Antigravity Pro Max
 
-Google Antigravity 桌面端模块化增强套件——不修改官方二进制文件，提供 8 套主题、Claude 风格对话进度与工作台、可切换原生中文思考、后台提示音与实时配额条。
+**为 Google Antigravity 桌面端打造的模块化体验套件。重塑界面质感、长任务可见性与右侧研发工作台——全程零二进制修改。**
 
-[English](./README.md) · 简体中文 · [安装](#安装) · [模块](#模块) · [工作原理](#工作原理)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-475569?style=flat-square)](#快速开始)
+[![Antigravity](https://img.shields.io/badge/Antigravity-v2.38.0-334155?style=flat-square)](#快速开始)
+[![Architecture](https://img.shields.io/badge/architecture-零二进制修改-0f766e?style=flat-square)](#设计边界与安全承诺)
+[![License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](./LICENSE)
+
+[English](./README.md) · 简体中文 · [快速开始](#快速开始) · [核心体验](#核心体验) · [模块清单](#模块清单) · [设计边界](#设计边界与安全承诺)
 
 <br />
 
-<!-- 展示图 1：主界面全景图或 30s 演示 GIF（建议 16:9，展示主题 + Claude 风格任务进度 + 右侧工作台 + 配额条） -->
-<img src="./docs/assets/hero.png" alt="Anti Pro Max" width="100%" />
+<img src="./docs/assets/hero.jpg" alt="Antigravity Pro Max 实机工作区全景" width="100%" />
+
+<sub><i>Claude 暖纸主题实拍：交替式对话进度 · 右侧原生 4-Tab 工作台 · 左下角双进度配额条 · 单轮耗时与实时吞吐率 · 状态感知像素小宠</i></sub>
 
 </div>
 
 ---
 
-## 特性
+## 为什么做这个项目
 
-### 主题与视觉质感
-原生外观设置扩展为 8 选 1 切换，主窗口、右侧栏、左下角配额卡片与设置弹窗同步生效，各主题独立适配字体栈、圆角、边框与阴影：
+Google Antigravity 拥有强大的多工具 Agent 能力，但在高强度的日常研发中，默认客户端在“最后一公里”仍有明显割裂感：多步长任务常处于静默黑盒，查看 Git 变更或启停本地服务需要频繁切出窗口，原生排版质感与配额余量也缺乏直观掌控。
 
-- **Apple**：纯白画廊风格，卡片、右键菜单、发送按钮与侧边栏选中态采用半透明毛玻璃（Liquid Glass）与高光内描边，优先 `SF Pro`。
-- **Cursor**：`#F7F7F4` 暖纸画布、1px 细线扁平层级、`#F54E00` 强调色，代码区锁定 `JetBrains Mono`。
-- **Notion**：暖白文档质感、`#0075DE` 结构蓝、轻量多层微影与 `Inter` 排版层级。
-- **更多预设**：`Claude`、`Morandi`、`暖纸深色`、`Onyx 深色` 与 `Antigravity 原版`。
-
-<!-- 展示图 2：主题对比图（建议 2×2 拼接：Apple / Cursor / Notion / 暖纸深色） -->
-<img src="./docs/assets/themes.png" alt="Themes" width="100%" />
-
-### 对话流、思考与多语言体验
-- **Claude 风格对话进度与任务展示**：通过规则块（`rules/AGENTS.md`）与主题样式协同，优化执行进度同步、任务步骤与多选确认卡片展示，长任务阶段清晰可读。
-- **可切换原生中文思考（`zh-thinking`）**：支持在客户端按需开关原生中文思考输出，思考链路直接以中文呈现。
-- **对话标题自动重命名**：按指定语言自动同步对话标题，避免历史记录中英混杂。
-- **深度中文界面补全（`i18n-supplement`）**：内置 7,000+ 条基础与 ACL 覆盖词典，适配至 Antigravity `v2.38.0`（含季节性装饰、账号隐私、云端权限与动态计数翻译）。
-
-<!-- 展示图 3：Claude 风格任务进度 + 原生中文思考 + 自动语言标题对比截图 -->
-<img src="./docs/assets/conversation.png" alt="Conversation & Thinking" width="100%" />
-
-### 原生 4-Tab 工作台（`claude-sidebar`）
-挂载于右侧 Aux Pane，支持通过 `-Preset SidebarOnly` 独立安装，零注入依赖：
-
-- **Overview**：上下文占用分布、轮次/累计缓存命中率、任务目标与连接器状态。
-- **Files**：工作区文件树与代码预览。
-- **Changes**：Git 变更列表、滑出式 Diff 抽屉、单文件暂存/撤销、分支与 Worktree 切换、整仓提交。
-- **Servers**：本地开发端口扫描与多包管理器脚本快捷运行（`npm` / `pnpm` / `yarn` / `bun` / `uv` / `poetry` / `make`）。
-- **Smart Handoff**：一键打包当前任务目标、修改文件与变更记录，用于无缝交接新对话。
-- **Control Center**：内置中英双语设置面板（`⚙`），可视化开关各模块并实时预览主题。
-
-<!-- 展示图 4：右侧工作台演示 GIF（4-Tab 切换 + Diff 抽屉 + Smart Handoff） -->
-<img src="./docs/assets/sidebar.gif" alt="Sidebar Workbench" width="100%" />
-
-### 后台提示音、效率组件与原生设置集成
-- **后台任务提示音（`sound-alerts`）**：基于 Web Audio API 合成三类短音色（任务完成 / 需要审批或回答 / 运行出错），零外部音频依赖。默认仅在窗口处于后台时触发，内置 3 秒最短耗时阈值、2.5 秒冷却防抖与会话切换基线重置。
-- **原生设置融合**：提示音偏好（含一键试听）、配额条样式与外观主题直接挂载在 Antigravity 原生设置弹窗内，修改即刻生效。
-- **实时配额条（`quota-bar`）**：左下角展示模型配额进度与 5 小时重置倒计时，支持双环紧凑模式与 SSH 远程指标回退。
-- **单轮耗时（`turn-timing`）**：显示消息发送时间与单轮响应耗时，跟随当前主题字体与次级色，支持自定义时间格式并禁用选中防止复制正文时误带时间戳。
-- **小宠物（`clawd-mascot`）**：随 Agent 状态切换动态表情，窗口切后台时自动休眠。
-
-<!-- 展示图 5：Antigravity 原生设置弹窗截图（8 段主题胶囊 + 提示音试听行 + 配额条设置） -->
-<img src="./docs/assets/settings.png" alt="Native Settings" width="100%" />
+**Antigravity Pro Max** 在绝不触碰 `app.asar` 与官方可执行文件的前提下，以**原生插件 + 规则块协同 + 可热重载 UI 模块**的方式，将客户端打磨成通透、有秩序感的主力工作台。所有能力完全解耦，可整套部署，也可只挑单一模块独立使用。
 
 ---
 
-## 安装
+## 核心体验
 
-环境要求：Windows 10/11 · Node.js `>= 22.13` · Google Antigravity Desktop（已适配 `v2.38.0`）
+### 1. 有秩序感的长任务对话流与深度汉化
+
+<p align="center">
+  <img src="./docs/assets/workflow-progress.png" alt="Claude 风格实时步骤清单、当前动作焦点与吞吐率状态栏" width="88%" />
+</p>
+
+- **Claude 风格交替式进度反馈**：通过定界规则块（`rules/AGENTS.md`）与界面样式协同，在每次工具调用前后同步简明进展，配合实时步骤勾选卡片与交互式多选卡，告别静默刷屏。
+- **单轮耗时与实时速率指标**：消息流底部内嵌发送时间与单轮耗时（自动声明 `user-select: none`，复制正文时绝不误带时间戳），输入框状态栏实时显示 `tok/s` 与首字延迟 `TTFT`。
+- **可切换原生中文思考（`zh-thinking`）**：以独立客户端插件形式按需开关原生中文推理链路；首轮对话自动将左侧栏标题与提问语言对齐，告别历史记录中英混杂。
+- **深度中文界面补全（`i18n-supplement`）**：内置 7,000+ 条基础与 ACL 覆盖词条，完整适配至 Antigravity `v2.38.0`。
+
+### 2. 原生挂载的 4-Tab 研发工作台（`claude-sidebar`）
+
+直接挂载于右侧 Aux Pane，亦可通过 `-Preset SidebarOnly` **完全独立安装（零 CDP 样式注入、不装后台守护进程）**：
+
+- **总览（Overview）** — 上下文窗口占用拆解、单轮与累计缓存命中率、当前任务目标及连接器状态。
+- **文件（Files）** — 工作区文件树浏览与代码内联速览。
+- **变更（Changes）** — Git 变更列表、侧滑式 Diff 抽屉、单文件暂存/回滚、分支与 Worktree 切换及整仓提交。
+- **服务（Servers）** — 本地开发端口自动扫描，支持 `npm` / `pnpm` / `yarn` / `bun` / `uv` / `poetry` / `make` 脚本一键启停。
+- **提炼（Smart Handoff）** — 一键打包活跃目标、已改文件与 Git 变更摘要，无缝交接至新会话继续推进。
+- **控制中心（`⚙`）** — 内置中英双语面板，随时可视化开关任意子模块并实时预览主题。
+
+<!-- 后续可选补充：<img src="./docs/assets/sidebar.gif" alt="Sidebar Workbench" width="100%" /> -->
+
+### 3. 8 套手工调校界面主题
+
+将原生外观设置扩展为 8 选 1 互斥选择器，主窗口、右侧工作台、左下角配额卡与原生设置弹窗全局同步独立字体栈、细线边框、圆角与阴影层级：
+
+| 主题预设 | 视觉质感与排版特征 |
+| :--- | :--- |
+| **Apple** | 纯白画廊留白，卡片、右键菜单与发送键采用克制的半透明毛玻璃（Liquid Glass）与高光内描边，优先 `SF Pro`。 |
+| **Cursor** | `#F7F7F4` 暖纸画布、`1px` 利落扁平细线与 `#F54E00` 强调色，代码块锁定 `JetBrains Mono`。 |
+| **Notion** | 暖白文档质感、`#0075DE` 结构蓝、轻量多层微影与 `Inter` 标题层级。 |
+| **Claude / Morandi** | 低眩光暖羊皮纸与莫兰迪灰绿中性色调，适合长时间代码审查与长文阅读。 |
+| **暖纸深色 / Onyx 深色** | 兼顾高对比黑曜石质感（`Onyx`）与夜间低蓝光暖炭黑（`Claude Warm Dark`），并保留 **Antigravity 原版** 随时切换。 |
+
+<!-- 后续可选补充：<img src="./docs/assets/themes.png" alt="Themes" width="100%" /> -->
+
+### 4. 克制不打扰的后台感知与原生融合
+
+- **零依赖后台提示音（`sound-alerts`）**：基于 Web Audio API 实时合成三类短音色（任务完成 / 待审批或提问 / 运行报错）。**默认仅在窗口处于后台且单轮耗时 ≥ 3 秒时触发**，内置 2.5 秒防抖冷却与会话切换基线重置——前台专注时不出一声，切走干别的时准时提醒。
+- **常驻双进度配额条（`quota-bar`）**：左下角实时展示周限额与 5 小时滑动窗口进度及精确重置倒计时，支持紧凑双环模式与 SSH 远程环境指标回退。
+- **原生设置无缝嵌入**：8 段主题切换、提示音一键试听与配额条样式直接挂载在 Antigravity 原生设置弹窗内，即改即生效。
+- **状态感知像素小宠（`clawd-mascot`）**：驻留在输入框右上角随 Agent 运行状态反馈微动作，窗口切至后台时自动休眠零占用。
+
+<!-- 后续可选补充：<img src="./docs/assets/settings.png" alt="Native Settings" width="100%" /> -->
+
+---
+
+## 快速开始
+
+**运行环境**：Windows 10/11 · Node.js `>= 22.13` · Google Antigravity Desktop（已验证适配至 `v2.38.0`）
 
 ```powershell
 git clone https://github.com/tobbytian/antigravity-pro-max.git
 cd antigravity-pro-max
-
-# 完整安装（默认按系统语言自动选择中/英）
 powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset Full
 ```
 
-常用参数：
+### 安装预设与日常维护
 
-```powershell
-# 交互式安装向导
-powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Interactive
+| 使用场景 | 执行命令 | 说明 |
+| :--- | :--- | :--- |
+| **完整套件** *(推荐)* | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset Full` | 自动识别系统语言（`zh-CN` / `en`），也可追加 `-Locale zh-CN` 或 `-Locale en` 显式指定。 |
+| **纯净侧边栏模式** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset SidebarOnly` | 仅安装原生 4-Tab 工作台，零 CDP 样式注入、不注册后台守护进程。 |
+| **仅主题与配额条** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset ThemeAndQuota` | 安装 8 套主题与配额监控，不安装侧边栏插件与像素小宠。 |
+| **交互式按需勾选** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Interactive` | 终端向导逐项选择预设、界面语言与独立模块开关。 |
+| **`git pull` 后增量热同步** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -SyncOnly` | 仅同步最新模块、插件与规则，完整保留本机已选主题与个性化开关。 |
+| **一键卸载并还原** | `powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1 -All` | 自动备份当前配置至 `~/.gemini/anti-pro-max-backups/` 并干净移除所有改动。 |
 
-# 仅安装原生侧边栏（零 CDP 注入、不装守护进程）
-powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset SidebarOnly
-
-# 手动指定语言（zh-CN 或 en）
-powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset Full -Locale zh-CN
-
-# 拉取更新后增量同步（保留本机主题、语言与模块开关）
-powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -SyncOnly
-
-# 完整卸载并还原（自动备份原配置）
-powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1 -All
-```
-
-> 关注 macOS / Linux 支持？跨平台 Node CLI 适配进度见 GitHub Issues。
+> 关注 macOS / Linux 支持？跨平台 Node CLI 移植进度见 GitHub Issues。
 
 ---
 
-## 模块
+## 模块清单
 
-所有模块均支持按需启用或独立关闭：
+所有模块高度解耦，可在安装时筛选，也可随时在控制中心（`⚙`）或原生设置中独立启停：
 
-| 模块 | 路径 | 说明 | 配置位置 |
+| 模块 | 路径 | 核心职责 | 配置入口 |
 | :--- | :--- | :--- | :--- |
-| **Claude Sidebar** | `plugins/claude-sidebar` | 4-Tab 工作台、Smart Handoff、控制中心 | 右侧 Aux Pane |
-| **Native ZH Thinking** | `plugins/zh-thinking` | 可切换的原生中文思考输出 | 客户端插件开关 |
-| **Progress & Title Rules** | `rules/AGENTS.md` | Claude 风格对话进度同步、多选卡片与自动语言标题 | 部署按需启用 |
-| **Theme Base** | `theme-patch/core` | 8 套主题质感与字体栈、Token 统计、守护进程 | 原生外观设置 / 控制中心 |
-| **Sound Alerts** | `modules/sound-alerts` | Web Audio 后台任务提示音（完成 / 审批 / 报错） | 控制中心 + 原生设置 |
-| **Quota Bar** | `modules/quota-bar` | 模型配额进度、5h 倒计时、双环模式 | 控制中心 + 原生设置 |
-| **Turn Timing** | `modules/turn-timing` | 发送时间与单轮响应耗时 | 控制中心 |
-| **Little Pet** | `modules/clawd-mascot` | 响应 Agent 状态的像素小宠物 | 控制中心 |
-| **Sidebar Bridge** | `modules/sidebar-bridge` | 展开右侧边栏时自动直达工作区视图 | 自动生效 |
-| **i18n Supplement** | `modules/i18n-supplement` | 界面、Toast 与 v2.38.0 词条汉化补全 | 原生设置语言切换 |
+| **Claude Sidebar** | `plugins/claude-sidebar` | 4-Tab 研发工作台、Smart Handoff、控制中心 | 右侧 Aux Pane |
+| **Native ZH Thinking** | `plugins/zh-thinking` | 可按需开关的原生中文推理链路 | 客户端插件开关 |
+| **Progress & Title Rules** | `rules/AGENTS.md` | 交替式进度同步、多选卡片、首轮标题语言对齐 | 安装脚本无损合并 |
+| **Theme Base** | `theme-patch/core` | 8 套主题质感与字体栈、Token 速率统计、守护进程 | 原生设置 / 控制中心 |
+| **Sound Alerts** | `modules/sound-alerts` | Web Audio 后台提示音（完成 / 审批 / 报错） | 原生设置 / 控制中心 |
+| **Quota Bar** | `modules/quota-bar` | 双窗口配额进度、重置倒计时、紧凑双环模式 | 原生设置 / 控制中心 |
+| **Turn Timing** | `modules/turn-timing` | 消息发送时间与单轮响应耗时统计 | 控制中心 |
+| **Little Pet** | `modules/clawd-mascot` | 响应 Agent 状态的像素小宠物（后台自动休眠） | 控制中心 |
+| **Sidebar Bridge** | `modules/sidebar-bridge` | 展开右侧栏时自动直达工作区视图 | 自动生效 |
+| **i18n Supplement** | `modules/i18n-supplement` | 7,000+ 界面、Toast 与 `v2.38.0` 词条汉化补全 | 原生设置语言切换 |
 
 ---
 
-## 工作原理
+## 设计边界与安全承诺
 
-- **零二进制修改**：不改动 `app.asar` 与官方可执行文件。工作台与中文思考作为原生插件运行，UI 增强通过热重载模块按需注入。
-- **纯本地运行**：源码透明，不读取账号凭据，无任何外部数据上报。
-- **自动备份与可逆**：卸载前默认备份原配置至 `%USERPROFILE%\.gemini\anti-pro-max-backups\`，执行 `uninstall.ps1 -All` 即可完全移除。
+- **零二进制篡改**：绝不解包或改动 `app.asar` 与官方签名可执行文件。工作台与中文思考运行于原生插件体系；UI 增强通过热重载模块按需挂载；`AGENTS.md` 采用起止标记块无损合并，绝不覆盖你原有的个人全局规则。
+- **纯本地可审计**：全量源码由可读的 JavaScript、CSS 与 PowerShell 构成，不接触任何账号凭据，无任何外部网络请求或遥测上报。
+- **完整备份与可逆卸载**：执行卸载前自动创建带时间戳的配置快照至 `%USERPROFILE%\.gemini\anti-pro-max-backups\`，随时无痕回退。
 
 <details>
-<summary>开发与本地校验</summary>
+<summary>开发与本地门禁校验</summary>
 
 ```powershell
-# 重新构建自定义模块产物
+# 重新构建模块化 custom.{js,css} 产物
 node scripts/build-custom.mjs --all
 
-# 隐私与个人路径扫描
+# 隐私与本机路径泄露扫描
 node scripts/check-privacy.mjs
 
-# 运行单元测试
+# 运行单元测试套件
 node --test tests/*.test.mjs
 ```
 
@@ -142,6 +150,6 @@ node --test tests/*.test.mjs
 
 ## 协议与致谢
 
-基于 [MIT License](./LICENSE) 开源，上游整合项目与第三方许可声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+基于 [MIT License](./LICENSE) 开源，上游灵感来源与第三方许可声明详见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
-*非官方社区项目，与 Google 或 Antigravity 团队无关联。*
+*独立社区开源项目，与 Google 或 Antigravity 官方团队无关联。*

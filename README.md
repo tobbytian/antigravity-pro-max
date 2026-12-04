@@ -2,87 +2,87 @@
 
 # Antigravity Pro Max
 
-**Crafted surfaces, transparent agent workflows, and a native 4-tab workbench for Google Antigravity Desktop — with zero binary patching.**
+**为 Google Antigravity 桌面端打造的模块化体验套件。重塑界面质感、长任务可见性与右侧研发工作台——全程零二进制修改。**
 
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-475569?style=flat-square)](#quick-start)
-[![Antigravity](https://img.shields.io/badge/Antigravity-v2.38.0-334155?style=flat-square)](#quick-start)
-[![Architecture](https://img.shields.io/badge/architecture-zero%20binary%20patch-0f766e?style=flat-square)](#design-guarantees)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-475569?style=flat-square)](#快速开始)
+[![Antigravity](https://img.shields.io/badge/Antigravity-v2.38.0-334155?style=flat-square)](#快速开始)
+[![Architecture](https://img.shields.io/badge/architecture-零二进制修改-0f766e?style=flat-square)](#设计边界与安全承诺)
 [![License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](./LICENSE)
 
-English · [简体中文](./README.zh-CN.md) · [Quick Start](#quick-start) · [Highlights](#highlights) · [Modules](#modules) · [Design Guarantees](#design-guarantees)
+[English](./README.en.md) · 简体中文 · [快速开始](#快速开始) · [核心体验](#核心体验) · [模块清单](#模块清单) · [设计边界](#设计边界与安全承诺)
 
 <br />
 
-<img src="./docs/assets/hero-en.png" alt="Anti Pro Max feature overview with the Antigravity workspace" width="100%" />
+<img src="./docs/assets/hero-v2.png" alt="Anti Pro Max 功能总览与 Antigravity 实机工作区" width="100%" />
 
-<sub><i>The Antigravity workspace with the theme picker, Git changes, and a Token Analytics card showing sample data.</i></sub>
+<sub><i>Antigravity 实机工作区、主题选择器和 Git 变更面板。Token 分析卡使用示例数据。</i></sub>
 
 </div>
 
 ---
 
-## Why Antigravity Pro Max
+## 为什么做这个项目
 
-Google Antigravity is a capable agentic IDE out of the box, yet daily heavy sessions expose friction in the last mile: long multi-tool runs often feel opaque, checking Git diffs or dev servers forces context switches, and surface typography or quota visibility leave room for craft.
+Google Antigravity 拥有强大的多工具 Agent 能力，但在高强度的日常研发中，默认客户端在“最后一公里”仍有明显割裂感：多步长任务常处于静默黑盒，查看 Git 变更或启停本地服务需要频繁切出窗口，原生排版质感与配额余量也缺乏直观掌控。
 
-**Antigravity Pro Max** refines the desktop experience without touching `app.asar` or official executables. Every enhancement ships as an independent native plugin, scoped agent rule block, or hot-reloadable UI module — install the full suite or pick a single capability cleanly.
+**Antigravity Pro Max** 在绝不触碰 `app.asar` 与官方可执行文件的前提下，以**原生插件 + 规则块协同 + 可热重载 UI 模块**的方式，将客户端打磨成通透、有秩序感的主力工作台。所有能力完全解耦，可整套部署，也可只挑单一模块独立使用。
 
 ---
 
-## Highlights
+## 核心体验
 
-### 1. Transparent Agent Flow & Localization
+### 1. 有秩序感的长任务对话流与深度汉化
 
 <p align="center">
-  <img src="./docs/assets/workflow-progress.png" alt="Claude-style live step checklist, active focus indicator, and throughput bar" width="88%" />
+  <img src="./docs/assets/workflow-progress.png" alt="Claude 风格实时步骤清单、当前动作焦点与吞吐率状态栏" width="88%" />
 </p>
 
-- **Claude-style interleaved progress**: Scoped rule blocks (`rules/AGENTS.md`) pair with refined UI styling to surface concise pre-tool updates, live step checklists, and interactive choice cards instead of silent walls of tool calls.
-- **Per-turn timing & live throughput**: Displays message timestamps and elapsed turn duration (`user-select: none` so copying prose never grabs metadata), alongside live `tok/s` and `TTFT` indicators.
-- **Switchable native Chinese thinking (`zh-thinking`)**: An optional client plugin that toggles native Chinese reasoning chains on demand, while keeping conversation titles automatically aligned with your prompt language.
-- **Deep Chinese UI overlay (`i18n-supplement`)**: 7,000+ base and ACL localization entries maintained through Antigravity `v2.38.0`.
+- **Claude 风格交替式进度反馈**：通过定界规则块（`rules/AGENTS.md`）与界面样式协同，在每次工具调用前后同步简明进展，配合实时步骤勾选卡片与交互式多选卡，告别静默刷屏。
+- **单轮耗时与实时速率指标**：消息流底部内嵌发送时间与单轮耗时（自动声明 `user-select: none`，复制正文时绝不误带时间戳），输入框状态栏实时显示 `tok/s` 与首字延迟 `TTFT`。
+- **可切换原生中文思考（`zh-thinking`）**：以独立客户端插件形式按需开关原生中文推理链路；首轮对话自动将左侧栏标题与提问语言对齐，告别历史记录中英混杂。
+- **深度中文界面补全（`i18n-supplement`）**：内置 7,000+ 条基础与 ACL 覆盖词条，完整适配至 Antigravity `v2.38.0`。
 
-### 2. Native 4-Tab Workbench (`claude-sidebar`)
+### 2. 原生挂载的 4-Tab 研发工作台（`claude-sidebar`）
 
-Mounted directly inside Antigravity's right Aux Pane. Can also be deployed completely standalone via `-Preset SidebarOnly` with **zero runtime injection and no background daemon**:
+直接挂载于右侧 Aux Pane，亦可通过 `-Preset SidebarOnly` **完全独立安装（零 CDP 样式注入、不装后台守护进程）**：
 
-- **Overview** — Context window breakdown, per-turn & cumulative cache hit rates, active goals, and MCP/connector status.
-- **Files** — Workspace file tree with instant inline code preview.
-- **Changes** — Live Git status, slide-over Diff drawer, per-file stage/revert, branch & worktree switching, and commit workflow.
-- **Servers** — Local dev port scanner and one-click script runner across `npm`, `pnpm`, `yarn`, `bun`, `uv`, `poetry`, and `make`.
-- **Smart Handoff** — Packages active goals, modified files, and Git state in one click to continue seamlessly in a fresh conversation.
-- **Control Center (`⚙`)** — Built-in bilingual panel to toggle individual modules and live-preview themes on the fly.
+- **总览（Overview）** — 上下文窗口占用拆解、单轮与累计缓存命中率、当前任务目标及连接器状态。
+- **文件（Files）** — 工作区文件树浏览与代码内联速览。
+- **变更（Changes）** — Git 变更列表、侧滑式 Diff 抽屉、单文件暂存/回滚、分支与 Worktree 切换及整仓提交。
+- **服务（Servers）** — 本地开发端口自动扫描，支持 `npm` / `pnpm` / `yarn` / `bun` / `uv` / `poetry` / `make` 脚本一键启停。
+- **提炼（Smart Handoff）** — 一键打包活跃目标、已改文件与 Git 变更摘要，无缝交接至新会话继续推进。
+- **控制中心（`⚙`）** — 内置中英双语面板，随时可视化开关任意子模块并实时预览主题。
 
-<!-- Optional future asset: <img src="./docs/assets/sidebar.gif" alt="Sidebar Workbench" width="100%" /> -->
+<!-- 后续可选补充：<img src="./docs/assets/sidebar.gif" alt="Sidebar Workbench" width="100%" /> -->
 
-### 3. Eight Crafted Surface Presets
+### 3. 8 套手工调校界面主题
 
-Extends the native Appearance switcher into an 8-slot mutually exclusive selector, synchronizing custom font stacks, border hairlines, corner radii, and elevation across the main window, sidebar workbench, quota card, and Settings modal:
+将原生外观设置扩展为 8 选 1 互斥选择器，主窗口、右侧工作台、左下角配额卡与原生设置弹窗全局同步独立字体栈、细线边框、圆角与阴影层级：
 
-| Preset | Surface Character & Typography |
+| 主题预设 | 视觉质感与排版特征 |
 | :--- | :--- |
-| **Apple** | Gallery-white canvas with restrained Liquid Glass (`backdrop-filter` + inner specular border) on cards, menus, and controls; prioritizes `SF Pro`. |
-| **Cursor** | `#F7F7F4` warm paper canvas, crisp `1px` flat hairlines, `#F54E00` accent, and `JetBrains Mono` locked for code blocks. |
-| **Notion** | Warm document surface, `#0075DE` structural blue, subtle multi-layer shadows, and `Inter` heading hierarchy. |
-| **Claude & Morandi** | Low-glare warm parchment and muted sage/stone palettes tuned for long reading and review sessions. |
-| **Warm Dark & Onyx** | High-contrast obsidian (`Onyx`) and low-blue-light warm charcoal (`Claude Warm Dark`), plus **Antigravity Native**. |
+| **Apple** | 纯白画廊留白，卡片、右键菜单与发送键采用克制的半透明毛玻璃（Liquid Glass）与高光内描边，优先 `SF Pro`。 |
+| **Cursor** | `#F7F7F4` 暖纸画布、`1px` 利落扁平细线与 `#F54E00` 强调色，代码块锁定 `JetBrains Mono`。 |
+| **Notion** | 暖白文档质感、`#0075DE` 结构蓝、轻量多层微影与 `Inter` 标题层级。 |
+| **Claude / Morandi** | 低眩光暖羊皮纸与莫兰迪灰绿中性色调，适合长时间代码审查与长文阅读。 |
+| **暖纸深色 / Onyx 深色** | 兼顾高对比黑曜石质感（`Onyx`）与夜间低蓝光暖炭黑（`Claude Warm Dark`），并保留 **Antigravity 原版** 随时切换。 |
 
-<!-- Optional future asset: <img src="./docs/assets/themes.png" alt="Themes" width="100%" /> -->
+<!-- 后续可选补充：<img src="./docs/assets/themes.png" alt="Themes" width="100%" /> -->
 
-### 4. Quiet Ambient Utilities & Native Settings Fit
+### 4. 克制不打扰的后台感知与原生融合
 
-- **Non-intrusive sound alerts (`sound-alerts`)**: Zero-dependency Web Audio API synthesizer with three distinct cues (*Done*, *Approval / Question*, *Error*). Defaults to **background-only** with a 3s minimum turn threshold, 2.5s cooldown, and session-switch baseline reset — silent while you are actively looking at the window.
-- **Persistent quota bar (`quota-bar`)**: Tracks weekly and 5-hour rolling model quotas with exact reset countdowns, compact dual-ring mode, and SSH remote metrics fallback.
-- **Native Settings integration**: Theme selection, one-click audio cue previews, and quota display preferences mount directly inside Antigravity's native Settings modal with instant effect.
-- **State-reactive mascot (`clawd-mascot`)**: Subtle pixel companion on the composer border that reflects agent activity and automatically sleeps when the window is hidden.
+- **零依赖后台提示音（`sound-alerts`）**：基于 Web Audio API 实时合成三类短音色（任务完成 / 待审批或提问 / 运行报错）。**默认仅在窗口处于后台且单轮耗时 ≥ 3 秒时触发**，内置 2.5 秒防抖冷却与会话切换基线重置——前台专注时不出一声，切走干别的时准时提醒。
+- **常驻双进度配额条（`quota-bar`）**：左下角实时展示周限额与 5 小时滑动窗口进度及精确重置倒计时，支持紧凑双环模式与 SSH 远程环境指标回退。
+- **原生设置无缝嵌入**：8 段主题切换、提示音一键试听与配额条样式直接挂载在 Antigravity 原生设置弹窗内，即改即生效。
+- **状态感知像素小宠（`clawd-mascot`）**：驻留在输入框右上角随 Agent 运行状态反馈微动作，窗口切至后台时自动休眠零占用。
 
-<!-- Optional future asset: <img src="./docs/assets/settings.png" alt="Native Settings" width="100%" /> -->
+<!-- 后续可选补充：<img src="./docs/assets/settings.png" alt="Native Settings" width="100%" /> -->
 
 ---
 
-## Quick Start
+## 快速开始
 
-**Prerequisites**: Windows 10/11 · Node.js `>= 22.13` · Google Antigravity Desktop (verified through `v2.38.0`)
+**运行环境**：Windows 10/11 · Node.js `>= 22.13` · Google Antigravity Desktop（已验证适配至 `v2.38.0`）
 
 ```powershell
 git clone https://github.com/tobbytian/antigravity-pro-max.git
@@ -90,57 +90,57 @@ cd antigravity-pro-max
 powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset Full
 ```
 
-### Deployment Presets & Maintenance
+### 安装预设与日常维护
 
-| Scenario | Command | Notes |
+| 使用场景 | 执行命令 | 说明 |
 | :--- | :--- | :--- |
-| **Full Suite** *(Recommended)* | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset Full` | Auto-detects Windows UI locale (`en` / `zh-CN`). Add `-Locale en` or `-Locale zh-CN` to override. |
-| **Standalone Workbench Only** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset SidebarOnly` | Installs `claude-sidebar` only — zero CDP styling injection, no background daemon. |
-| **Themes + Quota Bar Only** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset ThemeAndQuota` | Installs the 8 themes and quota tracker without the sidebar or mascot. |
-| **Interactive Picker** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Interactive` | Step-by-step terminal prompt to choose preset, language, and individual modules. |
-| **Hot-Sync After `git pull`** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -SyncOnly` | Updates modules, plugins, and rules while preserving your active theme and toggles. |
-| **Clean Uninstall & Restore** | `powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1 -All` | Snapshots current config to `~/.gemini/anti-pro-max-backups/` and reverts cleanly. |
+| **完整套件** *(推荐)* | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset Full` | 自动识别系统语言（`zh-CN` / `en`），也可追加 `-Locale zh-CN` 或 `-Locale en` 显式指定。 |
+| **纯净侧边栏模式** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset SidebarOnly` | 仅安装原生 4-Tab 工作台，零 CDP 样式注入、不注册后台守护进程。 |
+| **仅主题与配额条** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Preset ThemeAndQuota` | 安装 8 套主题与配额监控，不安装侧边栏插件与像素小宠。 |
+| **交互式按需勾选** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Interactive` | 终端向导逐项选择预设、界面语言与独立模块开关。 |
+| **`git pull` 后增量热同步** | `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -SyncOnly` | 仅同步最新模块、插件与规则，完整保留本机已选主题与个性化开关。 |
+| **一键卸载并还原** | `powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1 -All` | 自动备份当前配置至 `~/.gemini/anti-pro-max-backups/` 并干净移除所有改动。 |
 
-> Looking for macOS or Linux support? Follow the cross-platform Node CLI port in GitHub Issues.
+> 关注 macOS / Linux 支持？跨平台 Node CLI 移植进度见 GitHub Issues。
 
 ---
 
-## Modules
+## 模块清单
 
-Every component is decoupled and can be toggled independently via the installer, Control Center (`⚙`), or native Settings:
+所有模块高度解耦，可在安装时筛选，也可随时在控制中心（`⚙`）或原生设置中独立启停：
 
-| Module | Path | Role | Configured In |
+| 模块 | 路径 | 核心职责 | 配置入口 |
 | :--- | :--- | :--- | :--- |
-| **Claude Sidebar** | `plugins/claude-sidebar` | 4-tab workbench, Smart Handoff, Control Center | Right Aux Pane |
-| **Native ZH Thinking** | `plugins/zh-thinking` | Switchable native Chinese reasoning output | Client plugin toggle |
-| **Progress & Title Rules** | `rules/AGENTS.md` | Interleaved updates, choice cards, language-matched titles | Installer (`Merge-AgentRuleBlocks`) |
-| **Theme Base** | `theme-patch/core` | 8 surface presets, typography stacks, token metrics, daemon | Native Settings / Control Center |
-| **Sound Alerts** | `modules/sound-alerts` | Web Audio background cues (Done / Approval / Error) | Native Settings / Control Center |
-| **Quota Bar** | `modules/quota-bar` | Rolling quota bars, 5h countdown, compact dual-ring mode | Native Settings / Control Center |
-| **Turn Timing** | `modules/turn-timing` | Sent timestamp and per-turn elapsed duration | Control Center |
-| **Little Pet** | `modules/clawd-mascot` | State-reactive pixel companion with background sleep | Control Center |
-| **Sidebar Bridge** | `modules/sidebar-bridge` | Opens Workspace view automatically when expanding right pane | Automatic |
-| **i18n Supplement** | `modules/i18n-supplement` | 7,000+ UI, Toast, and `v2.38.0` Chinese localization entries | Native language switcher |
+| **Claude Sidebar** | `plugins/claude-sidebar` | 4-Tab 研发工作台、Smart Handoff、控制中心 | 右侧 Aux Pane |
+| **Native ZH Thinking** | `plugins/zh-thinking` | 可按需开关的原生中文推理链路 | 客户端插件开关 |
+| **Progress & Title Rules** | `rules/AGENTS.md` | 交替式进度同步、多选卡片、首轮标题语言对齐 | 安装脚本无损合并 |
+| **Theme Base** | `theme-patch/core` | 8 套主题质感与字体栈、Token 速率统计、守护进程 | 原生设置 / 控制中心 |
+| **Sound Alerts** | `modules/sound-alerts` | Web Audio 后台提示音（完成 / 审批 / 报错） | 原生设置 / 控制中心 |
+| **Quota Bar** | `modules/quota-bar` | 双窗口配额进度、重置倒计时、紧凑双环模式 | 原生设置 / 控制中心 |
+| **Turn Timing** | `modules/turn-timing` | 消息发送时间与单轮响应耗时统计 | 控制中心 |
+| **Little Pet** | `modules/clawd-mascot` | 响应 Agent 状态的像素小宠物（后台自动休眠） | 控制中心 |
+| **Sidebar Bridge** | `modules/sidebar-bridge` | 展开右侧栏时自动直达工作区视图 | 自动生效 |
+| **i18n Supplement** | `modules/i18n-supplement` | 7,000+ 界面、Toast 与 `v2.38.0` 词条汉化补全 | 原生设置语言切换 |
 
 ---
 
-## Design Guarantees
+## 设计边界与安全承诺
 
-- **Zero binary tampering**: Never unpacks or modifies `app.asar` or signed binaries. Plugins use Antigravity's native sidecar/plugin system; UI refinements attach via hot-reloadable runtime hooks; `AGENTS.md` rules merge non-destructively using delimited blocks without overwriting your existing instructions.
-- **100% local & auditable**: Plain, readable JavaScript, CSS, and PowerShell. Zero telemetry, zero external network calls, and zero access to account credentials.
-- **Cleanly reversible**: Automatic timestamped backups are written to `%USERPROFILE%\.gemini\anti-pro-max-backups\` prior to uninstallation.
+- **零二进制篡改**：绝不解包或改动 `app.asar` 与官方签名可执行文件。工作台与中文思考运行于原生插件体系；UI 增强通过热重载模块按需挂载；`AGENTS.md` 采用起止标记块无损合并，绝不覆盖你原有的个人全局规则。
+- **纯本地可审计**：全量源码由可读的 JavaScript、CSS 与 PowerShell 构成，不接触任何账号凭据，无任何外部网络请求或遥测上报。
+- **完整备份与可逆卸载**：执行卸载前自动创建带时间戳的配置快照至 `%USERPROFILE%\.gemini\anti-pro-max-backups\`，随时无痕回退。
 
 <details>
-<summary>Development & Local Verification</summary>
+<summary>开发与本地门禁校验</summary>
 
 ```powershell
-# Rebuild modular custom.{js,css} bundles
+# 重新构建模块化 custom.{js,css} 产物
 node scripts/build-custom.mjs --all
 
-# Scan repository for personal paths or accidental secrets
+# 隐私与本机路径泄露扫描
 node scripts/check-privacy.mjs
 
-# Run unit test suite
+# 运行单元测试套件
 node --test tests/*.test.mjs
 ```
 
@@ -148,8 +148,8 @@ node --test tests/*.test.mjs
 
 ---
 
-## License & Attributions
+## 协议与致谢
 
-Released under the [MIT License](./LICENSE). Upstream inspirations and third-party notices are documented in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+基于 [MIT License](./LICENSE) 开源，上游灵感来源与第三方许可声明详见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
-*Independent community project. Not affiliated with or endorsed by Google or the Antigravity team.*
+*独立社区开源项目，与 Google 或 Antigravity 官方团队无关联。*

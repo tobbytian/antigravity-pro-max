@@ -1,0 +1,93 @@
+/* __AG_PLUGIN_CLAWD_MASCOT_START__ */
+/* ── 6. Pixel Crab Mascot (Clawd on Composer Top-Right Edge) ────────────── */
+[data-ag-cs-crab-anchor="composer"] {
+  position: relative !important;
+}
+
+.ag-cs-crab {
+  position: absolute;
+  right: 6px;
+  bottom: 100%;
+  z-index: 8;
+  width: 104px;
+  height: 72px;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 120ms ease;
+}
+.ag-cs-crab:not([data-ready]) {
+  visibility: hidden;
+}
+/* Tuck crab smoothly away when slash-command / mention popup opens directly above composer */
+[data-testid="agent-input-box"]:has([role="listbox"], [role="option"], [data-testid="slash-command-menu"]) .ag-cs-crab,
+.relative.w-full:has([role="listbox"], [role="option"]) ~ .surface-composer .ag-cs-crab,
+div.relative.w-full:has([role="listbox"], [role="option"]) .ag-cs-crab {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.ag-cs-crab-sprite {
+  position: absolute;
+  left: calc(var(--ag-cs-mascot-x, 0) * 2px);
+  top: calc(var(--ag-cs-mascot-y, 0) * 2px);
+  width: calc(var(--ag-cs-mascot-w, 0) * 2px);
+  height: calc(var(--ag-cs-mascot-h, 0) * 2px);
+  overflow: hidden;
+}
+
+.ag-cs-crab-strip {
+  position: relative;
+  display: block;
+  width: calc(var(--ag-cs-mascot-cell-w, 0) * var(--ag-cs-mascot-columns, 8) * 2px);
+  height: calc(var(--ag-cs-mascot-strip-h, 0) * 2px);
+  background-image: var(--ag-cs-mascot-sheet, none);
+  background-repeat: no-repeat;
+  background-size: calc(var(--ag-cs-mascot-cell-w, 0) * var(--ag-cs-mascot-columns, 8) * 2px) auto;
+  image-rendering: pixelated;
+}
+
+.ag-cs-crab-strip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--muted-foreground, #88929f);
+  -webkit-mask: var(--ag-cs-crab-ink, none) no-repeat 0 0 / 100% 100%;
+  mask: var(--ag-cs-crab-ink, none) no-repeat 0 0 / 100% 100%;
+  image-rendering: pixelated;
+}
+
+.ag-cs-crab-hit {
+  position: absolute;
+  left: 48px;
+  top: 40px;
+  width: 48px;
+  height: 32px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+.ag-cs-crab-hit:active {
+  cursor: grabbing;
+}
+
+/* Prevent Queued-Message ("排队中的消息 / 待发消息"), Q&A / Permission Takeover Card,
+   Side-Question Panel, and active Running-Tasks Panel from overlapping Clawd mascot */
+div:has(> [data-testid="interaction-takeover-card"]):has(~ * [data-testid="agent-input-box"] .ag-cs-crab, ~ [data-testid="agent-input-box"] .ag-cs-crab),
+[data-testid="interaction-takeover-card"]:has(~ * [data-testid="agent-input-box"] .ag-cs-crab, ~ [data-testid="agent-input-box"] .ag-cs-crab),
+[data-testid="side-question-panel"]:has(~ * [data-testid="agent-input-box"] .ag-cs-crab, ~ [data-testid="agent-input-box"] .ag-cs-crab) {
+  position: relative !important;
+  z-index: 12 !important;
+}
+
+[data-testid="agent-input-box"]:has(.ag-cs-crab):not(:has([data-testid="running-items-panel"][class*="grid-rows-[1fr]"])) > div.hidden-if-empty:not(:empty),
+[data-testid="agent-input-box"] > div[data-ag-cs-queued="1"],
+[data-testid="agent-input-box"]:has(.ag-cs-crab) #antigravity\.agentSidePanelInputBox > div:has(> [data-testid="running-items-panel"][class*="grid-rows-[1fr]"]),
+[data-testid="side-question-panel"]:has(~ * [data-testid="agent-input-box"] .ag-cs-crab, ~ [data-testid="agent-input-box"] .ag-cs-crab):not(:has(~ * [data-testid="agent-input-box"] > div.hidden-if-empty:not(:empty), ~ * [data-testid="agent-input-box"] [data-testid="running-items-panel"][class*="grid-rows-[1fr]"])),
+div:has(> [data-testid="interaction-takeover-card"]):has(~ * [data-testid="agent-input-box"] .ag-cs-crab, ~ [data-testid="agent-input-box"] .ag-cs-crab):not(:has(~ [data-testid="side-question-panel"], ~ * [data-testid="agent-input-box"] > div.hidden-if-empty:not(:empty), ~ * [data-testid="agent-input-box"] [data-testid="running-items-panel"][class*="grid-rows-[1fr]"])),
+[data-testid="interaction-takeover-card"]:has(~ * [data-testid="agent-input-box"] .ag-cs-crab, ~ [data-testid="agent-input-box"] .ag-cs-crab):not(:has(~ [data-testid="side-question-panel"], ~ * [data-testid="agent-input-box"] > div.hidden-if-empty:not(:empty), ~ * [data-testid="agent-input-box"] [data-testid="running-items-panel"][class*="grid-rows-[1fr]"])),
+[data-ag-cs-takeover="1"] {
+  margin-bottom: 46px !important;
+  position: relative !important;
+  z-index: 12 !important;
+}
+/* __AG_PLUGIN_CLAWD_MASCOT_END__ */

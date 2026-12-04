@@ -1,0 +1,18 @@
+# Local runtime caches & machine-specific wrappers
+theme-patch/.cache/
+theme-patch/AntigravityThemeDaemon.vbs
+
+# Dependencies & Python caches
+node_modules/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+*.log
+
+# Internal task & personal workspace settings
+GEMINI_TASK.md
+plugins/claude-sidebar/sidecars/workspace/settings.json

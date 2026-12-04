@@ -1,0 +1,34 @@
+{
+  "enabled": true,
+  "channel": "auto",
+  "preset": "absolutely",
+  "darkPreset": "claude-warm",
+  "installedLocale": "en",
+  "contextLimit": 256000,
+  "modules": {
+    "i18n": true,
+    "metrics": true,
+    "tokenAnalytics": true,
+    "composerWaxSeal": true,
+    "deadlockHealer": true,
+    "coldBootHealer": true,
+    "zoomShortcuts": true,
+    "cdpAutoRelaunch": true,
+    "customCss": true,
+    "customJs": true,
+    "contextMenu": true,
+    "turnTiming": {
+      "enabled": false,
+      "format": "MM-DD HH:mm:ss"
+    },
+    "quotaBar": true,
+    "clawdMascot": true,
+    "soundAlerts": true
+  },
+  "themeVars": {},
+  "userModules": {
+    "quotaBar": true,
+    "clawdMascot": true,
+    "soundAlerts": true
+  }
+}

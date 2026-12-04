@@ -1,0 +1,7 @@
+{
+  "name": "claude-sidebar",
+  "displayName": "Claude Sidebar",
+  "version": "2.0.0",
+  "description": "Claude Desktop-style 4-tab workspace sidebar for Antigravity: Overview (branch & worktree switcher, context breakdown, cache hit rate, bilingual Smart Handoff), Files (tree & search), Changes (stage/revert, diff drawer), Servers (port monitor, multi-runner scripts), and built-in Settings Control Center.",
+  "logo": "assets/logo.svg"
+}

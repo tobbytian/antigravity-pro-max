@@ -1,0 +1,37 @@
+/* __AG_PLUGIN_TURN_TIMING_START__ */
+.ag-turn-timing {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-foreground, var(--ag-sidebar-muted-fg, inherit));
+  font-family: var(--font-sans, var(--vscode-font-family, system-ui, sans-serif));
+  font-size: 11.5px;
+  font-weight: var(--ag-ui-w-row, 400);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  opacity: 0.68;
+  overflow-wrap: anywhere;
+  padding-inline: 2px;
+  margin-block: 6px 2px;
+  user-select: none;
+  transition: opacity 150ms ease;
+}
+
+.ag-turn-timing:hover {
+  opacity: 0.95;
+}
+
+.ag-turn-timing__sep {
+  opacity: 0.5;
+}
+
+.ag-turn-timing--sent {
+  display: flex;
+  justify-content: flex-end;
+  align-self: flex-end;
+  text-align: end;
+  padding-inline: 2px;
+  margin-block: 3px 0;
+}
+/* __AG_PLUGIN_TURN_TIMING_END__ */

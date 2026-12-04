@@ -13,9 +13,9 @@ English · [简体中文](./README.zh-CN.md) · [Quick Start](#quick-start) · [
 
 <br />
 
-<img src="./docs/assets/hero.jpg" alt="Antigravity Pro Max workspace overview" width="100%" />
+<img src="./docs/assets/hero-en.png" alt="Anti Pro Max feature overview with the Antigravity workspace" width="100%" />
 
-<sub><i>Claude warm-paper theme in action — interleaved agent updates, native 4-tab workbench, dual-bar quota tracker, per-turn timing, live throughput, and state-reactive mascot.</i></sub>
+<sub><i>The Antigravity workspace with the theme picker, Git changes, and a Token Analytics card showing sample data.</i></sub>
 
 </div>
 

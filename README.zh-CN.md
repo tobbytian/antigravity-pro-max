@@ -13,9 +13,9 @@
 
 <br />
 
-<img src="./docs/assets/hero.jpg" alt="Antigravity Pro Max 实机工作区全景" width="100%" />
+<img src="./docs/assets/hero-v2.png" alt="Anti Pro Max 功能总览与 Antigravity 实机工作区" width="100%" />
 
-<sub><i>Claude 暖纸主题实拍：交替式对话进度 · 右侧原生 4-Tab 工作台 · 左下角双进度配额条 · 单轮耗时与实时吞吐率 · 状态感知像素小宠</i></sub>
+<sub><i>Antigravity 实机工作区、主题选择器和 Git 变更面板。Token 分析卡使用示例数据。</i></sub>
 
 </div>
 

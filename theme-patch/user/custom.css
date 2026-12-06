@@ -1383,6 +1383,49 @@ button[data-ag-turn-activity-ui] {
   object-fit: cover;
 }
 
+[data-ag-turn-activity-spotlights] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-inline: 8px;
+  margin-block: 0 4px;
+}
+[data-ag-turn-activity-spotlights][hidden] { display: none !important; }
+.ag-turn-activity-spotlight {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 2px 0 2px 10px;
+  border-inline-start: 2px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+.ag-turn-activity-spotlight-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 6px;
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground, var(--foreground));
+  font: inherit;
+  font-size: 0.92em;
+  text-align: start;
+  cursor: pointer;
+}
+.ag-turn-activity-spotlight-label:hover {
+  background: var(--muted, color-mix(in srgb, currentColor 5%, transparent));
+  color: var(--foreground, currentColor);
+}
+.ag-turn-activity-spotlight-label:focus-visible {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: 2px;
+}
+
 [data-ag-turn-activity-lightbox] {
   position: fixed;
   inset: 0;

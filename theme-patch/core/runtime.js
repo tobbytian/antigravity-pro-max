@@ -2363,7 +2363,7 @@
         turnTimingEnabled: 'Message time and turn duration', turnTimingFormat: 'Time format',
         system: 'Follow system', gentle: 'Gentle motion', always: 'Always animate',
         save: 'Save', formatHint: 'Use YYYY/YY, MM, DD, HH/hh, mm, ss and A. Put literal text in [brackets].',
-        preview: 'Preview: ', saving: 'Saving…', saved: 'Saved', failed: 'Could not save the setting.',
+        preview: 'Preview ', saving: 'Saving…', saved: 'Saved', failed: 'Could not save the setting.',
       },
       zh: {
         title: '界面增强', quotaBar: '配额条', clawdMascot: '桌宠',
@@ -2372,7 +2372,7 @@
         turnTimingEnabled: '消息时间与本轮用时', turnTimingFormat: '时间格式',
         system: '跟随系统', gentle: '轻动画', always: '始终播放',
         save: '保存', formatHint: '可用 YYYY/YY、MM、DD、HH/hh、mm、ss 和 A；用 [文字] 显示原文。',
-        preview: '预览：', saving: '正在保存…', saved: '已保存', failed: '未能保存设置。',
+        preview: '预览 ', saving: '正在保存…', saved: '已保存', failed: '未能保存设置。',
       },
     };
     const workbenchValues = { ...boot.workbenchPreferences };
@@ -3139,7 +3139,21 @@
       };
 
       const sectionTitle = text('div', 'title');
-      sectionTitle.className = 'ag-workbench-section-title';
+      let nativeHeadingClass = '';
+      try {
+        let prev = card.previousElementSibling;
+        while (prev) {
+          const txt = String(prev.textContent || '').trim();
+          if (txt && txt.length < 32 && !prev.classList?.contains('agy-card')) {
+            nativeHeadingClass = prev.className || '';
+            break;
+          }
+          prev = prev.previousElementSibling;
+        }
+      } catch {}
+      sectionTitle.className = nativeHeadingClass
+        ? `${nativeHeadingClass} ag-workbench-section-title`
+        : 'ag-workbench-section-title';
 
       const cardBox = document.createElement('div');
       cardBox.className = `${card.className || 'agy-card'} ag-workbench-card`;
@@ -3147,20 +3161,24 @@
       const status = document.createElement('p');
       status.className = 'ag-workbench-status';
       status.setAttribute('role', 'status');
+      status.hidden = true;
+      const setStatus = (msg) => {
+        status.textContent = msg || '';
+        status.hidden = !msg;
+      };
 
       const switchControls = new Map();
       const segGroups = new Map();
       let quotaSlot = null;
       let formatInput = null;
       let formatRow = null;
-      let saveButton = null;
 
       const rowClassBase =
         themeRow?.className || 'py-2 px-3 w-full bg-transparent flex justify-between gap-4 items-center';
 
-      const appendRow = (key, rightEl, { subrow = false, extraClass = '', labelTag = 'span', labelFor = '' } = {}) => {
+      const appendRow = (key, rightEl, { subrow = false, labelTag = 'span', labelFor = '', descEl = null } = {}) => {
         const wrapper = document.createElement('div');
-        wrapper.className = `${rowClassBase} ag-workbench-row${subrow ? ' ag-workbench-subrow' : ''}${extraClass ? ` ${extraClass}` : ''}`;
+        wrapper.className = `${rowClassBase} ag-workbench-row${subrow ? ' ag-workbench-subrow' : ''}`;
 
         const leftCol = document.createElement('div');
         leftCol.className = 'flex-1 flex flex-col gap-0.5';
@@ -3170,11 +3188,10 @@
         if (labelTag === 'label' && labelFor) label.htmlFor = labelFor;
         labelInner.appendChild(label);
         leftCol.appendChild(labelInner);
+        if (descEl) leftCol.appendChild(descEl);
 
         const rightCol = document.createElement('div');
-        rightCol.className = subrow && extraClass === 'ag-workbench-format-row'
-          ? 'ag-workbench-format-col'
-          : 'shrink-0 flex items-center';
+        rightCol.className = 'shrink-0 flex items-center';
         rightCol.appendChild(rightEl);
 
         wrapper.append(leftCol, rightCol);
@@ -3203,7 +3220,6 @@
           formatInput.disabled = busy;
         }
         if (formatRow) formatRow.hidden = workbenchValues.turnTimingEnabled !== true;
-        if (saveButton) saveButton.disabled = busy;
         section.setAttribute('aria-busy', String(busy));
         section.syncTimePreview?.();
       };
@@ -3224,18 +3240,18 @@
           if (ok) workbenchValues[key] = confirmedValue;
           renderValues();
           if (workbenchPanel !== section) workbenchPanel?.renderWorkbenchValues?.();
-          status.textContent = getWorkbenchText()[ok ? 'saved' : 'failed'];
+          setStatus(getWorkbenchText()[ok ? 'saved' : 'failed']);
           if (ok) {
             workbenchStatusTimer = setTimeout(() => {
               workbenchStatusTimer = null;
-              if (status.textContent === getWorkbenchText().saved) status.textContent = '';
+              if (status.textContent === getWorkbenchText().saved) setStatus('');
             }, 1800);
           }
           if (section.isConnected && document.activeElement === document.body && section.contains(focused)) focused.focus();
         };
         workbenchPending = { id, timer: setTimeout(() => finish(false), 2600), finish };
         renderValues();
-        status.textContent = getWorkbenchText().saving;
+        setStatus(getWorkbenchText().saving);
         try { window.__agSetWorkbenchPreference(JSON.stringify({ id, key, value })); }
         catch { finish(false); }
       };
@@ -3310,46 +3326,57 @@
       if (available.turnActivity) addSwitch('turnActivity');
       if (available.turnTiming) {
         addSwitch('turnTimingEnabled');
-        const form = document.createElement('form');
-        form.className = 'ag-workbench-format';
         formatInput = document.createElement('input');
         formatInput.type = 'text';
         formatInput.id = 'ag-workbench-turnTimingFormat';
+        formatInput.className = 'ag-workbench-pill-input';
         formatInput.dataset.agWorkbenchControl = 'turnTimingFormat';
         formatInput.maxLength = 64;
         formatInput.spellcheck = false;
-        const hint = text('small', 'formatHint');
-        hint.id = 'ag-workbench-format-hint';
-        const preview = document.createElement('output');
-        preview.setAttribute('aria-live', 'off');
-        formatInput.setAttribute('aria-describedby', hint.id);
-        saveButton = text('button', 'save');
-        saveButton.type = 'submit';
-        form.append(formatInput, saveButton, hint, preview);
-        formatRow = appendRow('turnTimingFormat', form, {
+        const previewDesc = document.createElement('span');
+        previewDesc.className = 'ag-workbench-row-desc';
+        formatRow = appendRow('turnTimingFormat', formatInput, {
           subrow: true,
-          extraClass: 'ag-workbench-format-row',
           labelTag: 'label',
           labelFor: formatInput.id,
+          descEl: previewDesc,
         });
+        const commitFormat = () => {
+          const format = formatInput.value.trim() || 'MM-DD HH:mm:ss';
+          formatInput.value = format;
+          section.syncTimePreview?.();
+          if (format !== workbenchValues.turnTimingFormat) {
+            save('turnTimingFormat', format);
+          }
+        };
         section.syncTimePreview = () => {
+          const t = getWorkbenchText();
           const sample = { YYYY: '2026', YY: '26', MM: '12', DD: '05', HH: '16', hh: '04', mm: '33', ss: '43', A: 'PM' };
           const format = formatInput.value.trim() || 'MM-DD HH:mm:ss';
           const example = format.replace(/\[([^\]]*)\]|YYYY|YY|MM|DD|HH|hh|mm|ss|A/g, (token, literal) => literal ?? sample[token]);
-          const label = getWorkbenchText().preview + example;
-          if (preview.textContent !== label) preview.textContent = label;
+          const label = t.preview + example;
+          if (previewDesc.textContent !== label) previewDesc.textContent = label;
+          if (formatInput.title !== t.formatHint) formatInput.title = t.formatHint;
+          if (formatInput.getAttribute('aria-label') !== t.turnTimingFormat) {
+            formatInput.setAttribute('aria-label', t.turnTimingFormat);
+          }
         };
         formatInput.addEventListener('input', section.syncTimePreview);
-        form.addEventListener('submit', (event) => {
-          event.preventDefault();
-          const format = formatInput.value.trim() || 'MM-DD HH:mm:ss';
-          if (format === workbenchValues.turnTimingFormat) formatInput.value = format;
-          else save('turnTimingFormat', format);
+        formatInput.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            formatInput.blur();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            formatInput.value = workbenchValues.turnTimingFormat || 'MM-DD HH:mm:ss';
+            section.syncTimePreview?.();
+            formatInput.blur();
+          }
         });
+        formatInput.addEventListener('blur', commitFormat);
       }
 
-      cardBox.appendChild(status);
-      section.append(sectionTitle, cardBox);
+      section.append(sectionTitle, cardBox, status);
       workbenchPanel?.remove();
       workbenchPanel = section;
       renderValues();

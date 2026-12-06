@@ -36,7 +36,7 @@
       font-display: swap;
     }
 
-    /* Light default: Chuanban `absolutely` (warm paper #F7F5F0 + Claude terracotta #D97757) */
+    /* Light default: Chuanban `absolutely` (warm paper #F7F5F0 + terracotta #D97757) */
     :root,
     :root[data-env-theme="light"] {
       color-scheme: light;
@@ -68,6 +68,15 @@
       --env-warn-bg: rgba(180, 83, 9, 0.12);
       --env-toast-bg: rgba(31, 30, 29, 0.94);
       --env-toast-fg: #FCFCFB;
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #B38154;
+      --env-ctx-system-tools: #5E8394;
+      --env-ctx-mcp-tools: #8E7767;
+      --env-ctx-skills: #5F8D73;
+      --env-ctx-rules: #C49A45;
+      --env-ctx-subagents: #A86F7A;
+      --env-ctx-plugins: #72888A;
+      --env-ctx-other: #B5AFA4;
     }
 
     /* Light alternate: Chuanban `morandi` (mineral paper #E8E3D9 + terracotta #C86D51) */
@@ -92,6 +101,15 @@
       --env-switch-off: #CFC8BA;
       --env-accent: #C86D51;
       --env-accent-soft: rgba(200, 109, 81, 0.14);
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #9E8268;
+      --env-ctx-system-tools: #5B7B85;
+      --env-ctx-mcp-tools: #867C74;
+      --env-ctx-skills: #6E8878;
+      --env-ctx-rules: #B39B6D;
+      --env-ctx-subagents: #9B777D;
+      --env-ctx-plugins: #76858B;
+      --env-ctx-other: #AFA89D;
     }
 
     /* Light alternate: Chuanban `claude-desktop-purewhite` (soft silk #EFECE5 + #C86D51) */
@@ -140,6 +158,15 @@
       --env-switch-off: #C5B7A2;
       --env-accent: #C2664A;
       --env-accent-soft: rgba(194, 102, 74, 0.15);
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #986F4B;
+      --env-ctx-system-tools: #53727E;
+      --env-ctx-mcp-tools: #7D6E60;
+      --env-ctx-skills: #5D7E68;
+      --env-ctx-rules: #B08A45;
+      --env-ctx-subagents: #94666E;
+      --env-ctx-plugins: #6B7C7E;
+      --env-ctx-other: #A59A89;
     }
 
     /* Light alternate: Cursor (warm cream #F7F7F4 / sidebar #EFEEE8 + ink #26251E + Cursor Orange #F54E00) */
@@ -175,6 +202,15 @@
       --env-mono-font: 'JetBrains Mono', 'Fira Code', 'Sarasa Mono Slab SC', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       --env-tab-shadow: none;
       --env-card-radius: 8px;
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #C08532;
+      --env-ctx-system-tools: #2B6CB0;
+      --env-ctx-mcp-tools: #7C5CFC;
+      --env-ctx-skills: #1F8A65;
+      --env-ctx-rules: #D97706;
+      --env-ctx-subagents: #CF2D56;
+      --env-ctx-plugins: #0D9488;
+      --env-ctx-other: #9B988F;
     }
 
     /* Light alternate: Notion (warm paper #F6F5F4 + ink #31302E + Notion Blue #0075DE) */
@@ -210,6 +246,15 @@
       --env-client-font: 'Inter', 'Google Sans Flex', 'AgSarasaUI', 'Sarasa UI SC', '更纱黑体 UI SC', system-ui, -apple-system, sans-serif;
       --env-tab-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 2px 6px rgba(0, 0, 0, 0.03);
       --env-card-radius: 10px;
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #9065B0;
+      --env-ctx-system-tools: #0F7B6C;
+      --env-ctx-mcp-tools: #DD5B00;
+      --env-ctx-skills: #1AAE39;
+      --env-ctx-rules: #CB912F;
+      --env-ctx-subagents: #C14C8A;
+      --env-ctx-plugins: #787774;
+      --env-ctx-other: #B4B2AC;
     }
 
     /* Light alternate: Apple (parchment #F5F5F7 + ink #1D1D1F + Action Blue #0066CC) */
@@ -247,6 +292,15 @@
       --env-card-radius: 12px;
       --env-glass-bg: rgba(255, 255, 255, 0.78);
       --env-glass-blur: blur(14px);
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #5856D6;
+      --env-ctx-system-tools: #32ADE6;
+      --env-ctx-mcp-tools: #FF9500;
+      --env-ctx-skills: #30B050;
+      --env-ctx-rules: #AF52DE;
+      --env-ctx-subagents: #FF2D55;
+      --env-ctx-plugins: #00A3A3;
+      --env-ctx-other: #8E8E93;
     }
 
     /* Light native: inherit host background + neutral zinc palette */
@@ -273,6 +327,15 @@
       --env-accent-soft: rgba(37, 99, 235, 0.12);
       --env-toast-bg: rgba(24, 24, 27, 0.94);
       --env-toast-fg: #FAFAFA;
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #7C3AED;
+      --env-ctx-system-tools: #0284C7;
+      --env-ctx-mcp-tools: #EA580C;
+      --env-ctx-skills: #16A34A;
+      --env-ctx-rules: #CA8A04;
+      --env-ctx-subagents: #DB2777;
+      --env-ctx-plugins: #0D9488;
+      --env-ctx-other: #94A3B8;
     }
 
     /* Dark default: Chuanban `claude-warm` (warm rock #1B1A18 + cream #F3F0E4 + terracotta #D97757) */
@@ -306,6 +369,15 @@
       --env-warn-bg: rgba(223, 175, 95, 0.15);
       --env-toast-bg: rgba(43, 42, 38, 0.96);
       --env-toast-fg: #FFFBF2;
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #D19A66;
+      --env-ctx-system-tools: #7FA7B8;
+      --env-ctx-mcp-tools: #B3967E;
+      --env-ctx-skills: #8EB387;
+      --env-ctx-rules: #DFAF5F;
+      --env-ctx-subagents: #CA8A94;
+      --env-ctx-plugins: #82A8A4;
+      --env-ctx-other: #8E887B;
     }
 
     /* Dark alternate: Chuanban `onyx` (deep sea slate #101417 + #6E9AA6) */
@@ -338,6 +410,15 @@
       --env-warn-bg: rgba(214, 180, 117, 0.15);
       --env-toast-bg: rgba(27, 33, 37, 0.96);
       --env-toast-fg: #F5F8F9;
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #9B8EC4;
+      --env-ctx-system-tools: #5FB3C8;
+      --env-ctx-mcp-tools: #C9986E;
+      --env-ctx-skills: #7FBD9F;
+      --env-ctx-rules: #D6B475;
+      --env-ctx-subagents: #CE8496;
+      --env-ctx-plugins: #6AA9A1;
+      --env-ctx-other: #72828A;
     }
 
     /* Dark native: inherit host background + neutral dark zinc palette */
@@ -371,6 +452,15 @@
       --env-warn-bg: rgba(251, 191, 36, 0.14);
       --env-toast-bg: rgba(39, 39, 42, 0.96);
       --env-toast-fg: #FAFAFA;
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #A78BFA;
+      --env-ctx-system-tools: #38BDF8;
+      --env-ctx-mcp-tools: #FB923C;
+      --env-ctx-skills: #4ADE80;
+      --env-ctx-rules: #FACC15;
+      --env-ctx-subagents: #F472B6;
+      --env-ctx-plugins: #2DD4BF;
+      --env-ctx-other: #71717A;
     }
 
     :root {
@@ -1799,15 +1889,15 @@
   }
 
   const SEG_COLORS = {
-    messages: 'var(--env-accent)', // 跟随当前主题色（与上下文进度胶囊统一）
-    systemPrompt: '#A37E63', // 柔浅赭土
-    systemTools: '#73858C',  // 灰调雾蓝
-    mcpTools: '#8C8076',     // 暖岩褐
-    skills: '#768C7D',       // 灰调鼠尾草
-    rules: '#B89B6A',        // 淡麦砂土
-    subagents: '#9E787C',    // 灰陶玫
-    plugins: '#7E8B8A',      // 淡石青灰
-    other: '#B5AFA4',        // 暖石灰
+    messages: 'var(--env-ctx-messages, var(--env-accent))',
+    systemPrompt: 'var(--env-ctx-system-prompt)',
+    systemTools: 'var(--env-ctx-system-tools)',
+    mcpTools: 'var(--env-ctx-mcp-tools)',
+    skills: 'var(--env-ctx-skills)',
+    rules: 'var(--env-ctx-rules)',
+    subagents: 'var(--env-ctx-subagents)',
+    plugins: 'var(--env-ctx-plugins)',
+    other: 'var(--env-ctx-other)',
   };
   function segLabel(key) {
     return t(`seg_${key}`);

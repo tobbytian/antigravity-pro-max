@@ -316,6 +316,7 @@ const agTurnActivityModel = (() => {
     const hasAnswer = Boolean(answer);
     const waiting = after.some(step => statusOf(step) === 'waiting');
     const activity = new Map();
+    const stepMeta = new Map();
     const toolSteps = new Set();
     const collisions = new Set();
     const counts = { edit: 0, read: 0, search: 0, command: 0, mcp: 0, skill: 0, other: 0, failed: 0, stopped: 0 };
@@ -328,7 +329,17 @@ const agTurnActivityModel = (() => {
     const seenImages = new Set();
     for (const step of after) {
       const index = indexOfStep(step);
-      if (isToolStep(step) && index != null) toolSteps.add(index);
+      if (isToolStep(step) && index != null) {
+        toolSteps.add(index);
+        const stepKind = nameOf(step.step?.case || String(step.type || '').replace(/^CORTEX_STEP_TYPE_/, '').toLowerCase());
+        const stepName = nameOf(step.metadata?.toolCall?.name) || stepKind;
+        stepMeta.set(index, {
+          name: stepName,
+          summary: toolSummaryOf(step),
+          mcp: extractMcp(step, stepKind, stepName),
+          skill: extractSkill(step, stepName),
+        });
+      }
       extractImages(step, identity, index, images, seenImages);
       const nextPhase = extractPhase(step, index);
       if (nextPhase) phase = nextPhase;
@@ -340,8 +351,8 @@ const agTurnActivityModel = (() => {
       if (!item) continue;
       const isConcrete = item.kind !== 'process' && item.kind !== 'thinking';
       const summary = isConcrete ? toolSummaryOf(step) : '';
-      if (ACTIVE.has(item.state) && item.kind !== 'process') {
-        if (isConcrete || !current || current.kind === 'thinking') current = { ...item, summary };
+      if (ACTIVE.has(item.state) && isConcrete) {
+        current = { ...item, summary };
       }
       if (isConcrete) latest = { ...item, summary };
       if (!isConcrete) continue;
@@ -368,7 +379,7 @@ const agTurnActivityModel = (() => {
       if (patch) { patchCount++; added += patch.added; removed += patch.removed; }
     }
     return {
-      identity, startIndex, lastIndex, answerIndex, activity, toolSteps, counts, current, latest,
+      identity, startIndex, lastIndex, answerIndex, activity, stepMeta, toolSteps, counts, current, latest,
       mcps: [...mcps], skills: [...skills],
       phase: running && !waiting ? phase : null,
       running, waiting, hasAnswer, sentAt, images,

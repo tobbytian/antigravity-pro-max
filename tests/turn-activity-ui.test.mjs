@@ -52,7 +52,14 @@ function mount({ running = true, trailingPlan = false, hostedNarration = false, 
     hasAttribute(k) { return this.attrs.has(k); }
     removeAttribute(k) { this.attrs.delete(k); }
     addEventListener(k, cb) { this.handlers.set(k, cb); }
-    click() { this.handlers.get('click')?.({ target: this, stopPropagation() {}, preventDefault() {} }); }
+    click() {
+      let stopped = false;
+      const ev = { target: this, stopPropagation() { stopped = true; }, preventDefault() {} };
+      const cap = listeners.get('click:capture');
+      if (cap) cap(ev);
+      this.handlers.get('click')?.(ev);
+      if (!stopped) listeners.get('click')?.(ev);
+    }
     focus() { document.activeElement = this; }
     getClientRects() { return this.hidden || !this.isConnected ? [] : [{}]; }
     remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(child => child !== this); this.parentElement = null; }
@@ -154,7 +161,8 @@ function mount({ running = true, trailingPlan = false, hostedNarration = false, 
       if (tag === 'div') el.clientWidth = barWidth;
       return el;
     },
-    addEventListener: (type, listener) => listeners.set(type, listener), removeEventListener: type => listeners.delete(type),
+    addEventListener: (type, listener, capture) => listeners.set(capture ? `${type}:capture` : type, listener),
+    removeEventListener: (type, _listener, capture) => listeners.delete(capture ? `${type}:capture` : type),
   };
   const env = {
     URL, document, location: { protocol: 'https:', pathname: '/c/qa' },
@@ -173,6 +181,7 @@ function mount({ running = true, trailingPlan = false, hostedNarration = false, 
   return {
     summary: () => response.querySelector('[data-ag-turn-activity-ui]'),
     bar: () => response.querySelector('[data-ag-turn-activity-bar]'),
+    spotlights: () => response.querySelector('[data-ag-turn-activity-spotlights]'),
     lightbox: () => docBody.querySelector('[data-ag-turn-activity-lightbox]'),
     El, view, response, list, shell, nativeButton, body, chip, readTrigger, readRow, commandRow, plan, prose,
     codeBlock, flush, cleanup: () => clean(), nativeClicks: () => nativeClicks,
@@ -281,7 +290,7 @@ test('running elapsed time is precise to the second above one minute', () => {
   assert.equal(ui.summary().children[1].textContent, '1m 15s');
 });
 
-test('tool-result images render responsively on the right, exclude prose images, and deduplicate when expanded', () => {
+test('tool-result images spotlight their step row with responsive thumbs, deduplicate bar thumbs, and fold away when expanded', () => {
   const urls = [1, 2, 3, 4, 5].map(n => `https://example.test/shot-${n}.png`);
   const media = urls.map((url, idx) => ({ mimeType: 'image/png', url, alt: `shot-${idx + 1}` }));
   const ui = mount({
@@ -291,37 +300,64 @@ test('tool-result images render responsively on the right, exclude prose images,
     domToolImages: [urls[4]],
     barWidth: 600,
   });
-  // Wide collapsed: +2 + 3 latest tool-result thumbnails; prose image excluded.
-  const thumbs = ui.bar().children[1];
-  assert.equal(thumbs.hidden, false);
-  assert.equal(thumbs.children.length, 4);
-  assert.equal(thumbs.children[0].textContent, '+2');
-  assert.equal(thumbs.children[1].children[0].src, urls[2]);
+  // Wide collapsed: step 10 with images auto-surfaces a single spotlight row; bar thumbs stay hidden (no duplicate).
+  const spotlights = ui.spotlights();
+  assert.equal(spotlights.hidden, false);
+  assert.equal(spotlights.children.length, 1);
+  assert.equal(spotlights.children[0].children[0].textContent, '浏览器截图预览');
+  const spotThumbs = spotlights.children[0].children[1];
+  assert.equal(spotThumbs.children.length, 4);
+  assert.equal(spotThumbs.children[0].textContent, '+2');
+  assert.equal(spotThumbs.children[1].children[0].src, urls[2]);
+  const barThumbs = ui.bar().children[1];
+  assert.equal(barThumbs.hidden, true);
   // Clicking +2 opens the earliest hidden image (index 0) without toggling expand.
-  thumbs.children[0].click();
+  spotThumbs.children[0].click();
   assert.equal(ui.summary().getAttribute('aria-expanded'), 'false');
   assert.equal(ui.lightbox().querySelector('img').src, urls[0]);
   // Clicking a thumbnail opens that exact image.
-  thumbs.children[2].click();
+  spotThumbs.children[2].click();
   assert.equal(ui.lightbox().querySelector('img').src, urls[3]);
 
-  // Narrow container (< 420px): shows 1 latest thumbnail + +4.
+  // Narrow container (< 420px): spotlight shows 1 latest thumbnail + +4.
   ui.bar().clientWidth = 320;
   ui.flush();
-  assert.equal(thumbs.children.length, 2);
-  assert.equal(thumbs.children[0].textContent, '+4');
-  assert.equal(thumbs.children[1].children[0].src, urls[4]);
+  const narrowThumbs = spotlights.children[0].children[1];
+  assert.equal(narrowThumbs.children.length, 2);
+  assert.equal(narrowThumbs.children[0].textContent, '+4');
+  assert.equal(narrowThumbs.children[1].children[0].src, urls[4]);
 
-  // Expanded: urls[4] is visibly rendered inside readRow, so trailing strip omits urls[4] and keeps the other 4.
+  // Expanded: spotlights hide and bar thumbs show remaining non-DOM-visible images (urls[4] omitted because visible in readRow).
   ui.bar().clientWidth = 600;
   ui.summary().click();
   ui.flush();
   assert.equal(ui.summary().getAttribute('aria-expanded'), 'true');
-  assert.equal(thumbs.children[0].textContent, '+1');
-  assert.equal(thumbs.children[3].children[0].src, urls[3]);
+  assert.equal(spotlights.hidden, true);
+  assert.equal(barThumbs.hidden, false);
+  assert.equal(barThumbs.children[0].textContent, '+1');
+  assert.equal(barThumbs.children[3].children[0].src, urls[3]);
 
   ui.cleanup();
   assert.equal(ui.lightbox(), null);
+});
+
+test('running caption keeps previous concrete task label during thinking gaps instead of showing Thinking', () => {
+  const ui = mount({
+    running: true,
+    runDone: true,
+    readArgs: { toolSummary: '执行全量单元测试' },
+  });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const thinkingStep = {
+    step: { case: 'plannerResponse', value: { thinking: 'Checking results...' } },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 9 } },
+  };
+  props.container.steps.splice(2, 0, thinkingStep);
+  ui.flush();
+  const caption = ui.summary().children[0].textContent;
+  assert.equal(caption, '执行全量单元测试');
+  assert.ok(!/思考|thinking/i.test(caption));
 });
 
 test('running caption follows phase -> toolSummary -> generic label priority and clears on finish', () => {
@@ -528,4 +564,41 @@ test('file-type and small UI icons inside tool steps are excluded from activity 
   const thumbs = ui.bar().children[1];
   assert.equal(thumbs.hidden, true);
   assert.equal(thumbs.children.length, 0);
+});
+
+test('expanding a detail row reveals its bottom inside the viewport without jumping on collapse', () => {
+  const ui = mount({ running: true });
+  const calls = [];
+  ui.readRow.scrollIntoView = opts => calls.push(opts);
+  ui.readRow.getBoundingClientRect = () => ({ height: 240 });
+  ui.codeBlock.scrollTop = 420;
+
+  // Expand main activity summary first so readRow is marked and interactive.
+  ui.summary().click();
+  ui.flush();
+  assert.equal(calls.length, 0);
+
+  // Clicking the collapsed disclosure inside readRow reveals the expanded row and resets code scroll to top.
+  ui.readTrigger.click();
+  ui.flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ block: 'nearest', behavior: 'smooth' }]);
+  assert.equal(ui.codeBlock.scrollTop, 0);
+
+  // Collapsing an already-expanded disclosure does not trigger extra scrolling.
+  ui.readTrigger.click();
+  ui.flush();
+  assert.equal(calls.length, 1);
+
+  // Command rows rendered as <div role="button" aria-expanded="false"> also reset internal scrollTop to 0.
+  const cmdDivTrigger = new ui.El('div', { role: 'button', 'aria-expanded': 'false' });
+  const cmdPre = new ui.El('pre');
+  cmdPre.scrollTop = 980;
+  cmdDivTrigger.addEventListener('click', () => {
+    cmdDivTrigger.setAttribute('aria-expanded', 'true');
+    ui.commandRow.append(cmdPre);
+  });
+  ui.commandRow.append(cmdDivTrigger);
+  cmdDivTrigger.click();
+  ui.flush();
+  assert.equal(cmdPre.scrollTop, 0);
 });

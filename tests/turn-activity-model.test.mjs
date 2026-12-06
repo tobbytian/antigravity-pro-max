@@ -136,3 +136,22 @@ test('MCP tool steps and SKILL.md reads are classified with server/skill names a
   assert.equal(t.images.length, 1);
   assert.equal(t.images[0].src, 'https://lh3.googleusercontent.com/stitch-preview-abc');
 });
+
+test('active thinking step does not override current or latest concrete task, and stepMeta records tool details', () => {
+  const mcp = {
+    step: { case: 'mcpTool', value: { serverName: 'StitchMCP' } },
+    status: 3,
+    metadata: { toolCall: { name: 'generate_variants', id: 'mcp-2', argumentsJson: JSON.stringify({ toolSummary: '生成首页风格变体' }) }, sourceTrajectoryStepInfo: { stepIndex: 30 } },
+  };
+  const thinking = {
+    step: { case: 'plannerResponse', value: { thinking: 'Analyzing layout variants...' } },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 31 } },
+  };
+  const t = turn([mcp, thinking], true);
+  assert.equal(t.current, null);
+  assert.equal(t.latest?.kind, 'mcp');
+  assert.equal(t.latest?.summary, '生成首页风格变体');
+  assert.equal(t.stepMeta.get(30)?.summary, '生成首页风格变体');
+  assert.deepEqual(plain(t.stepMeta.get(30)?.mcp), { server: 'StitchMCP', tool: 'generate_variants' });
+});

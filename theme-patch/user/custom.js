@@ -5798,6 +5798,7 @@ const agTurnActivityModel = (() => {
     const hasAnswer = Boolean(answer);
     const waiting = after.some(step => statusOf(step) === 'waiting');
     const activity = new Map();
+    const stepMeta = new Map();
     const toolSteps = new Set();
     const collisions = new Set();
     const counts = { edit: 0, read: 0, search: 0, command: 0, mcp: 0, skill: 0, other: 0, failed: 0, stopped: 0 };
@@ -5810,7 +5811,17 @@ const agTurnActivityModel = (() => {
     const seenImages = new Set();
     for (const step of after) {
       const index = indexOfStep(step);
-      if (isToolStep(step) && index != null) toolSteps.add(index);
+      if (isToolStep(step) && index != null) {
+        toolSteps.add(index);
+        const stepKind = nameOf(step.step?.case || String(step.type || '').replace(/^CORTEX_STEP_TYPE_/, '').toLowerCase());
+        const stepName = nameOf(step.metadata?.toolCall?.name) || stepKind;
+        stepMeta.set(index, {
+          name: stepName,
+          summary: toolSummaryOf(step),
+          mcp: extractMcp(step, stepKind, stepName),
+          skill: extractSkill(step, stepName),
+        });
+      }
       extractImages(step, identity, index, images, seenImages);
       const nextPhase = extractPhase(step, index);
       if (nextPhase) phase = nextPhase;
@@ -5822,8 +5833,8 @@ const agTurnActivityModel = (() => {
       if (!item) continue;
       const isConcrete = item.kind !== 'process' && item.kind !== 'thinking';
       const summary = isConcrete ? toolSummaryOf(step) : '';
-      if (ACTIVE.has(item.state) && item.kind !== 'process') {
-        if (isConcrete || !current || current.kind === 'thinking') current = { ...item, summary };
+      if (ACTIVE.has(item.state) && isConcrete) {
+        current = { ...item, summary };
       }
       if (isConcrete) latest = { ...item, summary };
       if (!isConcrete) continue;
@@ -5850,7 +5861,7 @@ const agTurnActivityModel = (() => {
       if (patch) { patchCount++; added += patch.added; removed += patch.removed; }
     }
     return {
-      identity, startIndex, lastIndex, answerIndex, activity, toolSteps, counts, current, latest,
+      identity, startIndex, lastIndex, answerIndex, activity, stepMeta, toolSteps, counts, current, latest,
       mcps: [...mcps], skills: [...skills],
       phase: running && !waiting ? phase : null,
       running, waiting, hasAnswer, sentAt, images,
@@ -5879,7 +5890,7 @@ const agTurnActivityModel = (() => {
   const CONTROL = '[data-testid="step-plan"], [data-testid="step-plan-chip"], [data-testid="running-items-panel"], [data-testid="interaction-takeover-card"], [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid*="artifact"], [data-testid*="mcp-app"], [data-testid*="preview"], [data-testid*="widget"], [role="alert"], [role="alertdialog"], [role="dialog"], iframe, video, audio, canvas, form, input, textarea, select';
   const TAKEOVER = '[data-testid="interaction-takeover-card"]';
   const ATTENTION = `${TAKEOVER}, [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"]`;
-  const UI = '[data-ag-turn-activity-bar], [data-ag-turn-activity-ui], [data-ag-turn-activity-lightbox]';
+  const UI = '[data-ag-turn-activity-bar], [data-ag-turn-activity-spotlights], [data-ag-turn-activity-ui], [data-ag-turn-activity-lightbox]';
   const ROW = 'data-ag-turn-activity-row';
   const FOLD = 'data-ag-turn-activity-fold';
   const CONTAINER = 'data-ag-turn-activity-container';
@@ -6193,21 +6204,14 @@ const agTurnActivityModel = (() => {
     return visible;
   }
 
-  function syncThumbs(record, images, { open, english, visibleSrcs }) {
-    const eligible = open && visibleSrcs?.size ? images.filter(item => !visibleSrcs.has(item.src)) : images;
-    const width = Number(record.bar.clientWidth) || 0;
-    const maxVisible = width > 0 && width < 420 ? 1 : 3;
+  function renderThumbButtons(container, eligible, allImages, { maxVisible, english, onRestoreFocus }) {
     const shown = eligible.slice(-maxVisible);
     const hiddenCount = eligible.length - shown.length;
-    const sig = `${maxVisible}|${hiddenCount}|${shown.map(item => item.src).join('\n')}`;
-    record.images = images;
-    if (record.thumbSig === sig) return;
-    const hadThumbFocus = record.thumbs.contains(document.activeElement);
-    record.thumbSig = sig;
-    while (record.thumbs.firstElementChild) record.thumbs.firstElementChild.remove();
-    record.thumbs.hidden = !eligible.length;
+    const hadThumbFocus = container.contains(document.activeElement);
+    while (container.firstElementChild) container.firstElementChild.remove();
+    container.hidden = !eligible.length;
     if (!eligible.length) {
-      if (hadThumbFocus) record.button.focus?.({ preventScroll: true });
+      if (hadThumbFocus) onRestoreFocus?.();
       return;
     }
     if (hiddenCount > 0) {
@@ -6215,14 +6219,14 @@ const agTurnActivityModel = (() => {
       more.type = 'button';
       more.className = 'ag-turn-activity-thumbs-more';
       more.textContent = `+${hiddenCount}`;
-      more.setAttribute('aria-label', english ? `View all ${images.length} images` : `查看全部 ${images.length} 张图片`);
+      more.setAttribute('aria-label', english ? `View all ${allImages.length} images` : `查看全部 ${allImages.length} 张图片`);
       const firstHiddenSrc = eligible[0]?.src;
       more.addEventListener('click', ev => {
         ev.stopPropagation();
-        const startIdx = Math.max(0, record.images.findIndex(item => item.src === firstHiddenSrc));
-        openLightbox(record.images, startIdx);
+        const startIdx = Math.max(0, allImages.findIndex(item => item.src === firstHiddenSrc));
+        openLightbox(allImages, startIdx);
       });
-      record.thumbs.append(more);
+      container.append(more);
     }
     shown.forEach((item, idx) => {
       const thumbBtn = document.createElement('button');
@@ -6242,18 +6246,118 @@ const agTurnActivityModel = (() => {
       thumbBtn.append(img);
       thumbBtn.addEventListener('click', ev => {
         ev.stopPropagation();
-        const startIdx = Math.max(0, record.images.findIndex(entry => entry.src === item.src));
-        openLightbox(record.images, startIdx);
+        const startIdx = Math.max(0, allImages.findIndex(entry => entry.src === item.src));
+        openLightbox(allImages, startIdx);
       });
-      record.thumbs.append(thumbBtn);
+      container.append(thumbBtn);
     });
-    if (hadThumbFocus) record.button.focus?.({ preventScroll: true });
+    if (hadThumbFocus) onRestoreFocus?.();
+  }
+
+  function syncThumbs(record, images, { english, visibleSrcs }) {
+    const eligible = visibleSrcs?.size ? images.filter(item => !visibleSrcs.has(item.src)) : images;
+    const width = Number(record.bar.clientWidth) || 0;
+    const maxVisible = width > 0 && width < 420 ? 1 : 3;
+    const shown = eligible.slice(-maxVisible);
+    const hiddenCount = eligible.length - shown.length;
+    const sig = `${maxVisible}|${hiddenCount}|${shown.map(item => item.src).join('\n')}`;
+    record.images = images;
+    if (record.thumbSig === sig) return;
+    record.thumbSig = sig;
+    renderThumbButtons(record.thumbs, eligible, images, {
+      maxVisible,
+      english,
+      onRestoreFocus: () => record.button.focus?.({ preventScroll: true }),
+    });
+  }
+
+  function spotlightLabel(stepIndex, groupImages, turn, english) {
+    const meta = turn.stepMeta?.get(stepIndex);
+    if (meta?.summary) return meta.summary;
+    if (meta?.mcp) {
+      const target = meta.mcp.server && meta.mcp.tool
+        ? `${meta.mcp.server} · ${meta.mcp.tool}`
+        : (meta.mcp.server || meta.mcp.tool);
+      if (target) return target;
+    }
+    const name = meta?.name || '';
+    if (name === 'browser' || /screenshot|capture/i.test(name)) {
+      return english ? 'Browser screenshot' : '浏览器截图预览';
+    }
+    if (name === 'image_generator' || /image|render|preview|stitch/i.test(name)) {
+      return english ? 'Visual preview' : '生成图片预览';
+    }
+    const firstAlt = groupImages.find(item => item.alt?.trim())?.alt?.trim();
+    if (firstAlt) return firstAlt.slice(0, 80);
+    if (name) return name;
+    return english ? 'Visual preview' : '界面验证预览';
+  }
+
+  function syncSpotlights(record, turn, images, { open, english }) {
+    const spotlitSrcs = new Set();
+    if (open) {
+      if (record.spotlightSig !== '' || !record.spotlights.hidden) {
+        record.spotlightSig = '';
+        while (record.spotlights.firstElementChild) record.spotlights.firstElementChild.remove();
+        record.spotlights.hidden = true;
+      }
+      return spotlitSrcs;
+    }
+    const byStep = new Map();
+    for (const item of images) {
+      if (item.stepIndex == null) continue;
+      let list = byStep.get(item.stepIndex);
+      if (!list) byStep.set(item.stepIndex, list = []);
+      list.push(item);
+    }
+    const groups = [...byStep.entries()].slice(-4);
+    if (!groups.length) {
+      if (record.spotlightSig !== '' || !record.spotlights.hidden) {
+        record.spotlightSig = '';
+        while (record.spotlights.firstElementChild) record.spotlights.firstElementChild.remove();
+        record.spotlights.hidden = true;
+      }
+      return spotlitSrcs;
+    }
+    const width = Number(record.bar.clientWidth) || 0;
+    const maxVisible = width > 0 && width < 420 ? 1 : 3;
+    for (const [, list] of groups) {
+      for (const item of list) spotlitSrcs.add(item.src);
+    }
+    const sig = `${maxVisible}|${groups.map(([stepIdx, list]) => {
+      const label = spotlightLabel(stepIdx, list, turn, english);
+      return `${stepIdx}:${label}:${list.map(i => i.src).join(',')}`;
+    }).join('|')}`;
+    record.images = images;
+    if (record.spotlightSig === sig) return spotlitSrcs;
+    record.spotlightSig = sig;
+    while (record.spotlights.firstElementChild) record.spotlights.firstElementChild.remove();
+    record.spotlights.hidden = false;
+    for (const [stepIdx, list] of groups) {
+      const row = document.createElement('div');
+      row.className = 'ag-turn-activity-spotlight';
+      const labelBtn = document.createElement('button');
+      labelBtn.type = 'button';
+      labelBtn.className = 'ag-turn-activity-spotlight-label';
+      labelBtn.textContent = spotlightLabel(stepIdx, list, turn, english);
+      labelBtn.addEventListener('click', () => record.button.click());
+      const thumbs = document.createElement('div');
+      thumbs.className = 'ag-turn-activity-thumbs';
+      renderThumbButtons(thumbs, list, images, {
+        maxVisible,
+        english,
+        onRestoreFocus: () => labelBtn.focus?.({ preventScroll: true }),
+      });
+      row.append(labelBtn, thumbs);
+      record.spotlights.append(row);
+    }
+    return spotlitSrcs;
   }
 
   function genericActionLabel(kind, english) {
     const table = english
-      ? { edit: 'Editing files', read: 'Reading files', search: 'Searching', command: 'Running a command', thinking: 'Thinking', mcp: 'Calling MCP', skill: 'Using skill' }
-      : { edit: '正在编辑文件', read: '正在读取文件', search: '正在搜索', command: '正在运行命令', thinking: '正在思考', mcp: '正在调用 MCP', skill: '正在使用技能' };
+      ? { edit: 'Editing files', read: 'Reading files', search: 'Searching', command: 'Running a command', mcp: 'Calling MCP', skill: 'Using skill' }
+      : { edit: '正在编辑文件', read: '正在读取文件', search: '正在搜索', command: '正在运行命令', mcp: '正在调用 MCP', skill: '正在使用技能' };
     return table[kind] || (english ? 'Working' : '正在处理');
   }
 
@@ -6273,15 +6377,21 @@ const agTurnActivityModel = (() => {
     // 1. Confirmed phase phrase scoped to this turn and current phase.
     if (turn.phase?.text) {
       caption = turn.phase.text;
-    // 2. Readable tool purpose description (e.g. toolSummary) without redundant verb prefix.
+    // 2. Active concrete tool summary or action label.
     } else if (turn.current?.summary) {
       caption = turn.current.summary;
-    // 3. Specific MCP/skill label or generic action label for the active step type, or native active tool button fallback.
     } else if (turn.current?.kind) {
       caption = actionLabel(turn.current, english);
+    // 3. During thinking gaps, keep showing the latest concrete task summary/label instead of "Thinking".
+    } else if (turn.latest?.summary) {
+      caption = turn.latest.summary;
+    } else if (turn.latest?.kind) {
+      caption = actionLabel(turn.latest, english);
     } else {
       const active = ownSteps(response, TOOL_BUTTON).find(button => nativeProps(button, p => Array.isArray(p.steps) && p.isRunning === true));
-      caption = active?.getAttribute('aria-label')?.trim() || actionLabel(turn.latest, english);
+      const nativeLabel = active?.getAttribute('aria-label')?.trim() || '';
+      const filteredNative = /^(?:thinking|thought|正在思考|已思考|思考)/i.test(nativeLabel) ? '' : nativeLabel;
+      caption = filteredNative || (english ? 'Working' : '正在处理');
     }
     return caption.replace(/\s+/g, ' ').slice(0, 140);
   }
@@ -6345,7 +6455,7 @@ const agTurnActivityModel = (() => {
     el.hidden = !value;
   }
 
-  function placeSummary(response, bar, groups) {
+  function placeSummary(response, bar, spotlights, groups) {
     const visibleControl = selector => ownSteps(response, selector)
       .find(el => !el.closest('[role="dialog"]') && !el.closest(`[${FOLD}]`) && el.getClientRects().length > 0);
     const plan = visibleControl('[data-testid="step-plan"]');
@@ -6354,17 +6464,23 @@ const agTurnActivityModel = (() => {
       ? groups.find(g => g.button.parentElement !== g.shell && g.button.parentElement?.contains(chip))?.button.parentElement
       : null;
     const anchor = plan || chipHeader || chip;
-    const focused = bar.contains(document.activeElement) ? document.activeElement : null;
+    const focused = bar.contains(document.activeElement)
+      ? document.activeElement
+      : (spotlights?.contains(document.activeElement) ? document.activeElement : null);
     if (anchor) {
       if (anchor.nextElementSibling !== bar) {
         anchor.after(bar);
         focused?.focus?.({ preventScroll: true });
       }
-      return;
+    } else {
+      const host = ownSteps(response, '[data-step-list]')[0] || ownSteps(response, '[data-step-rows]')[0] || response;
+      if (host.firstElementChild !== bar) {
+        host.prepend(bar);
+        focused?.focus?.({ preventScroll: true });
+      }
     }
-    const host = ownSteps(response, '[data-step-list]')[0] || ownSteps(response, '[data-step-rows]')[0] || response;
-    if (host.firstElementChild !== bar) {
-      host.prepend(bar);
+    if (spotlights && bar.nextElementSibling !== spotlights) {
+      bar.after(spotlights);
       focused?.focus?.({ preventScroll: true });
     }
   }
@@ -6372,10 +6488,11 @@ const agTurnActivityModel = (() => {
   function ensureSummary(response, key, groups) {
     let record = summaries.get(response);
     if (record?.key === key && record.bar.isConnected) {
-      placeSummary(response, record.bar, groups);
+      placeSummary(response, record.bar, record.spotlights, groups);
       return record;
     }
     record?.bar.remove();
+    record?.spotlights?.remove();
     const bar = document.createElement('div');
     bar.setAttribute('data-ag-turn-activity-bar', '');
     const button = document.createElement('button');
@@ -6396,9 +6513,12 @@ const agTurnActivityModel = (() => {
     const thumbs = make('div', 'thumbs');
     thumbs.hidden = true;
     bar.append(button, thumbs);
-    record = { key, bar, button, thumbs, caption, age, added, removed, images: [], thumbSig: '', attempted: new WeakSet() };
+    const spotlights = document.createElement('div');
+    spotlights.setAttribute('data-ag-turn-activity-spotlights', '');
+    spotlights.hidden = true;
+    record = { key, bar, spotlights, button, thumbs, caption, age, added, removed, images: [], thumbSig: '', spotlightSig: '', attempted: new WeakSet() };
     // The native checklist sometimes sits inside the detail body. Preserve it rather than moving React nodes.
-    placeSummary(response, bar, groups);
+    placeSummary(response, bar, spotlights, groups);
     summaries.set(response, record);
     if (typeof ResizeObserver === 'function') {
       resizeObservers.get(response)?.disconnect();
@@ -6503,8 +6623,10 @@ const agTurnActivityModel = (() => {
       field(entry.age, turn.running && Number.isFinite(turn.sentAt) ? elapsed(Date.now() - turn.sentAt) : '');
       field(entry.added, !turn.running && patch ? `+${patch.added}` : '');
       field(entry.removed, !turn.running && patch ? `−${patch.removed}` : '');
-      const visibleSrcs = open ? visibleToolImageSrcs(response, turn) : null;
-      syncThumbs(entry, collectImages(response, view, turn), { open, english, visibleSrcs });
+      const images = collectImages(response, view, turn);
+      const spotlitSrcs = syncSpotlights(entry, turn, images, { open, english });
+      const visibleSrcs = open ? visibleToolImageSrcs(response, turn) : spotlitSrcs;
+      syncThumbs(entry, images, { english, visibleSrcs });
       runningVisible ||= turn.running && Number.isFinite(turn.sentAt);
       if (turn.running) {
         for (const native of ownSteps(response, NATIVE_STATUS)) if (!hasControl(native)) mark(native, FOLD);
@@ -6558,6 +6680,7 @@ const agTurnActivityModel = (() => {
         resizeObservers.get(response)?.disconnect();
         resizeObservers.delete(response);
         entry.bar.remove();
+        entry.spotlights?.remove();
         summaries.delete(response);
       }
     }
@@ -6612,7 +6735,7 @@ const agTurnActivityModel = (() => {
     pendingTurnMedia.clear();
     delete window.__ag_on_turn_image;
     delete window.__ag_on_turn_images;
-    for (const { bar } of summaries.values()) bar.remove();
+    for (const { bar, spotlights } of summaries.values()) { bar.remove(); spotlights?.remove(); }
     summaries.clear();
     preferences.clear();
     applyMarks(new Map());

@@ -1481,6 +1481,19 @@
     const qbCard = qbThemeRow ? qbThemeRow.parentElement : null;
     if (!qbCard) return false;
 
+    const modalRoot = qbCard.closest('.settings-modal-container') || qbCard.parentElement || qbCard;
+    const quotaSlot =
+      qbCard.parentElement?.querySelector('[data-ag-workbench-quota-slot="1"]') ||
+      modalRoot?.querySelector('[data-ag-workbench-quota-slot="1"]');
+    const mountTarget = quotaSlot || qbCard;
+    const attachSubRow = (el) => {
+      if (quotaSlot) el.classList.add('ag-workbench-subrow');
+      else el.classList.remove('ag-workbench-subrow');
+      if (el.parentElement !== mountTarget) {
+        mountTarget.appendChild(el);
+      }
+    };
+
     const sampleBtn = group.querySelector('button[data-ag-native-theme-slot="light"]') || group.querySelector('button');
     const btnClassName = sampleBtn ? sampleBtn.className : '';
     const rowClassName =
@@ -1546,9 +1559,10 @@
       return row;
     };
 
-    if (!qbCard.querySelector('[data-ag-quota-style-row="1"]')) {
+    let styleRow = modalRoot.querySelector('[data-ag-quota-style-row="1"]');
+    if (!styleRow) {
       const curStyle = getStylePref();
-      const styleRow = mkSegRow(
+      styleRow = mkSegRow(
         'data-ag-quota-style-row',
         'data-ag-quota-style-row-label',
         'data-ag-quota-style-group',
@@ -1575,12 +1589,13 @@
           setQuotaBarPrefs({ style: val }, true);
         }
       );
-      qbCard.appendChild(styleRow);
     }
+    attachSubRow(styleRow);
 
-    if (!qbCard.querySelector('[data-ag-quota-click-row="1"]')) {
+    let clickRow = modalRoot.querySelector('[data-ag-quota-click-row="1"]');
+    if (!clickRow) {
       const curClick = getClickPref();
-      const clickRow = mkSegRow(
+      clickRow = mkSegRow(
         'data-ag-quota-click-row',
         'data-ag-quota-click-row-label',
         'data-ag-quota-click-group',
@@ -1607,12 +1622,13 @@
           setQuotaBarPrefs({ click: val }, true);
         }
       );
-      qbCard.appendChild(clickRow);
     }
+    attachSubRow(clickRow);
 
-    if (!qbCard.querySelector('[data-ag-quota-reset5h-row="1"]')) {
+    let reset5hRow = modalRoot.querySelector('[data-ag-quota-reset5h-row="1"]');
+    if (!reset5hRow) {
       const curReset5h = getReset5hPref();
-      const reset5hRow = document.createElement('div');
+      reset5hRow = document.createElement('div');
       reset5hRow.setAttribute('data-ag-quota-reset5h-row', '1');
       reset5hRow.setAttribute('data-ag-quota-ui', '1');
       reset5hRow.className = rowClassName;
@@ -1653,8 +1669,8 @@
 
       reset5hRow.appendChild(leftCol);
       reset5hRow.appendChild(rightCol);
-      qbCard.appendChild(reset5hRow);
     }
+    attachSubRow(reset5hRow);
 
     syncAppearanceQuotaSettingsRows();
     return true;
@@ -4319,7 +4335,9 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   if (!mascotCore || !crabAssets) return;
 
   let destroyed = false;
-  const motionReduced = () => Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const motionMode = ctx?.modules?.clawdMascotMotion;
+  const motionReduced = () => motionMode !== 'always' && motionMode !== 'gentle' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
   const crabState = {
     root: null,
@@ -4349,6 +4367,9 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     strip.style.transform = '';
     const keyframes = [];
     const duration = sheet.frames * crabAssets.CRAB_FRAME_MS;
+    const playOnce = mode === 'once';
+    // Let the stage keep its current state, but stop ambient motion after one pass.
+    const loop = !playOnce && (motionMode !== 'gentle' || crabState.stage.reaction !== null);
     for (let f = 0; f < sheet.frames; f++) {
       keyframes.push({
         offset: f / sheet.frames,
@@ -4356,17 +4377,18 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
         easing: 'steps(1)',
       });
     }
+    const lastFrame = loop ? 0 : playOnce ? sheet.frames - 1 : sheet.still;
     keyframes.push({
       offset: 1,
-      transform: mascotCore.frameOffset(sheet, mode === 'loop' ? 0 : sheet.frames - 1, crabAssets.CRAB_GUTTER),
+      transform: mascotCore.frameOffset(sheet, lastFrame, crabAssets.CRAB_GUTTER),
     });
     const anim = strip.animate(keyframes, {
       duration,
-      iterations: mode === 'loop' ? Infinity : 1,
+      iterations: loop ? Infinity : 1,
       fill: 'forwards',
     });
     crabState.stage.animation = anim;
-    if (mode === 'once') {
+    if (playOnce) {
       anim.finished.then(
         () => {
           if (crabState.stage.animation !== anim || !crabState.stage.current || crabState.stage.current.key !== key || crabState.stage.current.done) return;
@@ -5201,6 +5223,7 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   const responseSelector = '[data-testid="agent-response"]';
   const viewSelector = '[data-testid="conversation-view"], [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
   const labelClass = 'ag-turn-timing';
+  const excludedActionAncestors = '[role="dialog"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid="step-plan"], [data-testid="step-plan-chip"], [data-ag-turn-activity-bar]';
   const failedStepStatuses = new Set([6, 7, 12, 'CORTEX_STEP_STATUS_CANCELED', 'CORTEX_STEP_STATUS_ERROR', 'CORTEX_STEP_STATUS_INTERRUPTED']);
   const labels = new Map();
   const userTimeCache = new WeakMap();
@@ -5281,11 +5304,95 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     return Number.isFinite(sentAt) && answerAt >= sentAt ? { sentAt, answerAt } : null;
   }
 
-  function renderLabel(anchor, at, duration, english) {
+  function isVisible(el) {
+    if (!el || el.hidden) return false;
+    return typeof el.getClientRects !== 'function' || el.getClientRects().length > 0;
+  }
+
+  function isHorizontalFlex(el) {
+    if (!el || typeof window.getComputedStyle !== 'function') return false;
+    try {
+      const style = window.getComputedStyle(el);
+      return Boolean(style?.display?.includes('flex') && style.flexDirection !== 'column' && style.flexDirection !== 'column-reverse');
+    } catch { return false; }
+  }
+
+  function isActionButton(btn) {
+    if (!btn || btn.tagName?.toLowerCase?.() !== 'button' || !isVisible(btn)) return false;
+    if (btn.closest(excludedActionAncestors) || btn.closest(`.${labelClass}`)) return false;
+    return Boolean(btn.querySelector('svg') || btn.getAttribute('aria-label') || btn.getAttribute('title'));
+  }
+
+  function hasInlineTimeNode(container, excludeEl) {
+    return [...(container?.children || [])].some(child =>
+      child !== excludeEl && !child.classList?.contains(labelClass) && !child.querySelector('button') &&
+      Boolean(child.textContent?.trim()));
+  }
+
+  function actionRowIn(root) {
+    if (!root || !isVisible(root) || root.matches?.(excludedActionAncestors)) return null;
+    const buttons = [...root.querySelectorAll('button')].filter(isActionButton);
+    if (buttons.length < 2 || buttons.length > 8) return null;
+    const candidates = [root, ...root.querySelectorAll('div, footer')].filter(el => {
+      if (el.matches?.(excludedActionAncestors) || el.closest?.(`.${labelClass}`) || !isVisible(el)) return false;
+      return buttons.every(btn => el.contains(btn));
+    });
+    const inner = candidates[candidates.length - 1] || null;
+    if (!inner) return null;
+    const parent = inner.parentElement;
+    if (parent && root.contains(parent) && parent !== root.parentElement && isHorizontalFlex(parent) && hasInlineTimeNode(parent, inner)) {
+      return parent;
+    }
+    return inner;
+  }
+
+  function findNativeActionRow(anchor) {
+    let sib = anchor.nextElementSibling;
+    for (let steps = 0; sib && steps < 6; sib = sib.nextElementSibling, steps++) {
+      if (sib.classList?.contains(labelClass)) continue;
+      if (sib.matches?.(`${userSelector}, ${responseSelector}`)) break;
+      const row = actionRowIn(sib);
+      if (row) return row;
+    }
+    return null;
+  }
+
+  function syncNativeTextStyle(label, actionRow) {
+    if (!actionRow || typeof window.getComputedStyle !== 'function') return;
+    const sample = [...actionRow.querySelectorAll('time, span, div')].find(el =>
+      !el.classList?.contains(labelClass) && !el.closest(`.${labelClass}`) &&
+      !el.querySelector('button, svg') && el.tagName?.toLowerCase?.() !== 'button' &&
+      Boolean(el.textContent?.trim()) && isVisible(el));
+    if (!sample) return;
+    try {
+      const cs = window.getComputedStyle(sample);
+      if (cs.fontFamily) label.style.fontFamily = cs.fontFamily;
+      if (cs.fontSize) label.style.fontSize = cs.fontSize;
+      if (cs.fontWeight) label.style.fontWeight = cs.fontWeight;
+      if (cs.lineHeight) label.style.lineHeight = cs.lineHeight;
+      if (cs.letterSpacing) label.style.letterSpacing = cs.letterSpacing;
+      if (cs.color) label.style.color = cs.color;
+      const rowCs = window.getComputedStyle(actionRow);
+      const rowGap = parseFloat(rowCs?.columnGap || rowCs?.gap) || 0;
+      const sampleMargin = parseFloat(cs.marginInlineStart || cs.marginLeft) || 0;
+      if (rowGap > 0) {
+        label.style.marginInlineStart = '0px';
+        label.style.gap = `${rowGap}px`;
+      } else if (sampleMargin > 0) {
+        label.style.marginInlineStart = `${sampleMargin}px`;
+        label.style.gap = `${sampleMargin}px`;
+      }
+    } catch {}
+  }
+
+  function renderLabel(anchor, at, duration, english, targetRow = null) {
     if (!Number.isFinite(at) || Math.abs(at) > 8.64e15) return false;
     const previous = labels.get(anchor);
-    const label = previous?.element || document.createElement('div');
-    if (!previous) label.className = duration == null ? `${labelClass} ${labelClass}--sent` : labelClass;
+    const inline = duration != null && Boolean(targetRow);
+    const label = previous?.element || document.createElement(inline ? 'span' : 'div');
+    label.className = duration == null
+      ? `${labelClass} ${labelClass}--sent`
+      : `${labelClass} ${labelClass}--inline`;
     if (previous?.at !== at || previous?.duration !== duration || previous?.english !== english) {
       const time = document.createElement('time');
       time.dateTime = new Date(at).toISOString();
@@ -5296,16 +5403,16 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
         label.replaceChildren(time);
       } else {
         time.title = `${english ? 'Finished at' : '完成时间'} ${fullTime}`;
-        const sep = document.createElement('span');
-        sep.className = 'ag-turn-timing__sep';
-        sep.setAttribute('aria-hidden', 'true');
-        sep.textContent = '·';
-        label.replaceChildren(`${english ? 'Took' : '用时'} ${formatDuration(duration)}`, sep, time);
+        label.replaceChildren(`${english ? 'Took' : '用时'} ${formatDuration(duration)}`, time);
       }
       labels.set(anchor, { element: label, at, duration, english });
     }
-    if (duration == null && label.parentElement !== anchor) anchor.append(label);
-    if (duration != null && anchor.nextElementSibling !== label) anchor.after(label);
+    if (duration == null) {
+      if (label.parentElement !== anchor) anchor.append(label);
+    } else if (targetRow) {
+      syncNativeTextStyle(label, targetRow);
+      if (label.parentElement !== targetRow || targetRow.lastElementChild !== label) targetRow.append(label);
+    }
     return true;
   }
 
@@ -5326,13 +5433,15 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
         }
         if (renderLabel(anchor, sentAt, null, english)) seen.add(anchor);
       } else {
+        const actionRow = findNativeActionRow(anchor);
+        if (!actionRow) return;
         let turn = turnTimeCache.get(anchor);
         if (!turn) {
           const props = findProps(anchor, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
           turn = props && completedTurn(props);
           if (turn) turnTimeCache.set(anchor, turn);
         }
-        if (turn && renderLabel(anchor, turn.answerAt, turn.answerAt - turn.sentAt, english)) seen.add(anchor);
+        if (turn && renderLabel(anchor, turn.answerAt, turn.answerAt - turn.sentAt, english, actionRow)) seen.add(anchor);
       }
     });
     for (const [anchor, { element }] of labels) {
@@ -5371,6 +5480,1147 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
 })(typeof ctx !== 'undefined' ? ctx : undefined);
 /* __AG_PLUGIN_TURN_TIMING_END__ */
 
+/* __AG_PLUGIN_TURN_ACTIVITY_MODEL_START__ */
+const agTurnActivityModel = (() => {
+  const NUMERIC_STATES = new Map([[1, 'pending'], [2, 'running'], [3, 'done'], [4, 'invalid'], [5, 'cleared'], [6, 'canceled'], [7, 'error'], [8, 'generating'], [9, 'waiting'], [11, 'queued'], [12, 'interrupted']]);
+  const TOOL_GROUPS = {
+    edit: new Set(['code_action', 'edit_file', 'write_file', 'create_file', 'apply_patch', 'apply_diff', 'replace_file_content', 'multi_replace_file_content', 'delete_file']),
+    read: new Set(['read_file', 'view_file', 'view_file_outline', 'read_document', 'view_code_item', 'list_directory', 'list_dir']),
+    search: new Set(['grep', 'grep_search', 'search', 'search_code', 'code_search', 'find_by_name', 'find_files', 'glob', 'search_web', 'web_search']),
+    command: new Set(['run_command', 'execute_command', 'bash', 'powershell', 'shell_command']),
+  };
+  const PROCESS_NAMES = new Set(['update_focus', 'command_status', 'check_command_status', 'wait_for_command']);
+  const PRESERVE_NAMES = /^(?:update_steps|update_plan|update_plan_file|task_list|manage_task|ask(?:_user)?_question|notify_user|request_approval|request_user_input|send_user_input|send_command_input|task_completion|open_artifact)$/;
+  const ACTIVE = new Set(['pending', 'running', 'generating', 'queued']);
+
+  function field(value, name) {
+    return value && typeof value === 'object' && Object.hasOwn(value, name) ? value[name] : undefined;
+  }
+
+  function stamp(value) {
+    if (typeof value === 'string') return Date.parse(value);
+    if (value instanceof Date) return value.getTime();
+    if (value?.seconds == null) return NaN;
+    return Number(value.seconds) * 1000 + Math.floor(Number(value.nanos || 0) / 1e6);
+  }
+
+  function indexOfStep(step) {
+    const n = step?.metadata?.sourceTrajectoryStepInfo?.stepIndex ?? step?.stepIndex;
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  }
+
+  function nameOf(value) {
+    if (typeof value !== 'string') return '';
+    return value.split(/[.:/]/).at(-1).replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/-/g, '_').toLowerCase();
+  }
+
+  function statusOf(step) {
+    const value = step?.status ?? step?.metadata?.status;
+    return typeof value === 'number' ? NUMERIC_STATES.get(value) : String(value || '').replace(/^CORTEX_STEP_STATUS_/, '').toLowerCase();
+  }
+
+  function isUser(step) {
+    return step?.step?.case === 'userInput' || step?.type === 14 || step?.type === 'CORTEX_STEP_TYPE_USER_INPUT';
+  }
+
+  function finalTextOrMedia(value) {
+    return Boolean(value?.response?.trim?.() || value?.modifiedResponse?.trim?.() || value?.media?.length);
+  }
+
+  function extractSkill(step, name) {
+    if (name === 'skill' || name === 'use_skill' || name === 'load_skill') {
+      const explicit = pickArgString(step, ['skill', 'skillName', 'skill_name', 'name']);
+      if (explicit) return explicit.slice(0, 60);
+    }
+    if (TOOL_GROUPS.read.has(name)) {
+      const p = pickArgString(step, ['Path', 'path', 'AbsolutePath', 'absolutePath', 'filePath', 'file_path', 'TargetFile', 'target_file']);
+      const match = p.match(/(?:^|[/\\])skills[/\\]([^/\\]+)[/\\]SKILL\.md$/i);
+      if (match?.[1]) return match[1].slice(0, 60);
+    }
+    return '';
+  }
+
+  function extractMcp(step, kind, name) {
+    const value = step?.step?.value ?? step?.codeAction;
+    const call = step?.metadata?.toolCall;
+    const rawCallName = typeof call?.name === 'string' ? call.name.trim() : '';
+    const isMcp = kind === 'mcp_tool' || kind === 'call_mcp_tool' || name === 'call_mcp_tool' ||
+      name === 'list_resources' || name === 'read_resource' || /^mcp[_.:/]/i.test(rawCallName) ||
+      Boolean(value?.serverName || value?.server_name || call?.serverName || call?.server_name);
+    if (!isMcp) return null;
+    let server = String(
+      value?.serverName || value?.server_name || call?.serverName || call?.server_name ||
+      pickArgString(step, ['ServerName', 'serverName', 'server_name', 'server']) || ''
+    ).trim();
+    let tool = String(
+      value?.toolName || value?.tool_name ||
+      pickArgString(step, ['ToolName', 'toolName', 'tool_name', 'tool']) || ''
+    ).trim();
+    if (!server && /^mcp[_.:/]/i.test(rawCallName)) {
+      const parts = rawCallName.replace(/^mcp[_.:/]/i, '').split(/[_.:/]+/).filter(Boolean);
+      if (parts.length >= 2) { server = parts[0]; if (!tool) tool = parts.slice(1).join('_'); }
+      else if (parts.length === 1) server = parts[0];
+    }
+    if (!tool && name && name !== 'call_mcp_tool' && name !== 'mcp_tool') tool = name;
+    return { server: server.slice(0, 60), tool: tool.slice(0, 60) };
+  }
+
+  function classify(step) {
+    if (!step || isUser(step)) return null;
+    const kind = nameOf(step.step?.case || String(step.type || '').replace(/^CORTEX_STEP_TYPE_/, '').toLowerCase());
+    const value = step.step?.value ?? step.plannerResponse ?? step.codeAction;
+    const call = step.metadata?.toolCall;
+    const name = nameOf(call?.name) || kind;
+    const state = statusOf(step);
+    if (!name || PRESERVE_NAMES.test(name) || step.attachments?.length || value?.media?.length || value?.result?.media?.length) return null;
+    if (kind === 'planner_response' || step.type === 15) {
+      if (finalTextOrMedia(value)) return null;
+      return value?.thinking || value?.rawThinking || value?.thinkingRedacted || ACTIVE.has(state)
+        ? { kind: 'thinking', name, state }
+        : null;
+    }
+    if (PROCESS_NAMES.has(name)) return { kind: 'process', name, state };
+    const skill = extractSkill(step, name);
+    if (skill) return { kind: 'skill', name, state, skill };
+    const mcp = extractMcp(step, kind, name);
+    if (mcp) return { kind: 'mcp', name, state, server: mcp.server, tool: mcp.tool };
+    for (const [type, names] of Object.entries(TOOL_GROUPS)) {
+      if (names.has(name) || names.has(kind)) return { kind: type, name, state };
+    }
+    if (typeof call?.name === 'string' && call.name && (kind === 'generic' || kind === name)) return { kind: 'other', name, state };
+    if (kind === 'generic' && ACTIVE.has(state) && !step.error) return { kind: 'process', name: 'pending', state };
+    return null;
+  }
+
+  function parseArgs(value) {
+    if (typeof value !== 'string') return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+    if (value.length > 65536) return null;
+    try { return parseArgs(JSON.parse(value)); } catch { return null; }
+  }
+
+  function findEdit(step) {
+    const value = step.step?.value ?? step.codeAction;
+    const spec = value?.actionSpec;
+    const result = value?.actionResult;
+    const args = [parseArgs(step.metadata?.toolCall?.argumentsJson), parseArgs(step.metadata?.toolCall?.originalArgumentsJson), parseArgs(value?.args)];
+    const paths = [spec?.editFile?.path?.absoluteUri, spec?.createFile?.path?.absoluteUri, spec?.command?.file?.absoluteUri,
+      ...args.flatMap(obj => ['file_path', 'filePath', 'absolutePath', 'absoluteUri', 'targetFile', 'target_file', 'TargetFile', 'AbsolutePath', 'path'].map(key => field(obj, key)))];
+    const path = paths.find(p => typeof p === 'string' && p.length > 0 && p.length < 2048);
+    let key = path?.trim().replace(/\\/g, '/');
+    if (/^file:\/\//i.test(key || '')) {
+      try {
+        const uri = new URL(key);
+        key = uri.hostname ? `//${uri.hostname}${decodeURIComponent(uri.pathname)}` : decodeURIComponent(uri.pathname).replace(/^\/(?=[a-z]:\/)/i, '');
+      } catch {}
+    }
+    if (/^(?:[a-z]:\/|\/\/)/i.test(key || '')) key = key.toLowerCase();
+    const diff = result?.edit?.diff?.unifiedDiff ?? value?.result?.edit?.diff?.unifiedDiff;
+    const lines = diff?.lines;
+    if (!Array.isArray(lines) || !lines.length) return { key, patch: null };
+    let added = 0, removed = 0;
+    for (const line of lines) {
+      const type = String(line?.type || '');
+      if (type.includes('INSERT')) added++;
+      else if (type.includes('DELETE')) removed++;
+    }
+    return { key, patch: added || removed ? { added, removed } : null };
+  }
+
+  function isImageMime(mime) {
+    return typeof mime === 'string' && /^image\/(?!svg\+xml)/i.test(mime.trim());
+  }
+
+  function isImageUrl(url) {
+    if (typeof url !== 'string') return false;
+    const s = url.trim();
+    if (!s || /^data:image\/svg\+xml/i.test(s)) return false;
+    if (/^data:image\//i.test(s) || /^blob:/i.test(s)) return true;
+    return /^(?:https?:|file:|vscode-file:|vscode-resource:|\/)/i.test(s) &&
+      (/\.(?:png|jpe?g|gif|webp|bmp|avif)(?:[?#].*)?$/i.test(s) || /image|media|screenshot|attachment/i.test(s));
+  }
+
+  function isToolStep(step) {
+    if (!step || isUser(step)) return false;
+    const kind = nameOf(step.step?.case || String(step.type || '').replace(/^CORTEX_STEP_TYPE_/, '').toLowerCase());
+    if (kind === 'planner_response' || step.type === 15) return false;
+    return Boolean(step.metadata?.toolCall?.name || kind === 'code_action' || kind === 'generic' || kind);
+  }
+
+  function bytesToBase64(bytes) {
+    if (!bytes || typeof bytes.length !== 'number' || !bytes.length) return '';
+    if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
+      return Buffer.from(bytes).toString('base64');
+    }
+    if (typeof btoa === 'function') {
+      let binary = '';
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+      }
+      return btoa(binary);
+    }
+    return '';
+  }
+
+  const SKIP_IMAGE_KEYS = new Set([
+    'argumentsJson', 'originalArgumentsJson', 'args', 'actionSpec', 'unifiedDiff', 'diff',
+    'thinking', 'rawThinking', 'toolCall', 'sourceTrajectoryStepInfo',
+  ]);
+  const MEDIA_ARRAY_KEYS = new Set(['media', 'mediaItems', 'images', 'attachments', 'screenshots', 'screenshot', 'thumbnails', 'parts', 'preview', 'previews', 'screens', 'variants']);
+  const EXPLICIT_IMAGE_URL_KEYS = new Set(['dataUrl', 'thumbnailUri', 'thumbnailUrl', 'imageUri', 'image_uri', 'imageUrl', 'image_url', 'previewUrl', 'preview_url', 'screenshotUrl', 'screenshot_url']);
+  const IMAGE_URL_KEYS = ['dataUrl', 'imageUrl', 'image_url', 'screenshotUrl', 'screenshot_url', 'previewUrl', 'preview_url', 'thumbnailUri', 'thumbnailUrl', 'imageUri', 'image_uri', 'mediaUri', 'media_uri', 'url', 'src', 'uri', 'fileUri', 'file_uri', 'blobUrl'];
+
+  function extractImages(step, turnId, stepIndex, out, seen) {
+    if (!isToolStep(step) || out.length >= 20) return;
+    const callId = step?.metadata?.toolCall?.id || null;
+    const visited = new Set();
+    let nodes = 0;
+    let order = 0;
+    const isBytes = v => Boolean(v && ArrayBuffer.isView(v) && v.byteLength > 0);
+
+    const tryPushItem = (item, inMediaList) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item) || out.length >= 20) return false;
+      const mime = item.mimeType || item.mime_type || item.inlineData?.mimeType || item.inline_data?.mime_type || '';
+      const rawBytes = isBytes(item.inlineData) ? item.inlineData
+        : isBytes(item.inline_data) ? item.inline_data
+        : isBytes(item.inlineData?.data) ? item.inlineData.data
+        : isBytes(item.data) ? item.data
+        : isBytes(item.bytes) ? item.bytes
+        : null;
+      const b64 = typeof item.inlineData?.data === 'string' ? item.inlineData.data
+        : typeof item.inline_data?.data === 'string' ? item.inline_data.data
+        : typeof item.inlineData === 'string' ? item.inlineData
+        : typeof item.data === 'string' ? item.data
+        : rawBytes ? bytesToBase64(rawBytes) : '';
+      let rawUrl = '';
+      let rawUrlKey = '';
+      for (const k of IMAGE_URL_KEYS) {
+        const v = field(item, k);
+        if (typeof v === 'string' && v.trim()) { rawUrl = v.trim(); rawUrlKey = k; break; }
+      }
+      let src = '';
+      const isHttpOrLocal = /^(?:https?:|file:|vscode-file:|vscode-resource:|data:image\/(?!svg\+xml)|blob:|\/)/i.test(rawUrl);
+      if (b64 && isImageMime(mime)) {
+        src = b64.startsWith('data:') ? b64 : `data:${mime.trim()};base64,${b64}`;
+      } else if (rawUrl && (isImageMime(mime) ? !/^data:image\/svg\+xml/i.test(rawUrl)
+        : (EXPLICIT_IMAGE_URL_KEYS.has(rawUrlKey) && isHttpOrLocal && !/^data:image\/svg\+xml/i.test(rawUrl))
+        || (inMediaList && isImageUrl(rawUrl)))) {
+        src = rawUrl;
+      }
+      if (!src || seen.has(src)) return false;
+      seen.add(src);
+      out.push({
+        src,
+        alt: String(item.alt || item.name || item.title || item.caption || '').slice(0, 120),
+        turnId,
+        stepIndex,
+        callId,
+        order: order++,
+      });
+      return true;
+    };
+
+    const walk = (node, depth, inMediaList) => {
+      if (!node || typeof node !== 'object' || depth > 6 || nodes >= 250 || out.length >= 20) return;
+      if (ArrayBuffer.isView(node) || node instanceof Date || visited.has(node)) return;
+      visited.add(node);
+      nodes++;
+      if (Array.isArray(node)) {
+        for (const el of node) {
+          if (out.length >= 20 || nodes >= 250) break;
+          if (!tryPushItem(el, inMediaList)) walk(el, depth + 1, inMediaList);
+        }
+        return;
+      }
+      if (tryPushItem(node, inMediaList)) return;
+      for (const key of Object.keys(node)) {
+        if (SKIP_IMAGE_KEYS.has(key)) continue;
+        walk(node[key], depth + 1, inMediaList || MEDIA_ARRAY_KEYS.has(key));
+      }
+    };
+
+    walk(step, 0, false);
+  }
+
+  function pickArgString(step, keys) {
+    const value = step?.step?.value ?? step?.codeAction;
+    const args = [
+      parseArgs(step?.metadata?.toolCall?.argumentsJson),
+      parseArgs(step?.metadata?.toolCall?.originalArgumentsJson),
+      parseArgs(value?.args),
+    ];
+    for (const obj of args) {
+      for (const key of keys) {
+        const v = field(obj, key);
+        if (typeof v === 'string' && v.trim()) return v.trim().replace(/\s+/g, ' ');
+      }
+    }
+    return '';
+  }
+
+  function extractPhase(step, stepIndex) {
+    const call = step?.metadata?.toolCall;
+    if (nameOf(call?.name) !== 'update_focus') return null;
+    const state = statusOf(step);
+    if (state === 'error' || state === 'invalid' || state === 'canceled' || step.error) return null;
+    const text = pickArgString(step, ['focus', 'Focus', 'status', 'title']).slice(0, 120);
+    if (!text) return null;
+    return {
+      text,
+      stepIndex,
+      callId: call?.id || null,
+      updatedAt: stamp(step.metadata?.createdAt),
+    };
+  }
+
+  function toolSummaryOf(step) {
+    return pickArgString(step, ['toolSummary', 'ToolSummary', 'Description', 'description', 'Role']).slice(0, 80);
+  }
+
+  function describeTurn(props) {
+    const steps = props?.container?.steps;
+    if (!Array.isArray(steps) || props.continuesIntoNextTurn) return null;
+    const users = steps.filter(isUser);
+    if (users.length !== 1) return null;
+    const user = users[0];
+    const startIndex = indexOfStep(user);
+    const sentAt = stamp(user.metadata?.createdAt);
+    const clientId = user.step?.value?.clientMessageId;
+    const identity = startIndex != null ? `step-${startIndex}` : clientId ? `message-${clientId}` : Number.isFinite(sentAt) ? `at-${sentAt}` : '';
+    if (!identity) return null;
+    const after = steps.slice(steps.indexOf(user) + 1);
+    const lastIndex = indexOfStep(after.at(-1));
+    const hasActiveStep = after.some(step => ACTIVE.has(statusOf(step)));
+    const running = Boolean(props.container.isLatest !== false && (props.isRunning || hasActiveStep));
+    const answer = after.findLast(step => (step?.step?.case === 'plannerResponse' || step?.type === 15 || step?.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE') &&
+      statusOf(step) === 'done' && finalTextOrMedia(step.step?.value ?? step.plannerResponse));
+    const answerIndex = indexOfStep(answer);
+    const hasAnswer = Boolean(answer);
+    const waiting = after.some(step => statusOf(step) === 'waiting');
+    const activity = new Map();
+    const toolSteps = new Set();
+    const collisions = new Set();
+    const counts = { edit: 0, read: 0, search: 0, command: 0, mcp: 0, skill: 0, other: 0, failed: 0, stopped: 0 };
+    const files = new Set();
+    const mcps = new Set();
+    const skills = new Set();
+    let unknownEdits = 0, successfulEdits = 0, patchCount = 0, added = 0, removed = 0, current = null, latest = null, phase = null;
+    const seenCalls = new Set();
+    const images = [];
+    const seenImages = new Set();
+    for (const step of after) {
+      const index = indexOfStep(step);
+      if (isToolStep(step) && index != null) toolSteps.add(index);
+      extractImages(step, identity, index, images, seenImages);
+      const nextPhase = extractPhase(step, index);
+      if (nextPhase) phase = nextPhase;
+      const item = classify(step);
+      if (item && index != null && !collisions.has(index)) {
+        if (activity.has(index)) { activity.delete(index); collisions.add(index); }
+        else activity.set(index, item);
+      }
+      if (!item) continue;
+      const isConcrete = item.kind !== 'process' && item.kind !== 'thinking';
+      const summary = isConcrete ? toolSummaryOf(step) : '';
+      if (ACTIVE.has(item.state) && item.kind !== 'process') {
+        if (isConcrete || !current || current.kind === 'thinking') current = { ...item, summary };
+      }
+      if (isConcrete) latest = { ...item, summary };
+      if (!isConcrete) continue;
+      const id = step.metadata?.toolCall?.id || (index == null ? null : index);
+      if (id != null && seenCalls.has(id)) continue;
+      if (id != null) seenCalls.add(id);
+      if (item.state === 'canceled' || item.state === 'interrupted') { counts.stopped++; continue; }
+      if (item.state === 'error' || item.state === 'invalid' || step.error) { counts.failed++; continue; }
+      if (item.state !== 'done') continue;
+      counts[item.kind]++;
+      if (item.kind === 'mcp') {
+        const label = item.server || item.tool || item.name;
+        if (label) mcps.add(label);
+        continue;
+      }
+      if (item.kind === 'skill') {
+        if (item.skill) skills.add(item.skill);
+        continue;
+      }
+      if (item.kind !== 'edit') continue;
+      successfulEdits++;
+      const { key, patch } = findEdit(step);
+      if (key) files.add(key); else unknownEdits++;
+      if (patch) { patchCount++; added += patch.added; removed += patch.removed; }
+    }
+    return {
+      identity, startIndex, lastIndex, answerIndex, activity, toolSteps, counts, current, latest,
+      mcps: [...mcps], skills: [...skills],
+      phase: running && !waiting ? phase : null,
+      running, waiting, hasAnswer, sentAt, images,
+      files: files.size, unknownEdits,
+      patch: successfulEdits > 0 && patchCount === successfulEdits ? { added, removed } : null,
+    };
+  }
+
+  return { classify, describeTurn, indexOfStep, statusOf };
+})();
+/* __AG_PLUGIN_TURN_ACTIVITY_MODEL_END__ */
+
+/* __AG_PLUGIN_TURN_ACTIVITY_START__ */
+((ctx, model) => {
+  if (typeof window === 'undefined' || window.top !== window || window.location.protocol === 'plugin' || !model ||
+      ctx?.config?.enabled === false || ctx?.modules?.customCss === false || ctx?.modules?.turnActivity === false) return;
+  const VIEW = '[data-testid="conversation-view"]';
+  const RESPONSE = '[data-testid="agent-response"]';
+  const AUX = '[data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
+  const WORK = 'worked-for-collapsible';
+  const TOOLS = 'tool-group-collapsible';
+  const WORK_BUTTON = `button[data-testid="${WORK}"]`;
+  const TOOL_BUTTON = `button[data-testid="${TOOLS}"]`;
+  const DISCLOSURES = `${WORK_BUTTON}, ${TOOL_BUTTON}`;
+  const NATIVE_STATUS = '[data-testid="ephemeral-tool-status"]';
+  const CONTROL = '[data-testid="step-plan"], [data-testid="step-plan-chip"], [data-testid="running-items-panel"], [data-testid="interaction-takeover-card"], [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid*="artifact"], [data-testid*="mcp-app"], [data-testid*="preview"], [data-testid*="widget"], [role="alert"], [role="alertdialog"], [role="dialog"], iframe, video, audio, canvas, form, input, textarea, select';
+  const TAKEOVER = '[data-testid="interaction-takeover-card"]';
+  const ATTENTION = `${TAKEOVER}, [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"]`;
+  const UI = '[data-ag-turn-activity-bar], [data-ag-turn-activity-ui], [data-ag-turn-activity-lightbox]';
+  const ROW = 'data-ag-turn-activity-row';
+  const FOLD = 'data-ag-turn-activity-fold';
+  const CONTAINER = 'data-ag-turn-activity-container';
+  const USED = 'data-ag-turn-activity-managed';
+  const LIST_SCROLL = 'data-ag-turn-activity-list-scroll';
+  const PREVIEW_SCROLL = 'data-ag-turn-activity-preview-scroll';
+  const NATIVE_SCROLLBAR = 'data-native-scrollbar';
+  const TERMINAL_PROMPT = '[class~="group/terminal-card"] > .font-mono > span.whitespace-pre-wrap.break-all';
+  const summaries = new Map();
+  const preferences = new Map();
+  const viewKeys = new WeakMap();
+  let nextView = 0;
+  let touched = new Map();
+  let disposed = false;
+  let timer = null;
+  let timerIsRaf = false;
+  let runningVisible = false;
+  let lightbox = null;
+  const resizeObservers = new Map();
+  const resolvedImages = new Map();
+  const pendingImages = new Map();
+  const resolvedTurnMedia = new Map();
+  const pendingTurnMedia = new Map();
+  let nextImageReq = 0;
+
+  window.__ag_on_turn_image = (id, dataUrl) => {
+    const uri = pendingImages.get(id);
+    if (!uri) return;
+    pendingImages.delete(id);
+    resolvedImages.set(uri, typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? dataUrl : '');
+    if (resolvedImages.size > 60) resolvedImages.delete(resolvedImages.keys().next().value);
+    schedule();
+  };
+
+  window.__ag_on_turn_images = (id, items) => {
+    const cacheKey = pendingTurnMedia.get(id);
+    if (!cacheKey) return;
+    pendingTurnMedia.delete(id);
+    resolvedTurnMedia.set(cacheKey, Array.isArray(items) ? items : []);
+    if (resolvedTurnMedia.size > 80) resolvedTurnMedia.delete(resolvedTurnMedia.keys().next().value);
+    schedule();
+  };
+
+  function resolveTurnStepMedia(view, turn) {
+    if (typeof window.__agResolveTurnImages !== 'function' || !turn?.toolSteps?.size) return [];
+    const cascadeId = view?.getAttribute?.('data-cascade-id');
+    if (!cascadeId) return [];
+    const indices = [...turn.toolSteps].sort((a, b) => a - b);
+    const cacheKey = `${cascadeId}:${indices.join(',')}`;
+    if (resolvedTurnMedia.has(cacheKey)) return resolvedTurnMedia.get(cacheKey);
+    if (![...pendingTurnMedia.values()].includes(cacheKey)) {
+      const id = `tm-${++nextImageReq}`;
+      pendingTurnMedia.set(id, cacheKey);
+      try { window.__agResolveTurnImages(JSON.stringify({ id, cascadeId, stepIndices: indices })); }
+      catch { pendingTurnMedia.delete(id); resolvedTurnMedia.set(cacheKey, []); }
+    }
+    return [];
+  }
+
+  function resolveImageSrc(src) {
+    if (!/^file:\/\//i.test(src)) return src;
+    if (resolvedImages.has(src)) return resolvedImages.get(src) || '';
+    if (typeof window.__agResolveTurnImage === 'function') {
+      if (![...pendingImages.values()].includes(src)) {
+        const id = `ti-${++nextImageReq}`;
+        pendingImages.set(id, src);
+        try { window.__agResolveTurnImage(JSON.stringify({ id, uri: src })); }
+        catch { pendingImages.delete(id); resolvedImages.set(src, ''); }
+      }
+      return '';
+    }
+    if (window.location?.protocol === 'vscode-file:') {
+      return src.replace(/^file:\/\//i, 'vscode-file://vscode-app');
+    }
+    return src;
+  }
+
+  const ownSteps = (response, selector) => [...response.querySelectorAll(selector)]
+    .filter(el => el.closest(RESPONSE) === response && !el.closest(AUX) && !el.closest(UI));
+  const hasControl = node => Boolean(node.matches(CONTROL) || node.querySelector(CONTROL));
+
+  function nativeProps(el, predicate) {
+    const key = Object.keys(el).find(name => name.startsWith('__reactFiber$'));
+    for (let fiber = key && el[key], depth = 0; fiber && depth < 30; fiber = fiber.return, depth++) {
+      const props = fiber.memoizedProps;
+      if (props && predicate(props)) return props;
+    }
+    return null;
+  }
+
+  function groupFor(button, turn) {
+    const type = button.getAttribute('data-testid');
+    const disclosure = nativeProps(button, props => props.dataTestId === type && typeof props.isActive === 'boolean');
+    if (!disclosure) return null;
+    const header = button.parentElement;
+    const shell = header?.classList.contains('relative') ? header : header?.parentElement;
+    if (!shell?.classList.contains('relative') || header.firstElementChild !== button ||
+        (shell !== header && shell.firstElementChild !== header)) return null;
+    const body = [...shell.children].find(el => el.classList.contains('bleed-contain')) || null;
+    const bodyHasControl = Boolean(body && hasControl(body));
+    const safeStep = step => turn.activity.has(model.indexOfStep(step)) && Boolean(model.classify(step));
+    const safeSteps = steps => Array.isArray(steps) && steps.length > 0 && steps.every(safeStep);
+    const hasFoldableRowInBody = () => Boolean(body && [...body.querySelectorAll('div[data-step-index]')].some(row => {
+      const idx = Number(row.getAttribute('data-step-index'));
+      return Boolean(row.getAttribute('data-step-index')?.trim()) && turn.activity.has(idx) && !hasControl(row) && !row.querySelector(DISCLOSURES);
+    }));
+    let partial = bodyHasControl;
+    if (type === WORK) {
+      const groups = disclosure.children?.props?.node?.groups;
+      // Only host-grouped prose strictly before a separate, identified final answer is treated as narration.
+      const workNarration = step => {
+        const index = model.indexOfStep(step);
+        const value = step?.step?.value ?? step?.plannerResponse;
+        return !turn.running && turn.startIndex != null && turn.answerIndex != null && index != null &&
+          index > turn.startIndex && index < turn.answerIndex &&
+          (step.step?.case === 'plannerResponse' || step.type === 15 || step.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE') &&
+          model.statusOf(step) === 'done' && Boolean(value?.response?.trim?.() || value?.modifiedResponse?.trim?.()) &&
+          !step.error && !step.attachments?.length && !value?.media?.length && !value?.citations?.length && !step.citations?.length;
+      };
+      if (!Array.isArray(groups) || !groups.length || !groups.every(item => item?.type === 'step' ? safeStep(item.step) || workNarration(item.step) :
+        item?.type === 'toolGroupCollapsible' ? safeSteps(item.steps) : item?.type === 'thinkingIndicator' && !item.stepHasNonThinkingContent)) return null;
+    } else {
+      const props = nativeProps(button, p => Array.isArray(p.steps) && typeof p.isRunning === 'boolean');
+      if (!safeSteps(props?.steps)) {
+        if (body && Array.isArray(props?.steps) && props.steps.some(safeStep)) partial = true;
+        else return null;
+      }
+    }
+    if (partial && !hasFoldableRowInBody()) return null;
+    // A plan chip or expanded native checklist can be a sibling of the work body.
+    const standalone = !partial && shell === header && !disclosure.trailing && !disclosure.belowTrigger && !hasControl(shell);
+    const visible = disclosure.triggerVisible !== false && !button.hidden && !button.classList.contains('hidden');
+    if (!visible && !body) return null;
+    return { button, shell, body, standalone, partial, visible };
+  }
+
+  function rowsFor(response, turn) {
+    return ownSteps(response, 'div[data-step-index]').filter(row => {
+      const index = Number(row.getAttribute('data-step-index'));
+      if (!row.getAttribute('data-step-index')?.trim() || !turn.activity.has(index) || hasControl(row) || row.querySelector(DISCLOSURES)) return false;
+      const ancestor = row.parentElement?.closest('div[data-step-index]');
+      return !ancestor || ancestor.getAttribute('data-step-index') !== row.getAttribute('data-step-index');
+    });
+  }
+
+  function turnKey(view, turn) {
+    const cascade = view.getAttribute('data-cascade-id');
+    if (cascade) return `${cascade}:${turn.identity}`;
+    if (!viewKeys.has(view)) viewKeys.set(view, ++nextView);
+    return `${window.location.pathname}:${viewKeys.get(view)}:${turn.identity}`;
+  }
+
+  function isEnglish() {
+    return window.__ag_runtime_ui_lang === 'en' || ctx?.modules?.i18n === false ||
+      (!window.__ag_runtime_ui_lang && ctx?.config?.installedLocale === 'en');
+  }
+
+  function elapsed(ms) {
+    const seconds = Math.max(0, Math.floor(ms / 1000));
+    if (seconds < 1) return '<1s';
+    if (seconds < 60) return `${seconds}s`;
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+    return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`;
+  }
+
+  function closeLightbox() {
+    if (!lightbox) return;
+    lightbox.cleanup();
+    lightbox = null;
+  }
+
+  function openLightbox(images, startIndex = 0) {
+    if (!Array.isArray(images) || !images.length || !document.body) return;
+    closeLightbox();
+    let index = Math.max(0, Math.min(startIndex, images.length - 1));
+    const overlay = document.createElement('div');
+    overlay.setAttribute('data-ag-turn-activity-lightbox', '');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    const stage = document.createElement('div');
+    stage.className = 'ag-turn-activity-lightbox-stage';
+    const img = document.createElement('img');
+    img.className = 'ag-turn-activity-lightbox-img';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'ag-turn-activity-lightbox-close';
+    closeBtn.setAttribute('aria-label', isEnglish() ? 'Close image preview' : '关闭图片预览');
+    closeBtn.textContent = '×';
+    const prevBtn = document.createElement('button');
+    prevBtn.type = 'button';
+    prevBtn.className = 'ag-turn-activity-lightbox-nav ag-turn-activity-lightbox-prev';
+    prevBtn.setAttribute('aria-label', isEnglish() ? 'Previous image' : '上一张');
+    prevBtn.textContent = '‹';
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'ag-turn-activity-lightbox-nav ag-turn-activity-lightbox-next';
+    nextBtn.setAttribute('aria-label', isEnglish() ? 'Next image' : '下一张');
+    nextBtn.textContent = '›';
+    const meta = document.createElement('div');
+    meta.className = 'ag-turn-activity-lightbox-meta';
+    const sync = () => {
+      const item = images[index];
+      img.src = item.src;
+      img.alt = item.alt || '';
+      const multi = images.length > 1;
+      prevBtn.hidden = !multi;
+      nextBtn.hidden = !multi;
+      meta.textContent = multi ? `${index + 1} / ${images.length}${item.alt ? ` · ${item.alt}` : ''}` : (item.alt || '');
+      meta.hidden = !meta.textContent;
+    };
+    const step = delta => { index = (index + delta + images.length) % images.length; sync(); };
+    const onKey = ev => {
+      if (ev.key === 'Escape') { ev.preventDefault(); closeLightbox(); }
+      else if (ev.key === 'ArrowLeft' && images.length > 1) { ev.preventDefault(); step(-1); }
+      else if (ev.key === 'ArrowRight' && images.length > 1) { ev.preventDefault(); step(1); }
+    };
+    closeBtn.addEventListener('click', closeLightbox);
+    prevBtn.addEventListener('click', ev => { ev.stopPropagation(); step(-1); });
+    nextBtn.addEventListener('click', ev => { ev.stopPropagation(); step(1); });
+    overlay.addEventListener('click', ev => { if (ev.target === overlay) closeLightbox(); });
+    document.addEventListener('keydown', onKey);
+    stage.append(prevBtn, img, nextBtn, closeBtn, meta);
+    overlay.append(stage);
+    document.body.append(overlay);
+    sync();
+    closeBtn.focus?.({ preventScroll: true });
+    lightbox = {
+      overlay,
+      cleanup() {
+        document.removeEventListener('keydown', onKey);
+        overlay.remove();
+      },
+    };
+  }
+
+  function toolStepElements(response, turn) {
+    if (!turn?.toolSteps?.size) return [];
+    return ownSteps(response, 'div[data-step-index]').filter(el => {
+      const raw = el.getAttribute('data-step-index')?.trim();
+      if (!raw) return false;
+      const idx = Number(raw);
+      return Number.isSafeInteger(idx) && turn.toolSteps.has(idx);
+    });
+  }
+
+  function isDecorativeOrIconImage(img, src) {
+    if (img.getAttribute('aria-hidden') === 'true' || img.getAttribute('role') === 'presentation') return true;
+    if (img.naturalWidth > 0 && img.naturalWidth <= 48 && img.naturalHeight > 0 && img.naturalHeight <= 48) return true;
+    const attrW = Number(img.getAttribute('width'));
+    const attrH = Number(img.getAttribute('height'));
+    if ((attrW > 0 && attrW <= 36) || (attrH > 0 && attrH <= 36)) return true;
+    const rect = typeof img.getBoundingClientRect === 'function' ? img.getBoundingClientRect() : null;
+    if (rect && ((rect.width > 0 && rect.width <= 36) || (rect.height > 0 && rect.height <= 36))) return true;
+    const cls = typeof img.className === 'string' ? img.className : (img.getAttribute('class') || '');
+    if (/\b(icon|file-icon|avatar|emoji|badge|w-[1-8](?:\.5)?|h-[1-8](?:\.5)?|size-[1-8](?:\.5)?)\b/i.test(cls)) return true;
+    if (/\/(icons?|fileicons?|codicons?|assets\/icons)\//i.test(src) || /\b(file_type_|vscode-icon)\b/i.test(src)) return true;
+    return false;
+  }
+
+  function collectImages(response, view, turn) {
+    const out = [];
+    const seen = new Set();
+    const push = (src, alt = '', meta = {}) => {
+      if (typeof src !== 'string') return;
+      const clean = src.trim();
+      if (!clean || seen.has(clean) || /^data:image\/svg\+xml/i.test(clean) || out.length >= 20) return;
+      seen.add(clean);
+      out.push({
+        src: clean,
+        alt: String(alt || '').slice(0, 120),
+        turnId: meta.turnId ?? turn.identity,
+        stepIndex: meta.stepIndex ?? null,
+        callId: meta.callId ?? null,
+        order: meta.order ?? out.length,
+      });
+    };
+    if (Array.isArray(turn.images)) {
+      for (const item of turn.images) {
+        const resolved = resolveImageSrc(item.src);
+        if (resolved) push(resolved, item.alt, item);
+      }
+    }
+    for (const item of resolveTurnStepMedia(view, turn)) {
+      push(item.src, item.alt, { turnId: turn.identity, stepIndex: item.stepIndex, order: item.order });
+    }
+    // DOM fallback strictly scoped to verified tool steps of this turn (never user input or final prose).
+    for (const stepEl of toolStepElements(response, turn)) {
+      const stepIndex = Number(stepEl.getAttribute('data-step-index'));
+      let order = 0;
+      for (const img of stepEl.querySelectorAll('img')) {
+        if (img.closest(UI) || img.closest(AUX)) continue;
+        const src = img.currentSrc || img.getAttribute('src') || img.src || '';
+        if (!src || isDecorativeOrIconImage(img, src)) continue;
+        push(src, img.getAttribute('alt') || img.alt || '', { turnId: turn.identity, stepIndex, order: order++ });
+      }
+    }
+    return out;
+  }
+
+  function visibleToolImageSrcs(response, turn) {
+    const visible = new Set();
+    for (const stepEl of toolStepElements(response, turn)) {
+      if (stepEl.closest(`[${FOLD}]`)) continue;
+      for (const img of stepEl.querySelectorAll('img')) {
+        if (img.closest(UI) || img.closest(AUX) || img.closest(`[${FOLD}]`)) continue;
+        if (img.getClientRects().length === 0) continue;
+        const src = (img.currentSrc || img.getAttribute('src') || img.src || '').trim();
+        if (src) visible.add(src);
+      }
+    }
+    return visible;
+  }
+
+  function syncThumbs(record, images, { open, english, visibleSrcs }) {
+    const eligible = open && visibleSrcs?.size ? images.filter(item => !visibleSrcs.has(item.src)) : images;
+    const width = Number(record.bar.clientWidth) || 0;
+    const maxVisible = width > 0 && width < 420 ? 1 : 3;
+    const shown = eligible.slice(-maxVisible);
+    const hiddenCount = eligible.length - shown.length;
+    const sig = `${maxVisible}|${hiddenCount}|${shown.map(item => item.src).join('\n')}`;
+    record.images = images;
+    if (record.thumbSig === sig) return;
+    const hadThumbFocus = record.thumbs.contains(document.activeElement);
+    record.thumbSig = sig;
+    while (record.thumbs.firstElementChild) record.thumbs.firstElementChild.remove();
+    record.thumbs.hidden = !eligible.length;
+    if (!eligible.length) {
+      if (hadThumbFocus) record.button.focus?.({ preventScroll: true });
+      return;
+    }
+    if (hiddenCount > 0) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'ag-turn-activity-thumbs-more';
+      more.textContent = `+${hiddenCount}`;
+      more.setAttribute('aria-label', english ? `View all ${images.length} images` : `查看全部 ${images.length} 张图片`);
+      const firstHiddenSrc = eligible[0]?.src;
+      more.addEventListener('click', ev => {
+        ev.stopPropagation();
+        const startIdx = Math.max(0, record.images.findIndex(item => item.src === firstHiddenSrc));
+        openLightbox(record.images, startIdx);
+      });
+      record.thumbs.append(more);
+    }
+    shown.forEach((item, idx) => {
+      const thumbBtn = document.createElement('button');
+      thumbBtn.type = 'button';
+      thumbBtn.className = 'ag-turn-activity-thumb';
+      thumbBtn.setAttribute('aria-label', item.alt || (english ? `Preview image ${hiddenCount + idx + 1}` : `预览第 ${hiddenCount + idx + 1} 张图片`));
+      const img = document.createElement('img');
+      img.src = item.src;
+      img.alt = item.alt || '';
+      img.loading = 'lazy';
+      img.addEventListener?.('error', () => {
+        if (/^file:\/\//i.test(img.src) && window.location?.protocol === 'vscode-file:' && !img.dataset?.agRetried) {
+          if (img.dataset) img.dataset.agRetried = '1';
+          img.src = img.src.replace(/^file:\/\//i, 'vscode-file://vscode-app');
+        }
+      });
+      thumbBtn.append(img);
+      thumbBtn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        const startIdx = Math.max(0, record.images.findIndex(entry => entry.src === item.src));
+        openLightbox(record.images, startIdx);
+      });
+      record.thumbs.append(thumbBtn);
+    });
+    if (hadThumbFocus) record.button.focus?.({ preventScroll: true });
+  }
+
+  function genericActionLabel(kind, english) {
+    const table = english
+      ? { edit: 'Editing files', read: 'Reading files', search: 'Searching', command: 'Running a command', thinking: 'Thinking', mcp: 'Calling MCP', skill: 'Using skill' }
+      : { edit: '正在编辑文件', read: '正在读取文件', search: '正在搜索', command: '正在运行命令', thinking: '正在思考', mcp: '正在调用 MCP', skill: '正在使用技能' };
+    return table[kind] || (english ? 'Working' : '正在处理');
+  }
+
+  function actionLabel(item, english) {
+    if (item?.kind === 'skill' && item.skill) {
+      return english ? `Using skill ${item.skill}` : `正在使用技能 ${item.skill}`;
+    }
+    if (item?.kind === 'mcp') {
+      const target = item.server && item.tool ? `${item.server} · ${item.tool}` : (item.server || item.tool);
+      if (target) return english ? `Calling ${target}` : `正在调用 ${target}`;
+    }
+    return genericActionLabel(item?.kind, english);
+  }
+
+  function liveCaption(response, turn, english) {
+    let caption = '';
+    // 1. Confirmed phase phrase scoped to this turn and current phase.
+    if (turn.phase?.text) {
+      caption = turn.phase.text;
+    // 2. Readable tool purpose description (e.g. toolSummary) without redundant verb prefix.
+    } else if (turn.current?.summary) {
+      caption = turn.current.summary;
+    // 3. Specific MCP/skill label or generic action label for the active step type, or native active tool button fallback.
+    } else if (turn.current?.kind) {
+      caption = actionLabel(turn.current, english);
+    } else {
+      const active = ownSteps(response, TOOL_BUTTON).find(button => nativeProps(button, p => Array.isArray(p.steps) && p.isRunning === true));
+      caption = active?.getAttribute('aria-label')?.trim() || actionLabel(turn.latest, english);
+    }
+    return caption.replace(/\s+/g, ' ').slice(0, 140);
+  }
+
+  function nativeDiffFor(response, view, turn) {
+    if (turn.lastIndex == null) return null;
+    const diffs = ownSteps(response, '[data-testid="changed-files-card"]');
+    if (diffs.length !== 1) return null;
+    const card = diffs[0];
+    const bound = nativeProps(card, p => typeof p.conversationId === 'string' && Number.isSafeInteger(p.lastStepIndex));
+    const cascade = view.getAttribute('data-cascade-id');
+    if (!bound || bound.lastStepIndex !== turn.lastIndex || (cascade && bound.conversationId !== cascade)) return null;
+    const source = nativeProps(card, p => p.turnDiff?.fileDiffs && typeof p.turnDiff.fileDiffs === 'object');
+    if (!source || Array.isArray(source.turnDiff.fileDiffs)) return null;
+    const files = Object.values(source.turnDiff.fileDiffs).filter(file => file && !file.isArtifactFile);
+    if (!files.length) return null;
+    const known = files.every(file => Number.isSafeInteger(file.additions) && file.additions >= 0 &&
+      Number.isSafeInteger(file.deletions) && file.deletions >= 0);
+    return { files: files.length, patch: known ? {
+      added: files.reduce((sum, file) => sum + file.additions, 0),
+      removed: files.reduce((sum, file) => sum + file.deletions, 0),
+    } : null };
+  }
+
+  function formatNameList(names, en) {
+    if (!Array.isArray(names) || !names.length) return '';
+    if (names.length === 1) return names[0];
+    if (names.length === 2) return en ? `${names[0]}, ${names[1]}` : `${names[0]}、${names[1]}`;
+    return en ? `${names[0]}, ${names[1]} +${names.length - 2}` : `${names[0]}、${names[1]} 等 ${names.length} 个`;
+  }
+
+  function finishedCaption(turn, en, nativeDiff) {
+    const { counts: n, files, unknownEdits, mcps, skills } = turn;
+    const count = nativeDiff?.files ?? (unknownEdits ? null : files);
+    const edits = n.edit || nativeDiff ? [n.edit || count, en ? count == null ? `${n.edit} ${n.edit === 1 ? 'edit' : 'edits'}` : `Edited ${count} ${count === 1 ? 'file' : 'files'}` :
+      count == null ? `进行了 ${n.edit} 次编辑` : `已编辑 ${count} 个文件`] : null;
+    const skillPart = n.skill ? [n.skill, en
+      ? (skills?.length ? `Used skill ${formatNameList(skills, true)}` : `Used ${n.skill} ${n.skill === 1 ? 'skill' : 'skills'}`)
+      : (skills?.length ? `已使用技能 ${formatNameList(skills, false)}` : `已使用 ${n.skill} 个技能`)] : null;
+    const mcpPart = n.mcp ? [n.mcp, en
+      ? (mcps?.length ? `Called ${formatNameList(mcps, true)}` : `Called ${n.mcp} MCP`)
+      : (mcps?.length ? `已调用 ${formatNameList(mcps, false)}` : `已调用 ${n.mcp} 次 MCP`)] : null;
+    const listed = [edits, skillPart, mcpPart, n.search ? [n.search, en ? 'Searched' : '已搜索'] : null,
+      n.command ? [n.command, en ? `Ran ${n.command} ${n.command === 1 ? 'command' : 'commands'}` : `已运行 ${n.command} 条命令`] : null,
+      n.read ? [n.read, en ? `${n.read} ${n.read === 1 ? 'read' : 'reads'}` : `读取 ${n.read} 次`] : null].filter(Boolean);
+    const parts = listed.slice(0, 4).map(([, label]) => label);
+    const extra = listed.slice(4).reduce((sum, [c]) => sum + c, 0) + n.other;
+    if (extra) parts.push(en ? `${parts.length ? 'and ' : ''}${extra} ${extra === 1 ? 'action' : 'actions'}` : `${parts.length ? '另有 ' : ''}${extra} 项操作`);
+    if (n.failed) parts.push(en ? `${n.failed} failed` : `${n.failed} 项失败`);
+    if (n.stopped) parts.push(en ? `${n.stopped} stopped` : `${n.stopped} 项已停止`);
+    return parts.join(en ? ', ' : '，');
+  }
+
+  function setAttr(el, key, value) {
+    if (el.getAttribute(key) !== value) el.setAttribute(key, value);
+  }
+
+  function field(el, text) {
+    const value = text || '';
+    if (el.textContent !== value) el.textContent = value;
+    el.hidden = !value;
+  }
+
+  function placeSummary(response, bar, groups) {
+    const visibleControl = selector => ownSteps(response, selector)
+      .find(el => !el.closest('[role="dialog"]') && !el.closest(`[${FOLD}]`) && el.getClientRects().length > 0);
+    const plan = visibleControl('[data-testid="step-plan"]');
+    const chip = !plan ? visibleControl('[data-testid="step-plan-chip"]') : null;
+    const chipHeader = chip
+      ? groups.find(g => g.button.parentElement !== g.shell && g.button.parentElement?.contains(chip))?.button.parentElement
+      : null;
+    const anchor = plan || chipHeader || chip;
+    const focused = bar.contains(document.activeElement) ? document.activeElement : null;
+    if (anchor) {
+      if (anchor.nextElementSibling !== bar) {
+        anchor.after(bar);
+        focused?.focus?.({ preventScroll: true });
+      }
+      return;
+    }
+    const host = ownSteps(response, '[data-step-list]')[0] || ownSteps(response, '[data-step-rows]')[0] || response;
+    if (host.firstElementChild !== bar) {
+      host.prepend(bar);
+      focused?.focus?.({ preventScroll: true });
+    }
+  }
+
+  function ensureSummary(response, key, groups) {
+    let record = summaries.get(response);
+    if (record?.key === key && record.bar.isConnected) {
+      placeSummary(response, record.bar, groups);
+      return record;
+    }
+    record?.bar.remove();
+    const bar = document.createElement('div');
+    bar.setAttribute('data-ag-turn-activity-bar', '');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('data-ag-turn-activity-ui', '');
+    const make = (name, cls) => {
+      const el = document.createElement(name);
+      el.className = `ag-turn-activity-${cls}`;
+      return el;
+    };
+    const caption = make('span', 'caption');
+    const age = make('span', 'age');
+    const added = make('span', 'added');
+    const removed = make('span', 'removed');
+    const icon = make('span', 'chevron');
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(caption, age, added, removed, icon);
+    const thumbs = make('div', 'thumbs');
+    thumbs.hidden = true;
+    bar.append(button, thumbs);
+    record = { key, bar, button, thumbs, caption, age, added, removed, images: [], thumbSig: '', attempted: new WeakSet() };
+    // The native checklist sometimes sits inside the detail body. Preserve it rather than moving React nodes.
+    placeSummary(response, bar, groups);
+    summaries.set(response, record);
+    if (typeof ResizeObserver === 'function') {
+      resizeObservers.get(response)?.disconnect();
+      const ro = new ResizeObserver(() => schedule());
+      ro.observe(bar);
+      resizeObservers.set(response, ro);
+    }
+    button.addEventListener('click', () => {
+      const open = !preferences.get(key);
+      preferences.set(key, open);
+      if (preferences.size > 180) preferences.delete(preferences.keys().next().value);
+      record.attempted = new WeakSet();
+      render();
+    });
+    return record;
+  }
+
+  function applyMarks(next) {
+    for (const [el, attrs] of touched) {
+      for (const attr of attrs) if (!next.get(el)?.has(attr)) el.removeAttribute(attr);
+    }
+    for (const [el, attrs] of next) {
+      for (const attr of attrs) if (!touched.get(el)?.has(attr) || !el.hasAttribute(attr)) el.setAttribute(attr, '');
+    }
+    touched = next;
+  }
+
+  function isVerticalScrollViewport(el) {
+    if (!el || el.nodeType !== 1 || el.matches(CONTROL) || el.matches(UI) || el.closest(CONTROL) || el.closest(UI) || el.closest(AUX)) return false;
+    try { if (el.matches(TERMINAL_PROMPT)) return false; } catch {}
+    const cls = el.classList;
+    const hasScrollClass = cls && (cls.contains('overflow-y-auto') || cls.contains('overflow-y-scroll') ||
+      cls.contains('overflow-auto') || cls.contains('overflow-scroll'));
+    let oy = el.style?.overflowY || el.style?.overflow || '';
+    if (!oy && typeof window.getComputedStyle === 'function') {
+      try { oy = window.getComputedStyle(el)?.overflowY || ''; } catch {}
+    }
+    if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') return true;
+    if (hasScrollClass) return true;
+    const sh = Number(el.scrollHeight) || 0;
+    const ch = Number(el.clientHeight) || 0;
+    if (ch > 0 && sh > ch + 1 && oy !== 'hidden' && oy !== 'clip') return true;
+    return false;
+  }
+
+  function markNativeScrollbar(el, mark) {
+    if (!el.hasAttribute(NATIVE_SCROLLBAR) || touched.get(el)?.has(NATIVE_SCROLLBAR)) {
+      mark(el, NATIVE_SCROLLBAR);
+    }
+  }
+
+  function markPreviewScrolls(scope, mark, skipSet) {
+    if (!scope || scope.nodeType !== 1) return;
+    const candidates = [...scope.querySelectorAll('pre, div, code, section')].filter(el =>
+      !skipSet.has(el) && isVerticalScrollViewport(el));
+    if (!candidates.length) return;
+    const selected = candidates.filter(el => !candidates.some(other => other !== el && el.contains(other)));
+    for (const el of selected) {
+      mark(el, PREVIEW_SCROLL);
+      markNativeScrollbar(el, mark);
+    }
+  }
+
+  function render() {
+    if (disposed || document.hidden) return;
+    const desired = new Map();
+    const seen = new Set();
+    const nativeToOpen = [];
+    const mark = (el, flag) => {
+      let flags = desired.get(el);
+      if (!flags) desired.set(el, flags = new Set());
+      flags.add(flag);
+    };
+    runningVisible = false;
+    const english = isEnglish();
+    const visibleAttention = [...document.querySelectorAll(ATTENTION)].filter(el => !el.closest(AUX) && el.getClientRects().length > 0);
+    const hasBlockingAttention = view => visibleAttention.some(el => {
+      const ownerView = el.closest(VIEW);
+      if (ownerView && view && ownerView !== view) return false;
+      return el.matches(TAKEOVER) || !el.closest(RESPONSE);
+    });
+    for (const response of document.querySelectorAll(`${VIEW} ${RESPONSE}`)) {
+      if (response.closest(AUX) || response.parentElement?.closest(RESPONSE)) continue;
+      const view = response.closest(VIEW);
+      const props = nativeProps(response, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
+      const turn = model.describeTurn(props);
+      if (!turn || turn.waiting || !turn.activity.size || (turn.running ? hasBlockingAttention(view) : !turn.hasAnswer) || response.querySelector(TAKEOVER)) continue;
+      const key = turnKey(view, turn);
+      const open = preferences.get(key) === true;
+      const groups = ownSteps(response, DISCLOSURES).map(button => groupFor(button, turn)).filter(Boolean);
+      const rows = rowsFor(response, turn);
+      const thinking = ownSteps(response, '[data-testid="thinking-block"]').filter(row => !hasControl(row) && !row.closest('div[data-step-index]'));
+      if (!groups.length && !rows.length && !thinking.length) continue;
+      const nativeDiff = turn.running ? null : nativeDiffFor(response, view, turn);
+      const patch = nativeDiff?.patch ?? turn.patch;
+      const caption = turn.running ? liveCaption(response, turn, english) : finishedCaption(turn, english, nativeDiff);
+      if (!caption) continue;
+      const entry = ensureSummary(response, key, groups);
+      seen.add(response);
+      setAttr(entry.button, 'aria-expanded', String(open));
+      field(entry.caption, caption);
+      field(entry.age, turn.running && Number.isFinite(turn.sentAt) ? elapsed(Date.now() - turn.sentAt) : '');
+      field(entry.added, !turn.running && patch ? `+${patch.added}` : '');
+      field(entry.removed, !turn.running && patch ? `−${patch.removed}` : '');
+      const visibleSrcs = open ? visibleToolImageSrcs(response, turn) : null;
+      syncThumbs(entry, collectImages(response, view, turn), { open, english, visibleSrcs });
+      runningVisible ||= turn.running && Number.isFinite(turn.sentAt);
+      if (turn.running) {
+        for (const native of ownSteps(response, NATIVE_STATUS)) if (!hasControl(native)) mark(native, FOLD);
+      }
+      for (const { button, shell, body, standalone, partial, visible } of groups) {
+        if (!open) {
+          if (standalone) mark(shell, FOLD);
+          else {
+            mark(button, USED);
+            if (body && !partial) mark(body, FOLD);
+          }
+          continue;
+        }
+        if (button.getAttribute('aria-expanded') === 'true') {
+          mark(button, USED);
+          if (body && button.matches(WORK_BUTTON)) mark(body, CONTAINER);
+          entry.attempted.delete(button);
+        } else if (visible && !entry.attempted.has(button)) {
+          entry.attempted.add(button);
+          nativeToOpen.push(button);
+        }
+      }
+      for (const row of [...rows, ...thinking]) mark(row, open ? ROW : FOLD);
+      if (open) {
+        const listScopes = new Set();
+        for (const { button, body } of groups) {
+          if (body && button.getAttribute('aria-expanded') === 'true') listScopes.add(body);
+        }
+        for (const parent of new Set(rows.map(row => row.parentElement))) {
+          if (parent.children.length > 1 && [...parent.children].every(child => desired.get(child)?.has(ROW))) {
+            mark(parent, CONTAINER);
+            listScopes.add(parent);
+          }
+        }
+        const skipPreview = new Set();
+        for (const scope of listScopes) {
+          if (isVerticalScrollViewport(scope)) {
+            mark(scope, LIST_SCROLL);
+            markNativeScrollbar(scope, mark);
+            skipPreview.add(scope);
+          }
+        }
+        for (const row of [...rows, ...thinking]) markPreviewScrolls(row, mark, skipPreview);
+        for (const scope of listScopes) markPreviewScrolls(scope, mark, skipPreview);
+      } else if (response.contains(document.activeElement) && [...desired.entries()].some(([el, flags]) => flags.has(FOLD) && el.contains(document.activeElement))) {
+        entry.button.focus({ preventScroll: true });
+      }
+    }
+    for (const [response, entry] of summaries) {
+      if (!seen.has(response)) {
+        resizeObservers.get(response)?.disconnect();
+        resizeObservers.delete(response);
+        entry.bar.remove();
+        summaries.delete(response);
+      }
+    }
+    applyMarks(desired);
+    // Only the verified parent disclosures are opened, and only after the user expands this turn.
+    for (const button of nativeToOpen) {
+      if (button.isConnected && button.getAttribute('aria-expanded') === 'false') button.click();
+    }
+  }
+
+  function schedule() {
+    if (disposed || document.hidden || timer != null) return;
+    if (typeof window.requestAnimationFrame === 'function') {
+      timerIsRaf = true;
+      timer = window.requestAnimationFrame(() => { timer = null; timerIsRaf = false; render(); });
+    } else {
+      timerIsRaf = false;
+      timer = window.setTimeout(() => { timer = null; render(); }, 16);
+    }
+  }
+
+  function relevant(record) {
+    const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+    if (target?.closest(UI)) return false;
+    if (record.type === 'attributes') return record.attributeName === 'data-ag-lang' || Boolean(target?.closest(VIEW) || target?.matches(ATTENTION));
+    const changes = [...record.addedNodes, ...record.removedNodes];
+    return changes.some(node => node.nodeType === 1 && !node.matches(UI) &&
+      (target?.closest(VIEW) || node.matches(`${VIEW}, ${ATTENTION}`) || node.querySelector(`${VIEW}, ${ATTENTION}`)));
+  }
+
+  const observer = new MutationObserver(records => { if (records.some(relevant)) schedule(); });
+  observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true,
+    attributeFilter: ['aria-expanded', 'data-status', 'data-cascade-id', 'data-ag-lang'] });
+  document.addEventListener('visibilitychange', schedule);
+  const tick = window.setInterval(() => { if (runningVisible) schedule(); }, 1000);
+  ctx?.onCleanup?.(() => {
+    disposed = true;
+    observer.disconnect();
+    if (timer != null) {
+      if (timerIsRaf && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(timer);
+      else window.clearTimeout(timer);
+      timer = null;
+    }
+    window.clearInterval(tick);
+    document.removeEventListener('visibilitychange', schedule);
+    closeLightbox();
+    for (const ro of resizeObservers.values()) ro.disconnect();
+    resizeObservers.clear();
+    resolvedImages.clear();
+    pendingImages.clear();
+    resolvedTurnMedia.clear();
+    pendingTurnMedia.clear();
+    delete window.__ag_on_turn_image;
+    delete window.__ag_on_turn_images;
+    for (const { bar } of summaries.values()) bar.remove();
+    summaries.clear();
+    preferences.clear();
+    applyMarks(new Map());
+  });
+  render();
+})(typeof ctx !== 'undefined' ? ctx : undefined, typeof agTurnActivityModel !== 'undefined' ? agTurnActivityModel : null);
+/* __AG_PLUGIN_TURN_ACTIVITY_END__ */
+
 /* __AG_PLUGIN_SOUND_ALERTS_START__ */
 ((ctx) => {
   if (typeof window === 'undefined' || window.top !== window || window.location.protocol === 'plugin:') return;
@@ -5382,6 +6632,10 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   const PREFS_KEY = 'ag_sound_alerts_prefs_v1';
   const COOLDOWN_MS = 2500;
   const POLL_MS = 800;
+  const COMPLETION_GRACE_MS = 3 * POLL_MS;
+  const STOP_SELECTOR = 'button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[aria-label*="停止" i], button[aria-label*="取消" i], [data-testid="stop-button"]';
+  const SIDE_CONVERSATION_SELECTOR = '[data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"]';
+  const FAILED_STEP_STATUSES = new Set([6, 7, 12, 'CORTEX_STEP_STATUS_CANCELED', 'CORTEX_STEP_STATUS_CANCELLED', 'CORTEX_STEP_STATUS_ERROR', 'CORTEX_STEP_STATUS_INTERRUPTED', 'CORTEX_STEP_STATUS_FAILED']);
   const DEFAULT_PREFS = Object.freeze({
     v: 2,
     mode: 'background',
@@ -5402,9 +6656,10 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   const lastPlayedAt = { done: 0, approval: 0, error: 0 };
   const state = {
     convKey: '',
+    view: null,
     baselineReady: false,
     wasRunning: false,
-    runStartedAt: 0,
+    run: null,
     wasApproval: false,
     lastErrorSig: '',
   };
@@ -5582,7 +6837,13 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     const scale = Math.max(0, Math.min(1, (prefs.nativeVolumePct ?? 100) / 100));
     const gainLevel = Math.max(0.0002, baseGain * scale);
     if (scale <= 0 && !force) return;
+    const doneContext = !force && kind === 'done' ? { key: state.convKey, view: state.view } : null;
     const trigger = () => {
+      if (destroyed) return;
+      if (doneContext) {
+        const view = getMainConversationView();
+        if (view !== doneContext.view || getConversationKey(view) !== doneContext.key) return;
+      }
       try {
         playToneSequence(ac, notes, gainLevel);
       } catch {}
@@ -5609,7 +6870,7 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   function getMainConversationView() {
     const views = document.querySelectorAll('[data-testid="conversation-view"]');
     for (const v of views) {
-      if (!v.closest('[data-testid="subagent-tab-conversation"]')) return v;
+      if (!v.closest(SIDE_CONVERSATION_SELECTOR)) return v;
     }
     return null;
   }
@@ -5617,7 +6878,7 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   function getMainInputBox() {
     const boxes = document.querySelectorAll('[data-testid="agent-input-box"]');
     for (const b of boxes) {
-      if (!b.closest('[data-testid="subagent-tab-conversation"]')) return b;
+      if (!b.closest(SIDE_CONVERSATION_SELECTOR)) return b;
     }
     return null;
   }
@@ -5625,11 +6886,11 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   function detectApproval() {
     const cards = document.querySelectorAll('[data-testid="interaction-takeover-card"]');
     for (const card of cards) {
-      if (!card.closest('[data-testid="subagent-tab-conversation"]') && isVisibleEl(card)) return true;
+      if (!card.closest(SIDE_CONVERSATION_SELECTOR) && isVisibleEl(card)) return true;
     }
     const panels = document.querySelectorAll('[data-testid="running-items-panel"]');
     for (const panel of panels) {
-      if (panel.closest('[data-testid="subagent-tab-conversation"]') || !isVisibleEl(panel)) continue;
+      if (panel.closest(SIDE_CONVERSATION_SELECTOR) || !isVisibleEl(panel)) continue;
       const text = String(panel.textContent || '');
       if (/\bblocked\b|受阻|waiting on you|等待您处理|waiting for your approval|等待您的批准/i.test(text)) return true;
     }
@@ -5662,23 +6923,69 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     return errorTexts.length > 0 ? `${errorTexts.length}|${errorTexts[errorTexts.length - 1].slice(0, 80)}` : '';
   }
 
+  function findNativeProps(el, matches) {
+    const key = el && Object.keys(el).find(name => name.startsWith('__reactFiber$'));
+    for (let fiber = key && el[key], depth = 0; fiber && depth < 30; fiber = fiber.return, depth++) {
+      if (fiber.memoizedProps && matches(fiber.memoizedProps)) return fiber.memoizedProps;
+    }
+    return null;
+  }
+
+  function timestamp(value) {
+    if (typeof value === 'string') return Date.parse(value);
+    if (value instanceof Date) return value.getTime();
+    return value?.seconds == null ? NaN : Number(value.seconds) * 1000 + Math.floor(Number(value.nanos || 0) / 1e6);
+  }
+
+  function stepKind(step) {
+    return step?.step?.case || step?.type;
+  }
+
+  function latestReplyCompletedAt(view) {
+    // The native step metadata also feeds turn-timing. Missing props never imply success.
+    const latest = (selector) => Array.from(view.querySelectorAll(selector)).reverse()
+      .find(el => !el.closest(SIDE_CONVERSATION_SELECTOR));
+    const user = findNativeProps(latest('[data-testid="user-input-step"]'), p =>
+      p.userStep || (p.step?.$typeName?.endsWith('UserInput') && p.metadata));
+    const sentAt = timestamp((user?.userStep?.metadata || user?.metadata)?.createdAt);
+    if (!Number.isFinite(sentAt) || user?.sendError || (user?.userStep?.step?.value || user?.step)?.isQueuedMessage) return NaN;
+    const reply = findNativeProps(latest('[data-testid="agent-response"]'), p =>
+      Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
+    if (!reply || reply.isRunning || reply.container.isLatest === false || reply.continuesIntoNextTurn) return NaN;
+    const steps = reply.container.steps;
+    const userIndex = steps.findLastIndex(step => ['userInput', 14, 'CORTEX_STEP_TYPE_USER_INPUT'].includes(stepKind(step)));
+    if (userIndex < 0 || timestamp(steps[userIndex].metadata?.createdAt) !== sentAt) return NaN;
+    const replySteps = steps.slice(userIndex + 1);
+    if (replySteps.some(step => step?.error || FAILED_STEP_STATUSES.has(step?.status ?? step?.metadata?.status))) return NaN;
+    const final = replySteps.at(-1);
+    if (!['plannerResponse', 15, 'CORTEX_STEP_TYPE_PLANNER_RESPONSE'].includes(stepKind(final))) return NaN;
+    const status = final.status ?? final.metadata?.status;
+    const answer = final.step?.value || final.plannerResponse;
+    if (status !== 3 && status !== 'CORTEX_STEP_STATUS_DONE') return NaN;
+    if (!(answer?.response || answer?.modifiedResponse || answer?.media?.length)) return NaN;
+    const completedAt = timestamp(final.metadata?.completedAt ?? final.metadata?.finishedGeneratingAt);
+    return completedAt >= sentAt ? completedAt : NaN;
+  }
+
+  function getConversationKey(view) {
+    return `${window.location.pathname}|${window.location.hash}|${view?.getAttribute('data-cascade-id') || ''}`;
+  }
+
   function pollSignals() {
     if (destroyed) return;
-    const convKey = `${String(window.location.pathname || '')}|${String(window.location.hash || '')}`;
-    if (state.convKey !== convKey) {
+    const view = getMainConversationView();
+    const convKey = getConversationKey(view);
+    if (state.convKey !== convKey || state.view !== view) {
       state.convKey = convKey;
+      state.view = view;
       state.baselineReady = false;
       state.wasRunning = false;
-      state.runStartedAt = 0;
+      state.run = null;
       state.wasApproval = false;
       state.lastErrorSig = '';
     }
 
-    const inputBox = getMainInputBox();
-    const stopBtn = inputBox
-      ? inputBox.querySelector('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[aria-label*="停止" i], button[aria-label*="取消" i], [data-testid="stop-button"]')
-      : null;
-    const isRunning = Boolean(ctx?.metrics?.streaming || stopBtn);
+    const isRunning = Boolean(ctx?.metrics?.streaming || getMainInputBox()?.querySelector(STOP_SELECTOR));
     const hasApproval = detectApproval();
     const errorSig = detectErrorSig();
     const now = Date.now();
@@ -5686,35 +6993,39 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     if (!state.baselineReady) {
       state.baselineReady = true;
       state.wasRunning = isRunning;
-      state.runStartedAt = isRunning ? now : 0;
       state.wasApproval = hasApproval;
       state.lastErrorSig = errorSig;
       return;
     }
 
-    if (!state.wasRunning && isRunning) {
-      state.runStartedAt = now;
-    }
-
+    if (!state.wasRunning && isRunning && view) state.run = { startedAt: now, endedAt: null };
     const hasNewError = Boolean(errorSig && errorSig !== state.lastErrorSig);
     if (hasNewError) {
+      state.run = null;
       if (prefs.scope === 'all') playSound('error');
     } else if (!state.wasApproval && hasApproval) {
       if (prefs.scope === 'all' || prefs.scope === 'approval') playSound('approval');
-    } else if (
-      state.wasRunning &&
-      !isRunning &&
-      !hasApproval &&
-      state.runStartedAt > 0 &&
-      (now - state.runStartedAt) >= prefs.minDurationSec * 1000
-    ) {
-      if (prefs.scope === 'all' || prefs.scope === 'done') playSound('done');
+    }
+    if (!isRunning && state.run) {
+      const run = state.run;
+      run.endedAt ??= now;
+      if (!view || hasApproval || run.endedAt - run.startedAt < prefs.minDurationSec * 1000 ||
+          now - run.endedAt > COMPLETION_GRACE_MS) {
+        state.run = null;
+      } else if (latestReplyCompletedAt(view) >= run.startedAt) {
+        state.run = null;
+        if (prefs.scope === 'all' || prefs.scope === 'done') playSound('done');
+      }
     }
 
     state.wasRunning = isRunning;
     state.wasApproval = hasApproval;
     state.lastErrorSig = errorSig;
-    if (!isRunning) state.runStartedAt = 0;
+  }
+
+  function onStopClick(event) {
+    const button = event.target?.closest?.(STOP_SELECTOR);
+    if (button && getMainInputBox()?.contains(button)) state.run = null;
   }
 
   function isZhLang() {
@@ -6192,6 +7503,7 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
 
   window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
   window.addEventListener('keydown', unlockAudio, { capture: true, passive: true });
+  window.addEventListener('click', onStopClick, true);
   window.addEventListener('storage', onStorage);
 
   const pollTimer = window.setInterval(pollSignals, POLL_MS);
@@ -6208,6 +7520,7 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     settingsObserver.disconnect();
     window.removeEventListener('pointerdown', unlockAudio, true);
     window.removeEventListener('keydown', unlockAudio, true);
+    window.removeEventListener('click', onStopClick, true);
     window.removeEventListener('storage', onStorage);
     document.querySelectorAll('[data-ag-sound-alerts-ui="1"]').forEach((el) => el.remove());
     if (audioCtx && typeof audioCtx.close === 'function') {

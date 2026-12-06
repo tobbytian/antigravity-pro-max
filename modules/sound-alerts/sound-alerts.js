@@ -9,6 +9,10 @@
   const PREFS_KEY = 'ag_sound_alerts_prefs_v1';
   const COOLDOWN_MS = 2500;
   const POLL_MS = 800;
+  const COMPLETION_GRACE_MS = 3 * POLL_MS;
+  const STOP_SELECTOR = 'button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[aria-label*="停止" i], button[aria-label*="取消" i], [data-testid="stop-button"]';
+  const SIDE_CONVERSATION_SELECTOR = '[data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"]';
+  const FAILED_STEP_STATUSES = new Set([6, 7, 12, 'CORTEX_STEP_STATUS_CANCELED', 'CORTEX_STEP_STATUS_CANCELLED', 'CORTEX_STEP_STATUS_ERROR', 'CORTEX_STEP_STATUS_INTERRUPTED', 'CORTEX_STEP_STATUS_FAILED']);
   const DEFAULT_PREFS = Object.freeze({
     v: 2,
     mode: 'background',
@@ -29,9 +33,10 @@
   const lastPlayedAt = { done: 0, approval: 0, error: 0 };
   const state = {
     convKey: '',
+    view: null,
     baselineReady: false,
     wasRunning: false,
-    runStartedAt: 0,
+    run: null,
     wasApproval: false,
     lastErrorSig: '',
   };
@@ -209,7 +214,13 @@
     const scale = Math.max(0, Math.min(1, (prefs.nativeVolumePct ?? 100) / 100));
     const gainLevel = Math.max(0.0002, baseGain * scale);
     if (scale <= 0 && !force) return;
+    const doneContext = !force && kind === 'done' ? { key: state.convKey, view: state.view } : null;
     const trigger = () => {
+      if (destroyed) return;
+      if (doneContext) {
+        const view = getMainConversationView();
+        if (view !== doneContext.view || getConversationKey(view) !== doneContext.key) return;
+      }
       try {
         playToneSequence(ac, notes, gainLevel);
       } catch {}
@@ -236,7 +247,7 @@
   function getMainConversationView() {
     const views = document.querySelectorAll('[data-testid="conversation-view"]');
     for (const v of views) {
-      if (!v.closest('[data-testid="subagent-tab-conversation"]')) return v;
+      if (!v.closest(SIDE_CONVERSATION_SELECTOR)) return v;
     }
     return null;
   }
@@ -244,7 +255,7 @@
   function getMainInputBox() {
     const boxes = document.querySelectorAll('[data-testid="agent-input-box"]');
     for (const b of boxes) {
-      if (!b.closest('[data-testid="subagent-tab-conversation"]')) return b;
+      if (!b.closest(SIDE_CONVERSATION_SELECTOR)) return b;
     }
     return null;
   }
@@ -252,11 +263,11 @@
   function detectApproval() {
     const cards = document.querySelectorAll('[data-testid="interaction-takeover-card"]');
     for (const card of cards) {
-      if (!card.closest('[data-testid="subagent-tab-conversation"]') && isVisibleEl(card)) return true;
+      if (!card.closest(SIDE_CONVERSATION_SELECTOR) && isVisibleEl(card)) return true;
     }
     const panels = document.querySelectorAll('[data-testid="running-items-panel"]');
     for (const panel of panels) {
-      if (panel.closest('[data-testid="subagent-tab-conversation"]') || !isVisibleEl(panel)) continue;
+      if (panel.closest(SIDE_CONVERSATION_SELECTOR) || !isVisibleEl(panel)) continue;
       const text = String(panel.textContent || '');
       if (/\bblocked\b|受阻|waiting on you|等待您处理|waiting for your approval|等待您的批准/i.test(text)) return true;
     }
@@ -289,23 +300,69 @@
     return errorTexts.length > 0 ? `${errorTexts.length}|${errorTexts[errorTexts.length - 1].slice(0, 80)}` : '';
   }
 
+  function findNativeProps(el, matches) {
+    const key = el && Object.keys(el).find(name => name.startsWith('__reactFiber$'));
+    for (let fiber = key && el[key], depth = 0; fiber && depth < 30; fiber = fiber.return, depth++) {
+      if (fiber.memoizedProps && matches(fiber.memoizedProps)) return fiber.memoizedProps;
+    }
+    return null;
+  }
+
+  function timestamp(value) {
+    if (typeof value === 'string') return Date.parse(value);
+    if (value instanceof Date) return value.getTime();
+    return value?.seconds == null ? NaN : Number(value.seconds) * 1000 + Math.floor(Number(value.nanos || 0) / 1e6);
+  }
+
+  function stepKind(step) {
+    return step?.step?.case || step?.type;
+  }
+
+  function latestReplyCompletedAt(view) {
+    // The native step metadata also feeds turn-timing. Missing props never imply success.
+    const latest = (selector) => Array.from(view.querySelectorAll(selector)).reverse()
+      .find(el => !el.closest(SIDE_CONVERSATION_SELECTOR));
+    const user = findNativeProps(latest('[data-testid="user-input-step"]'), p =>
+      p.userStep || (p.step?.$typeName?.endsWith('UserInput') && p.metadata));
+    const sentAt = timestamp((user?.userStep?.metadata || user?.metadata)?.createdAt);
+    if (!Number.isFinite(sentAt) || user?.sendError || (user?.userStep?.step?.value || user?.step)?.isQueuedMessage) return NaN;
+    const reply = findNativeProps(latest('[data-testid="agent-response"]'), p =>
+      Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
+    if (!reply || reply.isRunning || reply.container.isLatest === false || reply.continuesIntoNextTurn) return NaN;
+    const steps = reply.container.steps;
+    const userIndex = steps.findLastIndex(step => ['userInput', 14, 'CORTEX_STEP_TYPE_USER_INPUT'].includes(stepKind(step)));
+    if (userIndex < 0 || timestamp(steps[userIndex].metadata?.createdAt) !== sentAt) return NaN;
+    const replySteps = steps.slice(userIndex + 1);
+    if (replySteps.some(step => step?.error || FAILED_STEP_STATUSES.has(step?.status ?? step?.metadata?.status))) return NaN;
+    const final = replySteps.at(-1);
+    if (!['plannerResponse', 15, 'CORTEX_STEP_TYPE_PLANNER_RESPONSE'].includes(stepKind(final))) return NaN;
+    const status = final.status ?? final.metadata?.status;
+    const answer = final.step?.value || final.plannerResponse;
+    if (status !== 3 && status !== 'CORTEX_STEP_STATUS_DONE') return NaN;
+    if (!(answer?.response || answer?.modifiedResponse || answer?.media?.length)) return NaN;
+    const completedAt = timestamp(final.metadata?.completedAt ?? final.metadata?.finishedGeneratingAt);
+    return completedAt >= sentAt ? completedAt : NaN;
+  }
+
+  function getConversationKey(view) {
+    return `${window.location.pathname}|${window.location.hash}|${view?.getAttribute('data-cascade-id') || ''}`;
+  }
+
   function pollSignals() {
     if (destroyed) return;
-    const convKey = `${String(window.location.pathname || '')}|${String(window.location.hash || '')}`;
-    if (state.convKey !== convKey) {
+    const view = getMainConversationView();
+    const convKey = getConversationKey(view);
+    if (state.convKey !== convKey || state.view !== view) {
       state.convKey = convKey;
+      state.view = view;
       state.baselineReady = false;
       state.wasRunning = false;
-      state.runStartedAt = 0;
+      state.run = null;
       state.wasApproval = false;
       state.lastErrorSig = '';
     }
 
-    const inputBox = getMainInputBox();
-    const stopBtn = inputBox
-      ? inputBox.querySelector('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[aria-label*="停止" i], button[aria-label*="取消" i], [data-testid="stop-button"]')
-      : null;
-    const isRunning = Boolean(ctx?.metrics?.streaming || stopBtn);
+    const isRunning = Boolean(ctx?.metrics?.streaming || getMainInputBox()?.querySelector(STOP_SELECTOR));
     const hasApproval = detectApproval();
     const errorSig = detectErrorSig();
     const now = Date.now();
@@ -313,35 +370,39 @@
     if (!state.baselineReady) {
       state.baselineReady = true;
       state.wasRunning = isRunning;
-      state.runStartedAt = isRunning ? now : 0;
       state.wasApproval = hasApproval;
       state.lastErrorSig = errorSig;
       return;
     }
 
-    if (!state.wasRunning && isRunning) {
-      state.runStartedAt = now;
-    }
-
+    if (!state.wasRunning && isRunning && view) state.run = { startedAt: now, endedAt: null };
     const hasNewError = Boolean(errorSig && errorSig !== state.lastErrorSig);
     if (hasNewError) {
+      state.run = null;
       if (prefs.scope === 'all') playSound('error');
     } else if (!state.wasApproval && hasApproval) {
       if (prefs.scope === 'all' || prefs.scope === 'approval') playSound('approval');
-    } else if (
-      state.wasRunning &&
-      !isRunning &&
-      !hasApproval &&
-      state.runStartedAt > 0 &&
-      (now - state.runStartedAt) >= prefs.minDurationSec * 1000
-    ) {
-      if (prefs.scope === 'all' || prefs.scope === 'done') playSound('done');
+    }
+    if (!isRunning && state.run) {
+      const run = state.run;
+      run.endedAt ??= now;
+      if (!view || hasApproval || run.endedAt - run.startedAt < prefs.minDurationSec * 1000 ||
+          now - run.endedAt > COMPLETION_GRACE_MS) {
+        state.run = null;
+      } else if (latestReplyCompletedAt(view) >= run.startedAt) {
+        state.run = null;
+        if (prefs.scope === 'all' || prefs.scope === 'done') playSound('done');
+      }
     }
 
     state.wasRunning = isRunning;
     state.wasApproval = hasApproval;
     state.lastErrorSig = errorSig;
-    if (!isRunning) state.runStartedAt = 0;
+  }
+
+  function onStopClick(event) {
+    const button = event.target?.closest?.(STOP_SELECTOR);
+    if (button && getMainInputBox()?.contains(button)) state.run = null;
   }
 
   function isZhLang() {
@@ -819,6 +880,7 @@
 
   window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
   window.addEventListener('keydown', unlockAudio, { capture: true, passive: true });
+  window.addEventListener('click', onStopClick, true);
   window.addEventListener('storage', onStorage);
 
   const pollTimer = window.setInterval(pollSignals, POLL_MS);
@@ -835,6 +897,7 @@
     settingsObserver.disconnect();
     window.removeEventListener('pointerdown', unlockAudio, true);
     window.removeEventListener('keydown', unlockAudio, true);
+    window.removeEventListener('click', onStopClick, true);
     window.removeEventListener('storage', onStorage);
     document.querySelectorAll('[data-ag-sound-alerts-ui="1"]').forEach((el) => el.remove());
     if (audioCtx && typeof audioCtx.close === 'function') {

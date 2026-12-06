@@ -13,6 +13,10 @@ __pycache__/
 Thumbs.db
 *.log
 
+# Build & release artifacts
+dist/
+theme-patch/dist/
+
 # Internal task & personal workspace settings
 GEMINI_TASK.md
 plugins/claude-sidebar/sidecars/workspace/settings.json

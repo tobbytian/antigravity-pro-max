@@ -199,7 +199,7 @@ function resolveDefaultTargetDir() {
 // ============================================================================
 function buildManifest(baseDir = __dirname) {
   const coreDir = path.join(baseDir, 'core');
-  const files = ['daemon.mjs', 'runtime.js', 'theme.css', 'i18n.json'];
+  const files = ['daemon.mjs', 'runtime.js', 'theme.css', 'i18n.json', 'workbench-preferences.mjs'];
   const entries = {};
   for (const name of files) {
     const p = path.join(coreDir, name);
@@ -428,6 +428,144 @@ function buildWin32LnkSpecsPs() {
   ];
 }
 
+function expandWin32ExeInput(rawPath, channel = 'auto') {
+  const value = String(rawPath || '').trim().replace(/^["']|["']$/g, '');
+  if (!value) return [];
+  const allowStable = channel !== 'insiders';
+  const allowInsiders = channel !== 'stable';
+  const results = [];
+  try {
+    if (fs.existsSync(value)) {
+      const st = fs.statSync(value);
+      if (st.isFile()) {
+        results.push(value);
+      } else if (st.isDirectory()) {
+        if (allowStable) results.push(path.join(value, 'Antigravity.exe'));
+        if (allowInsiders) results.push(path.join(value, 'Antigravity - Insiders.exe'));
+      }
+    }
+  } catch {}
+  return results.filter((p) => {
+    try {
+      return fs.existsSync(p) && fs.statSync(p).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
+
+function discoverWin32AntigravityExes(channel = 'auto', explicitPath = '') {
+  if (process.platform !== 'win32') return [];
+  const home = os.homedir();
+  const allowStable = channel !== 'insiders';
+  const allowInsiders = channel !== 'stable';
+  const seen = new Set();
+  const found = [];
+  const addIfExists = (p) => {
+    const norm = String(p || '').trim();
+    if (!norm) return;
+    const key = norm.toLowerCase();
+    if (seen.has(key)) return;
+    try {
+      if (fs.existsSync(norm) && fs.statSync(norm).isFile()) {
+        seen.add(key);
+        found.push(norm);
+      }
+    } catch {}
+  };
+
+  // 1. 显式 CLI 参数或环境变量
+  const cliExplicit = explicitPath || getArg('--antigravity-exe', '') || getArg('--antigravity-dir', '');
+  for (const raw of [cliExplicit, process.env.ANTIGRAVITY_EXE, process.env.ANTIGRAVITY_DIR]) {
+    for (const p of expandWin32ExeInput(raw, channel)) addIfExists(p);
+  }
+
+  // 2. 本地已保存的 user/config.json 中的 antigravityExe
+  try {
+    const cfgPath = path.join(resolveGlobalInstallDir(), 'user', 'config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
+      for (const p of expandWin32ExeInput(cfg?.antigravityExe, channel)) addIfExists(p);
+    }
+  } catch {}
+
+  // 3. 标准安装路径
+  const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+  const progFiles = process.env.ProgramFiles || 'C:\\Program Files';
+  const progFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const stdCandidates = [];
+  if (allowStable) {
+    stdCandidates.push(
+      path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
+      path.join(progFiles, 'Antigravity', 'Antigravity.exe'),
+      path.join(progFilesX86, 'Antigravity', 'Antigravity.exe')
+    );
+  }
+  if (allowInsiders) {
+    stdCandidates.push(
+      path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe'),
+      path.join(progFiles, 'Antigravity - Insiders', 'Antigravity - Insiders.exe'),
+      path.join(progFilesX86, 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
+    );
+  }
+  for (const p of stdCandidates) addIfExists(p);
+
+  if (found.length > 0) return found;
+
+  // 4. 动态探测：运行中进程 / 注册表 Uninstall & App Paths / 快捷方式 / where.exe
+  const psProbeExe = [
+    `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`,
+    `$ErrorActionPreference = 'SilentlyContinue'`,
+    `$allowStable = $${allowStable ? 'true' : 'false'}`,
+    `$allowInsiders = $${allowInsiders ? 'true' : 'false'}`,
+    `$out = New-Object System.Collections.Generic.List[string]`,
+    `function Add-Cand([string]$p) {`,
+    `  if (-not $p) { return }`,
+    `  $p = $p.Trim().Trim('"')`,
+    `  if ($p -match ',\\d+$') { $p = $p -replace ',\\d+$','' }`,
+    `  if (Test-Path -LiteralPath $p -PathType Container) {`,
+    `    if ($allowStable) { $c = Join-Path $p 'Antigravity.exe'; if (Test-Path -LiteralPath $c -PathType Leaf) { $out.Add($c) } }`,
+    `    if ($allowInsiders) { $c = Join-Path $p 'Antigravity - Insiders.exe'; if (Test-Path -LiteralPath $c -PathType Leaf) { $out.Add($c) } }`,
+    `  } elseif (Test-Path -LiteralPath $p -PathType Leaf) {`,
+    `    $leaf = [IO.Path]::GetFileName($p)`,
+    `    if (($leaf -ieq 'Antigravity.exe' -and $allowStable) -or ($leaf -ieq 'Antigravity - Insiders.exe' -and $allowInsiders)) { $out.Add($p) }`,
+    `  }`,
+    `}`,
+    `Get-CimInstance Win32_Process -Filter "Name = 'Antigravity.exe' OR Name = 'Antigravity - Insiders.exe'" | ForEach-Object { Add-Cand $_.ExecutablePath }`,
+    `$regPaths = @(`,
+    `  'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',`,
+    `  'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',`,
+    `  'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'`,
+    `)`,
+    `foreach ($rp in $regPaths) {`,
+    `  Get-ItemProperty -Path $rp | Where-Object { $_.DisplayName -like '*Antigravity*' } | ForEach-Object {`,
+    `    Add-Cand $_.InstallLocation; Add-Cand $_.DisplayIcon`,
+    `  }`,
+    `}`,
+    `foreach ($ak in @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\Antigravity.exe','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\Antigravity.exe')) {`,
+    `  $item = Get-ItemProperty -Path $ak; if ($item) { Add-Cand $item.'(default)' }`,
+    `}`,
+    `$wsh = New-Object -ComObject WScript.Shell`,
+    ...buildWin32LnkSpecsPs(),
+    `foreach ($spec in $lnkSpecs) { $dk = ([string]$spec.dir).ToLowerInvariant(); if ($seenLnkDirs.ContainsKey($dk)) { continue }; $seenLnkDirs[$dk] = $true; $items = if ($spec.recurse) { Get-ChildItem -LiteralPath $spec.dir -Filter '*.lnk' -File -Recurse -Depth $spec.depth } else { Get-ChildItem -LiteralPath $spec.dir -Filter '*.lnk' -File }; foreach ($item in $items) { try { $s = $wsh.CreateShortcut($item.FullName); Add-Cand $s.TargetPath } catch {} } }`,
+    `foreach ($cmdName in @('antigravity','antigravity.cmd')) { $cmd = Get-Command $cmdName -ErrorAction SilentlyContinue; if ($cmd -and $cmd.Source) { $dir = Split-Path -Parent $cmd.Source; Add-Cand $dir; Add-Cand (Split-Path -Parent $dir) } }`,
+    `$out | Select-Object -Unique | ConvertTo-Json -Compress`
+  ].join('\n');
+  const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psProbeExe], {
+    windowsHide: true,
+    encoding: 'utf8',
+    timeout: 6000
+  });
+  if (r.status === 0 && r.stdout && r.stdout.trim()) {
+    try {
+      const parsed = JSON.parse(r.stdout.trim());
+      const arr = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+      for (const p of arr) addIfExists(p);
+    } catch {}
+  }
+  return found;
+}
+
 function readHostVersionAndProcesses(channel = 'auto') {
   const home = os.homedir();
   const allowStable = channel !== 'insiders';
@@ -488,20 +626,8 @@ function readHostVersionAndProcesses(channel = 'auto') {
       }
     }
   } else if (process.platform === 'win32') {
-    const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
-    const progFiles = process.env.ProgramFiles || 'C:\\Program Files';
-    const exeCandidates =
-      channel === 'insiders'
-        ? [
-            path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe'),
-            path.join(progFiles, 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
-          ]
-        : [
-            path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
-            path.join(progFiles, 'Antigravity', 'Antigravity.exe'),
-            path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
-          ];
-    const existingExe = exeCandidates.find((p) => fs.existsSync(p)) || '';
+    const exeCandidates = discoverWin32AntigravityExes(channel);
+    const existingExe = exeCandidates[0] || '';
     const psProbe = [
       `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`,
       `$ErrorActionPreference = 'SilentlyContinue'`,
@@ -3171,19 +3297,8 @@ async function runRelaunch() {
             ) || '/Applications/Antigravity.app';
       launchTarget = { channel: channel === 'insiders' ? 'insiders' : 'stable', appPath, exePath: '' };
     } else if (process.platform === 'win32') {
-      const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
-      const progFiles = process.env.ProgramFiles || 'C:\\Program Files';
-      const cands =
-        channel === 'insiders'
-          ? [
-              path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe'),
-              path.join(progFiles, 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
-            ]
-          : [
-              path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
-              path.join(progFiles, 'Antigravity', 'Antigravity.exe')
-            ];
-      const exePath = cands.find((p) => fs.existsSync(p)) || '';
+      const cands = discoverWin32AntigravityExes(channel);
+      const exePath = cands[0] || '';
       launchTarget = { channel: channel === 'insiders' ? 'insiders' : 'stable', appPath: '', exePath };
     } else {
       const exePath = ['/usr/bin/antigravity', '/usr/local/bin/antigravity', '/opt/Antigravity/antigravity'].find((p) =>

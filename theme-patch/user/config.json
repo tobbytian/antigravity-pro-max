@@ -23,12 +23,15 @@
     },
     "quotaBar": true,
     "clawdMascot": true,
-    "soundAlerts": true
+    "clawdMascotMotion": "system",
+    "soundAlerts": true,
+    "turnActivity": true
   },
   "themeVars": {},
   "userModules": {
     "quotaBar": true,
     "clawdMascot": true,
-    "soundAlerts": true
+    "soundAlerts": true,
+    "turnActivity": true
   }
 }

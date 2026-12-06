@@ -2355,6 +2355,46 @@
   // 3.2 外观界面「主题模式」四段式胶囊：在浅色(☀️)与深色(🌙)间无损挂载「暖纸深色(📖)」书卷按钮
   // ============================================================================
   if (!IS_SWARM_PLUGIN_FRAME) {
+    const workbenchText = {
+      en: {
+        title: 'Enhancements', quotaBar: 'Quota bar', clawdMascot: 'Desktop pet',
+        clawdMascotMotion: 'Pet animation', soundAlerts: 'Background sound cues',
+        turnActivity: 'Turn activity summary',
+        turnTimingEnabled: 'Message time and turn duration', turnTimingFormat: 'Time format',
+        system: 'Follow system', gentle: 'Gentle motion', always: 'Always animate',
+        save: 'Save', formatHint: 'Use YYYY/YY, MM, DD, HH/hh, mm, ss and A. Put literal text in [brackets].',
+        preview: 'Preview: ', saving: 'Saving…', saved: 'Saved', failed: 'Could not save the setting.',
+      },
+      zh: {
+        title: '界面增强', quotaBar: '配额条', clawdMascot: '桌宠',
+        clawdMascotMotion: '桌宠动画', soundAlerts: '后台提示音增强',
+        turnActivity: '轮次活动摘要',
+        turnTimingEnabled: '消息时间与本轮用时', turnTimingFormat: '时间格式',
+        system: '跟随系统', gentle: '轻动画', always: '始终播放',
+        save: '保存', formatHint: '可用 YYYY/YY、MM、DD、HH/hh、mm、ss 和 A；用 [文字] 显示原文。',
+        preview: '预览：', saving: '正在保存…', saved: '已保存', failed: '未能保存设置。',
+      },
+    };
+    const workbenchValues = { ...boot.workbenchPreferences };
+    let workbenchPanel = null;
+    let workbenchPending = null;
+    let workbenchStatusTimer = null;
+    const getWorkbenchText = () => workbenchText[isUiEnglish() ? 'en' : 'zh'];
+
+    function refreshWorkbenchLabels() {
+      const labels = getWorkbenchText();
+      workbenchPanel?.querySelectorAll('[data-ag-workbench-text]').forEach(el => {
+        const label = labels[el.dataset.agWorkbenchText];
+        if (label && el.textContent !== label) el.textContent = label;
+      });
+      workbenchPanel?.querySelectorAll('[data-ag-workbench-switch="1"]').forEach(sw => {
+        const key = sw.dataset.agWorkbenchControl;
+        const label = key ? labels[key] : '';
+        if (label && sw.getAttribute('aria-label') !== label) sw.setAttribute('aria-label', label);
+      });
+      workbenchPanel?.syncTimePreview?.();
+    }
+
     const MENU_BOOK_SVG_PATH =
       'M557.69-570.15v-52.61q32.62-15.15 68.27-22.73T700-653.08q24.08,0 46.77,3.42t45.54,9.04v50.15q-22.46-7.85-44.65-11.38T700-605.39q-38.38,0-74.35,9.12t-67.96,26.12Zm0,219.23v-53.38q31.85-15.15 68.08-22.73T700-434.61q24.08,0 46.77,3.42t45.54,9.04V-372q-22.46-7.85-44.65-11.38T700-386.92q-38.38,0-74.35,9.19t-67.96,26.81Zm0-109.23v-53.38q32.62-15.15 68.27-22.73T700-543.85q24.08,0 46.77,3.42t45.54,9.04v50.15q-22.46-7.85-44.65-11.38T700-496.15q-38.38,0-74.35,9.5t-67.96,26.5ZM260-319.23q49.69,0 96.69,11.27T450-272.61V-665.85q-42.15-27.46-91.23-41.19T260-720.77q-36,0-67.27,5.65t-64.27,18.5q-4.62,1.54-6.54,4.42T120-685.85v378.31q0,5.39 3.85,7.89t8.46,0.58q28.46-9.69 60.08-14.92T260-319.23Zm250,46.62q46.31-24.08 93.31-35.35T700-319.23q36,0 67.62,5.23t60.08,14.92q4.62,1.92 8.46-0.58t3.85-7.89V-685.85q0-3.46-1.92-6.15t-6.54-4.62q-33-12.85-64.27-18.5T700-720.77q-49.69,0-98.77,13.73T510-665.85v393.23Zm-30,88q-48.38-35.69-104.38-55.15T260-259.23q-36.61,0-71.92,8.12T120-227.23q-21.38,9.85-40.69-3.12T60-267.08v-434.3q0-12.92 6.65-24.27T85.85-742q40.61-19.77 84.65-29.27t89.5-9.5q58.38,0 114.08,15.96T480-717.69q50.23-31.15 105.92-47.12T700-780.77q45.46,0 89.5,9.5T874.15-742q12.54,5 19.19,16.35T900-701.38v434.3q0,23.77-20.08,36.35T837.69-228q-32.38-15.38-67.11-23.31T700-259.23q-59.62,0-115.62,19.46T480-184.62ZM285-496.69Z';
 
@@ -2873,6 +2913,7 @@
         }
       }
 
+      refreshWorkbenchLabels();
       const wantFollowDesc = formatFollowSystemDesc(uiStr, currentPreset, currentDarkPreset);
       const sysFollowRows = document.querySelectorAll('[data-ag-sys-follow-row="1"]');
       for (let i = 0; i < sysFollowRows.length; i++) {
@@ -3054,6 +3095,279 @@
         }
       });
     };
+
+    function cleanupDetachedWorkbenchPanel() {
+      if (workbenchPanel && (!workbenchPanel.isConnected || !workbenchPanel.__ag_owner_card?.isConnected)) {
+        try {
+          workbenchPanel.remove();
+        } catch {}
+        workbenchPanel = null;
+      }
+    }
+
+    function mountWorkbenchPreferences(card, themeRow, group, lightBtn) {
+      cleanupDetachedWorkbenchPanel();
+      const available = boot.workbenchModules;
+      const hostParent = card?.parentElement;
+      if (
+        !card?.closest('.settings-modal-container') ||
+        !hostParent ||
+        hostParent.querySelector('[data-ag-workbench-prefs="1"]') ||
+        typeof window.__agSetWorkbenchPreference !== 'function' ||
+        !Object.values(available || {}).some(Boolean)
+      ) {
+        return;
+      }
+
+      const section = document.createElement('section');
+      section.setAttribute('data-ag-workbench-prefs', '1');
+      section.setAttribute('data-ag-workbench-section', '1');
+      section.__ag_owner_card = card;
+      try {
+        const parentStyle = typeof getComputedStyle === 'function' ? getComputedStyle(hostParent) : null;
+        const parentGap = parentStyle ? parseFloat(parentStyle.rowGap || parentStyle.gap || '0') : 0;
+        if (Number.isFinite(parentGap) && parentGap >= 8) {
+          section.dataset.agParentGap = '1';
+        }
+      } catch {}
+
+      const text = (tag, key) => {
+        const el = document.createElement(tag);
+        el.dataset.agWorkbenchText = key;
+        el.textContent = getWorkbenchText()[key];
+        return el;
+      };
+
+      const sectionTitle = text('div', 'title');
+      sectionTitle.className = 'ag-workbench-section-title';
+
+      const cardBox = document.createElement('div');
+      cardBox.className = `${card.className || 'agy-card'} ag-workbench-card`;
+
+      const status = document.createElement('p');
+      status.className = 'ag-workbench-status';
+      status.setAttribute('role', 'status');
+
+      const switchControls = new Map();
+      const segGroups = new Map();
+      let quotaSlot = null;
+      let formatInput = null;
+      let formatRow = null;
+      let saveButton = null;
+
+      const rowClassBase =
+        themeRow?.className || 'py-2 px-3 w-full bg-transparent flex justify-between gap-4 items-center';
+
+      const appendRow = (key, rightEl, { subrow = false, extraClass = '', labelTag = 'span', labelFor = '' } = {}) => {
+        const wrapper = document.createElement('div');
+        wrapper.className = `${rowClassBase} ag-workbench-row${subrow ? ' ag-workbench-subrow' : ''}${extraClass ? ` ${extraClass}` : ''}`;
+
+        const leftCol = document.createElement('div');
+        leftCol.className = 'flex-1 flex flex-col gap-0.5';
+        const labelInner = document.createElement('div');
+        labelInner.className = 'flex items-center gap-1.5';
+        const label = text(labelTag, key);
+        if (labelTag === 'label' && labelFor) label.htmlFor = labelFor;
+        labelInner.appendChild(label);
+        leftCol.appendChild(labelInner);
+
+        const rightCol = document.createElement('div');
+        rightCol.className = subrow && extraClass === 'ag-workbench-format-row'
+          ? 'ag-workbench-format-col'
+          : 'shrink-0 flex items-center';
+        rightCol.appendChild(rightEl);
+
+        wrapper.append(leftCol, rightCol);
+        cardBox.appendChild(wrapper);
+        return wrapper;
+      };
+
+      const renderValues = () => {
+        const busy = Boolean(workbenchPending);
+        for (const [key, { control }] of switchControls) {
+          control.setAttribute('aria-checked', String(workbenchValues[key] === true));
+          control.disabled = busy;
+        }
+        for (const [key, { groupEl, rowEl, buttons }] of segGroups) {
+          const activeVal = String(workbenchValues[key] || '');
+          groupEl.setAttribute('data-ag-active-val', activeVal);
+          for (const [val, btn] of buttons) {
+            btn.setAttribute('aria-pressed', String(val === activeVal));
+            btn.disabled = busy;
+          }
+          if (key === 'clawdMascotMotion') rowEl.hidden = workbenchValues.clawdMascot !== true;
+        }
+        if (quotaSlot) quotaSlot.hidden = workbenchValues.quotaBar !== true;
+        if (formatInput) {
+          formatInput.value = workbenchValues.turnTimingFormat || 'MM-DD HH:mm:ss';
+          formatInput.disabled = busy;
+        }
+        if (formatRow) formatRow.hidden = workbenchValues.turnTimingEnabled !== true;
+        if (saveButton) saveButton.disabled = busy;
+        section.setAttribute('aria-busy', String(busy));
+        section.syncTimePreview?.();
+      };
+      section.renderWorkbenchValues = renderValues;
+
+      const save = (key, value) => {
+        if (workbenchPending || Object.is(value, workbenchValues[key])) return;
+        if (workbenchStatusTimer) {
+          clearTimeout(workbenchStatusTimer);
+          workbenchStatusTimer = null;
+        }
+        const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        const focused = document.activeElement;
+        const finish = (ok, confirmedValue) => {
+          if (workbenchPending?.id !== id) return;
+          clearTimeout(workbenchPending.timer);
+          workbenchPending = null;
+          if (ok) workbenchValues[key] = confirmedValue;
+          renderValues();
+          if (workbenchPanel !== section) workbenchPanel?.renderWorkbenchValues?.();
+          status.textContent = getWorkbenchText()[ok ? 'saved' : 'failed'];
+          if (ok) {
+            workbenchStatusTimer = setTimeout(() => {
+              workbenchStatusTimer = null;
+              if (status.textContent === getWorkbenchText().saved) status.textContent = '';
+            }, 1800);
+          }
+          if (section.isConnected && document.activeElement === document.body && section.contains(focused)) focused.focus();
+        };
+        workbenchPending = { id, timer: setTimeout(() => finish(false), 2600), finish };
+        renderValues();
+        status.textContent = getWorkbenchText().saving;
+        try { window.__agSetWorkbenchPreference(JSON.stringify({ id, key, value })); }
+        catch { finish(false); }
+      };
+
+      const addSwitch = (key) => {
+        const sw = document.createElement('button');
+        sw.type = 'button';
+        sw.id = `ag-workbench-${key}`;
+        sw.setAttribute('role', 'switch');
+        sw.setAttribute('data-ag-workbench-switch', '1');
+        sw.dataset.agWorkbenchControl = key;
+        sw.setAttribute('aria-checked', String(workbenchValues[key] === true));
+        sw.setAttribute('aria-label', getWorkbenchText()[key]);
+        const thumb = document.createElement('span');
+        thumb.className = 'ag-workbench-switch-thumb';
+        thumb.setAttribute('aria-hidden', 'true');
+        sw.appendChild(thumb);
+        sw.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          save(key, !(workbenchValues[key] === true));
+        });
+        const rowEl = appendRow(key, sw);
+        switchControls.set(key, { control: sw, row: rowEl });
+        return rowEl;
+      };
+
+      const addSegRow = (key, modes) => {
+        const segGroup = document.createElement('div');
+        segGroup.setAttribute('data-orientation', 'horizontal');
+        segGroup.setAttribute('aria-orientation', 'horizontal');
+        segGroup.setAttribute('role', 'group');
+        segGroup.setAttribute('data-slot', 'toggle-group');
+        segGroup.setAttribute('data-ag-theme-toggle-group', '0');
+        segGroup.setAttribute('data-ag-workbench-seg-group', '1');
+        segGroup.dataset.agWorkbenchControl = key;
+        segGroup.className = group?.className || '';
+        const btnClass = lightBtn?.className || '';
+        const buttons = new Map();
+        for (const mode of modes) {
+          const btn = text('button', mode);
+          btn.type = 'button';
+          btn.className = btnClass;
+          btn.setAttribute('data-ag-workbench-seg-btn', mode);
+          btn.setAttribute('aria-pressed', String(workbenchValues[key] === mode));
+          btn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            save(key, mode);
+          });
+          segGroup.appendChild(btn);
+          buttons.set(mode, btn);
+        }
+        const rowEl = appendRow(key, segGroup, { subrow: true });
+        segGroups.set(key, { groupEl: segGroup, rowEl, buttons });
+        return rowEl;
+      };
+
+      if (available.quotaBar) {
+        addSwitch('quotaBar');
+        quotaSlot = document.createElement('div');
+        quotaSlot.setAttribute('data-ag-workbench-quota-slot', '1');
+        quotaSlot.className = 'ag-workbench-subgroup';
+        quotaSlot.hidden = workbenchValues.quotaBar !== true;
+        cardBox.appendChild(quotaSlot);
+      }
+      if (available.clawdMascot) {
+        addSwitch('clawdMascot');
+        addSegRow('clawdMascotMotion', ['system', 'gentle', 'always']);
+      }
+      if (available.soundAlerts) addSwitch('soundAlerts');
+      if (available.turnActivity) addSwitch('turnActivity');
+      if (available.turnTiming) {
+        addSwitch('turnTimingEnabled');
+        const form = document.createElement('form');
+        form.className = 'ag-workbench-format';
+        formatInput = document.createElement('input');
+        formatInput.type = 'text';
+        formatInput.id = 'ag-workbench-turnTimingFormat';
+        formatInput.dataset.agWorkbenchControl = 'turnTimingFormat';
+        formatInput.maxLength = 64;
+        formatInput.spellcheck = false;
+        const hint = text('small', 'formatHint');
+        hint.id = 'ag-workbench-format-hint';
+        const preview = document.createElement('output');
+        preview.setAttribute('aria-live', 'off');
+        formatInput.setAttribute('aria-describedby', hint.id);
+        saveButton = text('button', 'save');
+        saveButton.type = 'submit';
+        form.append(formatInput, saveButton, hint, preview);
+        formatRow = appendRow('turnTimingFormat', form, {
+          subrow: true,
+          extraClass: 'ag-workbench-format-row',
+          labelTag: 'label',
+          labelFor: formatInput.id,
+        });
+        section.syncTimePreview = () => {
+          const sample = { YYYY: '2026', YY: '26', MM: '12', DD: '05', HH: '16', hh: '04', mm: '33', ss: '43', A: 'PM' };
+          const format = formatInput.value.trim() || 'MM-DD HH:mm:ss';
+          const example = format.replace(/\[([^\]]*)\]|YYYY|YY|MM|DD|HH|hh|mm|ss|A/g, (token, literal) => literal ?? sample[token]);
+          const label = getWorkbenchText().preview + example;
+          if (preview.textContent !== label) preview.textContent = label;
+        };
+        formatInput.addEventListener('input', section.syncTimePreview);
+        form.addEventListener('submit', (event) => {
+          event.preventDefault();
+          const format = formatInput.value.trim() || 'MM-DD HH:mm:ss';
+          if (format === workbenchValues.turnTimingFormat) formatInput.value = format;
+          else save('turnTimingFormat', format);
+        });
+      }
+
+      cardBox.appendChild(status);
+      section.append(sectionTitle, cardBox);
+      workbenchPanel?.remove();
+      workbenchPanel = section;
+      renderValues();
+      card.after(section);
+    }
+
+    window.__ag_on_workbench_preference = (id, ok, value) => {
+      if (id === workbenchPending?.id) workbenchPending.finish(ok === true, value);
+    };
+    window.__ag_cleanup_fns.push(() => {
+      if (workbenchPending) clearTimeout(workbenchPending.timer);
+      if (workbenchStatusTimer) clearTimeout(workbenchStatusTimer);
+      workbenchPending = null;
+      workbenchStatusTimer = null;
+      workbenchPanel?.remove();
+      workbenchPanel = null;
+      delete window.__ag_on_workbench_preference;
+    });
 
     function mountWarmNightBtnOnGroup(group) {
       const slots = identifyNativeThemeButtons(group);
@@ -3569,6 +3883,7 @@
           card.appendChild(langRow);
         }
       }
+      mountWorkbenchPreferences(card, themeRow, group, lightBtn);
       return true;
     }
 
@@ -3642,6 +3957,7 @@
         }
       };
       window.__ag_appearance_toggle_observer = new MutationObserver((mutations) => {
+        cleanupDetachedWorkbenchPanel();
         for (let i = 0; i < mutations.length; i++) {
           const m = mutations[i];
           if (m.type !== 'childList' || m.addedNodes.length === 0) continue;

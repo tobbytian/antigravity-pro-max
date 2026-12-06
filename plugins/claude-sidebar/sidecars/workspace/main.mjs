@@ -57,19 +57,11 @@ const DEFAULT_SIDEBAR_SETTINGS = {
   lang: 'auto',
   handoffLang: 'auto',
   terminal: 'auto',
+  autoRefresh: true,
 };
 
 const VALID_LANGS = new Set(['auto', 'en', 'zh-CN']);
 const VALID_TERMINALS = new Set(['auto', 'wt', 'pwsh', 'powershell']);
-const VALID_LIGHT_PRESETS = new Set(['absolutely', 'morandi', 'cursor', 'notion', 'apple', 'claude-desktop-purewhite', 'vintage-deep', 'native']);
-const VALID_DARK_PRESETS = new Set(['claude-warm', 'onyx', 'native']);
-const VALID_LOCALES = new Set(['en', 'zh-CN']);
-const DEFAULT_TURN_TIME_FORMAT = 'MM-DD HH:mm:ss';
-
-function readTurnTimeFormat(value) {
-  const format = typeof value === 'string' ? value.trim() : '';
-  return format.length <= 64 && !/[\r\n]/.test(format) ? format : '';
-}
 
 function readJsonSafe(filePath) {
   try {
@@ -86,111 +78,42 @@ function normalizeSidebarSettings(raw) {
     lang: VALID_LANGS.has(src.lang) ? src.lang : DEFAULT_SIDEBAR_SETTINGS.lang,
     handoffLang: VALID_LANGS.has(src.handoffLang) ? src.handoffLang : DEFAULT_SIDEBAR_SETTINGS.handoffLang,
     terminal: VALID_TERMINALS.has(src.terminal) ? src.terminal : DEFAULT_SIDEBAR_SETTINGS.terminal,
+    autoRefresh: typeof src.autoRefresh === 'boolean' ? src.autoRefresh : DEFAULT_SIDEBAR_SETTINGS.autoRefresh,
   };
+}
+
+function themeUiLanguage(theme) {
+  if (!theme || theme.enabled === false) return null;
+  const i18n = theme.modules?.i18n ?? theme.features?.i18n;
+  if (theme.installedLocale === 'none' || i18n === false) return 'en';
+  if (i18n === true || theme.installedLocale === 'zh-CN') return 'zh-CN';
+  return theme.installedLocale === 'en' ? 'en' : null;
 }
 
 function readSettings(options = {}) {
   const settingsPath = resolveSidebarSettingsPath(options.settingsPath || '');
-  const themeConfigPath = resolveThemeConfigPath(options.themeConfigPath || '');
-  const sidebar = normalizeSidebarSettings(readJsonSafe(settingsPath));
-  const themeRaw = readJsonSafe(themeConfigPath);
-  const themeInstalled = Boolean(themeRaw && typeof themeRaw === 'object');
-  const readUserModule = (key) =>
-    typeof themeRaw?.modules?.[key] === 'boolean'
-      ? themeRaw.modules[key]
-      : themeRaw?.userModules?.[key] !== false;
-  const themePatch = themeInstalled
-    ? {
-        installed: true,
-        config: {
-          preset: String(themeRaw.preset || 'absolutely'),
-          darkPreset: String(themeRaw.darkPreset || 'claude-warm'),
-          installedLocale: themeRaw.modules?.i18n === false ? 'en' : 'zh-CN',
-          modules: {
-            i18n: themeRaw.modules?.i18n !== false,
-            metrics: themeRaw.modules?.metrics !== false,
-            customCss: themeRaw.modules?.customCss !== false,
-            customJs: themeRaw.modules?.customJs !== false,
-          },
-          turnTiming: {
-            enabled: themeRaw.modules?.turnTiming?.enabled === true,
-            format: readTurnTimeFormat(themeRaw.modules?.turnTiming?.format) || DEFAULT_TURN_TIME_FORMAT,
-          },
-          userModules: {
-            quotaBar: readUserModule('quotaBar'),
-            clawdMascot: readUserModule('clawdMascot'),
-            soundAlerts: readUserModule('soundAlerts'),
-          },
-        },
-      }
-    : { installed: false, config: null };
-
-  return { ok: true, sidebar, themePatch };
+  const themePath = resolveThemeConfigPath(options.themeConfigPath || '');
+  return {
+    ok: true,
+    sidebar: normalizeSidebarSettings(readJsonSafe(settingsPath)),
+    hostLocale: themeUiLanguage(readJsonSafe(themePath)),
+  };
 }
 
 function updateSettings(patch = {}, options = {}) {
   const settingsPath = resolveSidebarSettingsPath(options.settingsPath || '');
-  const themeConfigPath = resolveThemeConfigPath(options.themeConfigPath || '');
+  const rawSidebar = readJsonSafe(settingsPath);
+  const current = normalizeSidebarSettings(rawSidebar);
+  const next = { ...current };
+  const input = patch?.sidebar && typeof patch.sidebar === 'object' ? patch.sidebar : patch;
+  if (VALID_LANGS.has(input?.handoffLang)) next.handoffLang = input.handoffLang;
+  if (VALID_TERMINALS.has(input?.terminal)) next.terminal = input.terminal;
+  if (typeof input?.autoRefresh === 'boolean') next.autoRefresh = input.autoRefresh;
 
-  const currentSidebar = normalizeSidebarSettings(readJsonSafe(settingsPath));
-  const nextSidebar = { ...currentSidebar };
-  const sPatch = patch?.sidebar && typeof patch.sidebar === 'object' ? patch.sidebar : patch;
-  if (VALID_LANGS.has(sPatch?.lang)) nextSidebar.lang = sPatch.lang;
-  if (VALID_LANGS.has(sPatch?.handoffLang)) nextSidebar.handoffLang = sPatch.handoffLang;
-  if (VALID_TERMINALS.has(sPatch?.terminal)) nextSidebar.terminal = sPatch.terminal;
-
-  mkdirSync(dirname(settingsPath), { recursive: true });
-  writeFileSync(settingsPath, JSON.stringify(nextSidebar, null, 2) + '\n', 'utf8');
-
-  const tPatch = patch?.themePatch && typeof patch.themePatch === 'object' ? patch.themePatch : null;
-  if (tPatch && existsSync(themeConfigPath)) {
-    const existingTheme = readJsonSafe(themeConfigPath);
-    if (existingTheme && typeof existingTheme === 'object') {
-      const updatedTheme = { ...existingTheme };
-      if (VALID_LIGHT_PRESETS.has(tPatch.preset)) updatedTheme.preset = tPatch.preset;
-      if (VALID_DARK_PRESETS.has(tPatch.darkPreset)) updatedTheme.darkPreset = tPatch.darkPreset;
-      if (VALID_LOCALES.has(tPatch.installedLocale)) {
-        updatedTheme.installedLocale = tPatch.installedLocale;
-        updatedTheme.modules = {
-          ...(updatedTheme.modules || {}),
-          i18n: tPatch.installedLocale === 'zh-CN',
-        };
-      }
-      if (tPatch.modules && typeof tPatch.modules === 'object') {
-        updatedTheme.modules = { ...(updatedTheme.modules || {}) };
-        for (const key of ['i18n', 'metrics', 'customCss', 'customJs']) {
-          if (typeof tPatch.modules[key] === 'boolean') {
-            updatedTheme.modules[key] = tPatch.modules[key];
-          }
-        }
-      }
-      if (tPatch.userModules && typeof tPatch.userModules === 'object') {
-        updatedTheme.modules = { ...(updatedTheme.modules || {}) };
-        updatedTheme.userModules = { ...(updatedTheme.userModules || {}) };
-        for (const key of ['quotaBar', 'clawdMascot', 'soundAlerts']) {
-          if (typeof tPatch.userModules[key] === 'boolean') {
-            updatedTheme.modules[key] = tPatch.userModules[key];
-            updatedTheme.userModules[key] = tPatch.userModules[key];
-          }
-        }
-      }
-      if (tPatch.turnTiming && typeof tPatch.turnTiming === 'object') {
-        const old = updatedTheme.modules?.turnTiming;
-        const next = {
-          enabled: old?.enabled === true,
-          format: readTurnTimeFormat(old?.format) || DEFAULT_TURN_TIME_FORMAT,
-        };
-        if (typeof tPatch.turnTiming.enabled === 'boolean') next.enabled = tPatch.turnTiming.enabled;
-        if (typeof tPatch.turnTiming.format === 'string') {
-          next.format = readTurnTimeFormat(tPatch.turnTiming.format) ||
-            (tPatch.turnTiming.format.trim() ? next.format : DEFAULT_TURN_TIME_FORMAT);
-        }
-        updatedTheme.modules = { ...updatedTheme.modules, turnTiming: next };
-      }
-      writeFileSync(themeConfigPath, JSON.stringify(updatedTheme, null, 2) + '\n', 'utf8');
-    }
+  if (Object.keys(next).some(key => next[key] !== current[key])) {
+    mkdirSync(dirname(settingsPath), { recursive: true });
+    writeFileSync(settingsPath, JSON.stringify({ ...rawSidebar, ...next }, null, 2) + '\n', 'utf8');
   }
-
   return readSettings(options);
 }
 
@@ -1460,26 +1383,12 @@ function getConversationSkills(steps) {
   return [...skills.values()].sort((a, b) => Number(b.running) - Number(a.running) || a.name.localeCompare(b.name));
 }
 
-async function readConversationActivity(conversationId, summary) {
-  const stepCount = Number(summary?.stepCount || 0);
-  const lastModifiedTime = summary?.lastModifiedTime || '';
-  const isActive = /^CASCADE_RUN_STATUS_(RUNNING|BUSY|CANCELING)$/.test(summary?.status || '');
-  const cached = conversationActivityCache.get(conversationId);
-  if (cached && cached.stepCount === stepCount && cached.lastModifiedTime === lastModifiedTime &&
-      !cached.skills.some(skill => skill.running) && (!isActive || Date.now() - cached.readAt < 3500)) {
-    return cached;
-  }
-
-  const res = await callLanguageServer('GetCascadeTrajectorySteps', { cascadeId: conversationId }, 4500);
-  if (!res.ok || !Array.isArray(res.data?.steps)) {
-    return { files: [], diffMap: new Map(), skills: [] };
-  }
-
+function collectConversationEdits(steps) {
   const fileMap = new Map();
   const diffMap = new Map();
 
-  for (const step of res.data.steps) {
-    if (step?.type !== 'CORTEX_STEP_TYPE_CODE_ACTION') continue;
+  for (const step of steps) {
+    if (step?.type !== 'CORTEX_STEP_TYPE_CODE_ACTION' || step.error) continue;
     const ca = step.codeAction;
     if (!ca || typeof ca !== 'object') continue;
     const spec = ca.actionSpec || {};
@@ -1514,6 +1423,11 @@ async function readConversationActivity(conversationId, summary) {
       }
     }
 
+    const status = step.status || step.metadata?.status;
+    const confirmed = status === 3 || status === 'CORTEX_STEP_STATUS_DONE' ||
+      (!status && (add > 0 || del > 0));
+    if (!confirmed) continue;
+
     const updatedAt = String(step.metadata?.completedAt || step.metadata?.createdAt || '');
     const existing = fileMap.get(key);
     fileMap.set(key, {
@@ -1536,6 +1450,25 @@ async function readConversationActivity(conversationId, summary) {
   const files = Array.from(fileMap.values()).sort((a, b) =>
     (Date.parse(b.updatedAt || 0) || 0) - (Date.parse(a.updatedAt || 0) || 0)
   );
+
+  return { files, diffMap };
+}
+
+async function readConversationActivity(conversationId, summary) {
+  const stepCount = Number(summary?.stepCount || 0);
+  const lastModifiedTime = summary?.lastModifiedTime || '';
+  const isActive = /^CASCADE_RUN_STATUS_(RUNNING|BUSY|CANCELING)$/.test(summary?.status || '');
+  const cached = conversationActivityCache.get(conversationId);
+  if (cached && cached.stepCount === stepCount && cached.lastModifiedTime === lastModifiedTime &&
+      !cached.skills.some(skill => skill.running) && (!isActive || Date.now() - cached.readAt < 3500)) {
+    return cached;
+  }
+
+  const res = await callLanguageServer('GetCascadeTrajectorySteps', { cascadeId: conversationId }, 4500);
+  if (!res.ok || !Array.isArray(res.data?.steps)) {
+    return { files: [], diffMap: new Map(), skills: [] };
+  }
+  const { files, diffMap } = collectConversationEdits(res.data.steps);
 
   if (conversationActivityCache.size >= MAX_CONTEXT_CACHE) {
     const oldest = conversationActivityCache.keys().next().value;
@@ -1588,7 +1521,7 @@ function trimUnifiedDiffContext(lines, radius = 3, maxLines = 450) {
   return out;
 }
 
-async function getFilePreview({ filePath = '', conversationId = '' } = {}) {
+async function getFilePreview({ filePath = '', conversationId = '', staged = false } = {}) {
   const target = String(filePath || '').trim();
   if (!target || !isAbsolute(target)) {
     return { ok: false, error: '无效的文件路径' };
@@ -1621,16 +1554,18 @@ async function getFilePreview({ filePath = '', conversationId = '' } = {}) {
   // Try cached agent diff first
   const key = process.platform === 'win32' ? target.toLowerCase() : target;
   let diffLines = [];
+  let diffSource = null;
   if (conversationId && conversationActivityCache.has(conversationId)) {
     const rawDiff = conversationActivityCache.get(conversationId).diffMap.get(key);
     if (rawDiff && rawDiff.length > 0) {
       diffLines = trimUnifiedDiffContext(rawDiff);
+      if (diffLines.length) diffSource = 'agent-edit';
     }
   }
 
   // Fallback to git diff for workspace files
   if (diffLines.length === 0 && exists) {
-    const gitRes = await runGit(dirname(target), ['diff', '--unified=3', '--', target], 3000);
+    const gitRes = await runGit(dirname(target), ['diff', ...(staged ? ['--cached'] : []), '--unified=3', '--', target], 3000);
     if (gitRes.ok && gitRes.stdout.trim()) {
       const parsed = [];
       for (const line of gitRes.stdout.split(/\r?\n/)) {
@@ -1646,6 +1581,7 @@ async function getFilePreview({ filePath = '', conversationId = '' } = {}) {
         }
       }
       diffLines = parsed.slice(0, 450);
+      if (diffLines.length) diffSource = staged ? 'git-index' : 'working-tree';
     }
   }
 
@@ -1660,6 +1596,7 @@ async function getFilePreview({ filePath = '', conversationId = '' } = {}) {
     truncated,
     lineCount,
     diffLines,
+    diffSource,
   };
 }
 
@@ -1902,17 +1839,12 @@ async function collectSwarmContext(targetId, summary, summaries, currentContext)
   }
 
 function readThemePatchConfig(appDataDir) {
-  try {
-    const cfgPath = join(appDataDir, 'theme-patch', 'user', 'config.json');
-    if (existsSync(cfgPath)) {
-      const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
-      return {
-        preset: String(cfg?.preset || 'absolutely'),
-        darkPreset: String(cfg?.darkPreset || 'claude-warm'),
-      };
-    }
-  } catch {}
-  return { preset: 'absolutely', darkPreset: 'claude-warm' };
+  const cfg = readJsonSafe(join(appDataDir, 'theme-patch', 'user', 'config.json'));
+  return {
+    preset: String(cfg?.preset || 'absolutely'),
+    darkPreset: String(cfg?.darkPreset || 'claude-warm'),
+    hostLocale: themeUiLanguage(cfg),
+  };
 }
 
   const branch = changes.branch || readGitBranchFast(fullPath, workspaceUri === null && !manualWorkspace ? wsObj?.branchName || '' : '');
@@ -2020,6 +1952,7 @@ async function startSidecar() {
     return getFilePreview({
       filePath: String(data?.filePath || '').trim(),
       conversationId: String(data?.conversationId || '').trim(),
+      staged: data?.staged === true,
     });
   });
 
@@ -2112,6 +2045,7 @@ if (process.argv[1] && safeRealpath(process.argv[1]).toLowerCase() === safeRealp
 
 export {
   getSnapshot,
+  collectConversationEdits,
   inspectGitChanges,
   selectProjectTasks,
   goalsFromSections,

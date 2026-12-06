@@ -23,6 +23,7 @@ import crypto from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { applyWorkbenchPreference, parseWorkbenchPreference, readWorkbenchPreferences } from './workbench-preferences.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -660,6 +661,26 @@ function atomicWriteTextFileSync(tmpPath, targetPath, content) {
     return;
   } catch (fallbackErr) {
     throw lastErr || fallbackErr;
+  }
+}
+
+function persistWorkbenchPreference({ key, value }) {
+  const cfgPath = path.join(USER_DIR, 'config.json');
+  const tmpPath = `${cfgPath}.tmp-${process.pid}-wp-${++cfgWriteSeq}`;
+  try {
+    const current = fs.existsSync(cfgPath) ? readJsonSafe(cfgPath, null) : {};
+    const updated = applyWorkbenchPreference(current, key, value);
+    if (!updated) return false;
+    const json = JSON.stringify(updated, null, 2);
+    if (json !== JSON.stringify(current, null, 2)) {
+      fs.mkdirSync(USER_DIR, { recursive: true });
+      atomicWriteTextFileSync(tmpPath, cfgPath, `${json}\n`);
+    }
+    return true;
+  } catch (err) {
+    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
+    logDaemonEvent(`persistWorkbenchPreference error: ${err?.message || err}`);
+    return false;
   }
 }
 
@@ -1608,7 +1629,15 @@ function rebuildBundleIfNeeded(opts = {}) {
     metricsConfigEpoch += 1;
   }
 
+  const workbenchPreferences = readWorkbenchPreferences(userCfg);
   const rawModules = Object.assign({}, userCfg.features || {}, userCfg.modules || {});
+  for (const key of ['quotaBar', 'clawdMascot', 'soundAlerts', 'turnActivity']) rawModules[key] = workbenchPreferences[key];
+  rawModules.clawdMascotMotion = workbenchPreferences.clawdMascotMotion;
+  rawModules.turnTiming = {
+    ...rawModules.turnTiming,
+    enabled: workbenchPreferences.turnTimingEnabled,
+    format: workbenchPreferences.turnTimingFormat,
+  };
   if (typeof rawModules.metricsCapsule === 'boolean' && typeof rawModules.metrics !== 'boolean') {
     rawModules.metrics = rawModules.metricsCapsule;
   }
@@ -1819,6 +1848,14 @@ function rebuildBundleIfNeeded(opts = {}) {
     modules,
     installedEditors,
     selectors: activeConfig.selectors,
+    workbenchPreferences,
+    workbenchModules: {
+      quotaBar: customJs.includes('/* __AG_PLUGIN_QUOTA_BAR_START__ */'),
+      clawdMascot: customJs.includes('/* __AG_PLUGIN_CLAWD_MASCOT_START__ */'),
+      soundAlerts: customJs.includes('/* __AG_PLUGIN_SOUND_ALERTS_START__ */'),
+      turnTiming: customJs.includes('/* __AG_PLUGIN_TURN_TIMING_START__ */'),
+      turnActivity: customJs.includes('/* __AG_PLUGIN_TURN_ACTIVITY_START__ */'),
+    },
     config: {
       enabled,
       channel,
@@ -2007,6 +2044,83 @@ const MY_PID_PAYLOAD = `${process.pid}\n${MY_PROC_START_MS}`;
 let daemonExiting = false;
 let pidHealTimer = null;
 let pidWatcher = null;
+let userAssetWatcher = null;
+let coreAssetWatcher = null;
+let immediateSyncTimer = null;
+let immediateSyncQueued = false;
+
+const WATCHED_USER_FILES = new Set(['config.json', 'custom.css', 'custom.js', 'i18n.override.json']);
+const WATCHED_CORE_FILES = new Set(['theme.css', 'i18n.json', 'runtime.js']);
+
+function scheduleImmediateSync(delayMs = 50) {
+  if (RUN_ONCE || daemonExiting) return;
+  immediateSyncQueued = true;
+  if (immediateSyncTimer) return;
+  immediateSyncTimer = setTimeout(() => {
+    immediateSyncTimer = null;
+    if (!immediateSyncQueued || daemonExiting) return;
+    if (isSyncing) {
+      scheduleImmediateSync(50);
+      return;
+    }
+    immediateSyncQueued = false;
+    void sync();
+  }, Math.max(0, Number(delayMs) || 0));
+  immediateSyncTimer.unref?.();
+}
+
+function closeAssetWatchers() {
+  if (immediateSyncTimer) {
+    clearTimeout(immediateSyncTimer);
+    immediateSyncTimer = null;
+  }
+  immediateSyncQueued = false;
+  if (userAssetWatcher) {
+    try {
+      userAssetWatcher.close();
+    } catch {}
+    userAssetWatcher = null;
+  }
+  if (coreAssetWatcher) {
+    try {
+      coreAssetWatcher.close();
+    } catch {}
+    coreAssetWatcher = null;
+  }
+}
+
+function armAssetWatchers() {
+  if (RUN_ONCE || daemonExiting) return;
+  const watchDir = (dirPath, allowedNames, currentWatcher, setWatcher) => {
+    if (currentWatcher) return;
+    try {
+      if (!fs.existsSync(dirPath)) return;
+      const watcher = fs.watch(dirPath, { persistent: false }, (_eventType, filename) => {
+        if (daemonExiting) return;
+        const name = filename ? String(filename) : '';
+        if (name && (name.includes('.tmp-') || !allowedNames.has(name))) return;
+        scheduleImmediateSync(180);
+      });
+      watcher.on('error', () => {
+        try {
+          watcher.close();
+        } catch {}
+        setWatcher(null);
+      });
+      setWatcher(watcher);
+    } catch {
+      setWatcher(null);
+    }
+  };
+  if (!SAFE_MODE) {
+    watchDir(USER_DIR, WATCHED_USER_FILES, userAssetWatcher, (w) => {
+      userAssetWatcher = w;
+    });
+  }
+  watchDir(CORE_DIR, WATCHED_CORE_FILES, coreAssetWatcher, (w) => {
+    coreAssetWatcher = w;
+  });
+}
 
 function requestCooperativeStop(targetPid, waitMs = 800) {
   try {
@@ -2040,6 +2154,7 @@ function shutdownDaemon(reason, unlinkStopFile = false) {
     } catch {}
     pidWatcher = null;
   }
+  closeAssetWatchers();
   if (unlinkStopFile) {
     try {
       const cur = parsePidFile(PID_FILE);
@@ -6335,6 +6450,8 @@ function attachTarget(target, endpoint) {
       let initialAttachDone = false;
       let navDebounceTimer = null;
       let lastHardReloadAt = 0;
+      let workbenchRootFrameId = target.id;
+      const defaultContextByFrame = new Map();
       let preloadIsolatedContextId = null;
       let preloadCmHookedContextId = null;
       let preloadCmHookInFlight = null;
@@ -7088,6 +7205,13 @@ function attachTarget(target, endpoint) {
             await send('Runtime.addBinding', { name: '__agSetDarkPreset' });
             await send('Runtime.addBinding', { name: '__agSetLightPreset' });
             await send('Runtime.addBinding', { name: '__agSetUiLang' });
+            if (!SAFE_MODE && !RUN_ONCE) {
+              const tree = await send('Page.getFrameTree');
+              workbenchRootFrameId = tree?.result?.frameTree?.frame?.id || target.id;
+              await send('Runtime.addBinding', { name: '__agSetWorkbenchPreference' });
+              await send('Runtime.addBinding', { name: '__agResolveTurnImage' });
+              await send('Runtime.addBinding', { name: '__agResolveTurnImages' });
+            }
             await send('Runtime.addBinding', { name: '__agSyncHostThemeMode' });
             await send('Runtime.addBinding', { name: '__agRequestTokenAnalytics' });
             await send('Runtime.addBinding', { name: '__agOpenInBrowser' });
@@ -7237,6 +7361,9 @@ function attachTarget(target, endpoint) {
           }
           if (msg.method === 'Runtime.executionContextCreated') {
             const ctx = msg.params?.context;
+            if (ctx?.auxData?.isDefault === true && ctx.auxData.frameId && Number.isInteger(ctx.id)) {
+              defaultContextByFrame.set(ctx.auxData.frameId, ctx.id);
+            }
             if (
               ctx &&
               ctx.name === 'Electron Isolated Context' &&
@@ -7251,6 +7378,7 @@ function attachTarget(target, endpoint) {
             return;
           }
           if (msg.method === 'Runtime.executionContextsCleared') {
+            defaultContextByFrame.clear();
             preloadIsolatedContextId = null;
             preloadCmHookedContextId = null;
             cmHookAttemptsByCtx.clear();
@@ -7260,6 +7388,9 @@ function attachTarget(target, endpoint) {
             const deadId = msg.params?.executionContextId;
             if (deadId !== undefined) {
               cmHookAttemptsByCtx.delete(deadId);
+              for (const [frameId, contextId] of defaultContextByFrame) {
+                if (contextId === deadId) defaultContextByFrame.delete(frameId);
+              }
             }
             if (deadId === preloadIsolatedContextId) {
               preloadIsolatedContextId = null;
@@ -7356,6 +7487,97 @@ function attachTarget(target, endpoint) {
             if (persistedOk) {
               broadcastUiLangToTargets(normLang, target.id);
             }
+            return;
+          }
+          if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agResolveTurnImage') {
+            const contextId = defaultContextByFrame.get(workbenchRootFrameId);
+            if (SAFE_MODE || RUN_ONCE || !hostConfirmed || target.type !== 'page' || !activeConfig.enabled ||
+                !Number.isInteger(contextId) || msg.params.executionContextId !== contextId || !isAllowedOrigin(currentTargetUrl)) return;
+            let req = null;
+            try { req = JSON.parse(String(msg.params.payload || '')); } catch {}
+            if (!req || typeof req.id !== 'string' || !/^[a-z0-9-]{1,32}$/i.test(req.id) || typeof req.uri !== 'string' || !/^file:\/\//i.test(req.uri)) return;
+            const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp', '.avif': 'image/avif' };
+            let dataUrl = '';
+            try {
+              const localPath = fileURLToPath(req.uri);
+              const ext = path.extname(localPath).toLowerCase();
+              if (MIME[ext]) {
+                const st = fs.statSync(localPath, { throwIfNoEntry: false });
+                if (st && st.isFile() && st.size > 0 && st.size <= 10 * 1024 * 1024) {
+                  dataUrl = `data:${MIME[ext]};base64,${fs.readFileSync(localPath).toString('base64')}`;
+                }
+              }
+            } catch {}
+            void send('Runtime.evaluate', {
+              contextId,
+              expression: `window.__ag_on_turn_image?.(${JSON.stringify(req.id)}, ${JSON.stringify(dataUrl)})`,
+            });
+            return;
+          }
+          if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agResolveTurnImages') {
+            const contextId = defaultContextByFrame.get(workbenchRootFrameId);
+            if (SAFE_MODE || RUN_ONCE || !hostConfirmed || target.type !== 'page' || !activeConfig.enabled ||
+                !Number.isInteger(contextId) || msg.params.executionContextId !== contextId || !isAllowedOrigin(currentTargetUrl)) return;
+            let req = null;
+            try { req = JSON.parse(String(msg.params.payload || '')); } catch {}
+            if (!req || typeof req.id !== 'string' || !/^[a-z0-9-]{1,32}$/i.test(req.id) ||
+                typeof req.cascadeId !== 'string' || !/^[a-z0-9_-]{8,128}$/i.test(req.cascadeId) ||
+                !Array.isArray(req.stepIndices) || !req.stepIndices.length || req.stepIndices.length > 160) return;
+            const wanted = new Set(req.stepIndices.filter(n => Number.isSafeInteger(n) && n >= 0));
+            const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif' };
+            const items = [];
+            try {
+              const home = os.homedir();
+              const candidates = [
+                path.join(home, '.gemini', 'antigravity', 'brain', req.cascadeId, '.system_generated', 'logs', 'media'),
+                path.join(home, '.gemini', 'antigravity-insiders', 'brain', req.cascadeId, '.system_generated', 'logs', 'media'),
+              ];
+              const mediaDir = candidates.find(dir => fs.existsSync(dir));
+              if (mediaDir && wanted.size) {
+                const matched = [];
+                for (const name of fs.readdirSync(mediaDir)) {
+                  const m = /^step_(\d+)_media_(\d+)\.(png|jpe?g|webp|gif|bmp|avif)$/i.exec(name);
+                  if (!m) continue;
+                  const stepIndex = Number(m[1]);
+                  const order = Number(m[2]);
+                  const ext = m[3].toLowerCase();
+                  if (!wanted.has(stepIndex) || !MIME[ext]) continue;
+                  matched.push({ name, stepIndex, order, mime: MIME[ext] });
+                }
+                matched.sort((a, b) => a.stepIndex - b.stepIndex || a.order - b.order);
+                for (const entry of matched.slice(0, 20)) {
+                  const fullPath = path.join(mediaDir, entry.name);
+                  const st = fs.statSync(fullPath, { throwIfNoEntry: false });
+                  if (!st || !st.isFile() || st.size <= 0 || st.size > 10 * 1024 * 1024) continue;
+                  items.push({
+                    src: `data:${entry.mime};base64,${fs.readFileSync(fullPath).toString('base64')}`,
+                    alt: entry.name,
+                    stepIndex: entry.stepIndex,
+                    order: entry.order,
+                  });
+                }
+              }
+            } catch {}
+            void send('Runtime.evaluate', {
+              contextId,
+              expression: `window.__ag_on_turn_images?.(${JSON.stringify(req.id)}, ${JSON.stringify(items)})`,
+            });
+            return;
+          }
+          if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agSetWorkbenchPreference') {
+            const contextId = defaultContextByFrame.get(workbenchRootFrameId);
+            if (SAFE_MODE || RUN_ONCE || !hostConfirmed || target.type !== 'page' || !activeConfig.enabled ||
+                !Number.isInteger(contextId) || msg.params.executionContextId !== contextId || !isAllowedOrigin(currentTargetUrl)) return;
+            const request = parseWorkbenchPreference(msg.params.payload);
+            if (!request) return;
+            const ok = persistWorkbenchPreference(request);
+            if (ok) {
+              scheduleImmediateSync(30);
+            }
+            void send('Runtime.evaluate', {
+              contextId,
+              expression: `window.__ag_on_workbench_preference?.(${JSON.stringify(request.id)}, ${ok}, ${JSON.stringify(request.value)})`,
+            });
             return;
           }
           if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agRequestTokenAnalytics') {
@@ -8091,11 +8313,23 @@ function ensureWin32CdpShortcutsIfUpdated(forceHeal = false) {
   if (SAFE_MODE || RUN_ONCE || process.platform !== 'win32' || isWin32LnkHealing) return;
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const progFiles = process.env.ProgramFiles || 'C:\\Program Files';
-  const exeCandidates = [
+  const progFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const rawCandidates = [
+    process.env.ANTIGRAVITY_EXE,
+    activeConfig?.antigravityExe,
     path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
     path.join(progFiles, 'Antigravity', 'Antigravity.exe'),
-    path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
-  ];
+    path.join(progFilesX86, 'Antigravity', 'Antigravity.exe'),
+    path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe'),
+    path.join(progFiles, 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
+  ].filter(Boolean);
+  const seenExe = new Set();
+  const exeCandidates = rawCandidates.filter((p) => {
+    const k = String(p).toLowerCase();
+    if (seenExe.has(k)) return false;
+    seenExe.add(k);
+    return true;
+  });
   const sigParts = [];
   for (const exe of exeCandidates) {
     try {
@@ -9029,6 +9263,9 @@ async function sync() {
     }
   } finally {
     isSyncing = false;
+    if (immediateSyncQueued && !immediateSyncTimer && !RUN_ONCE && !daemonExiting) {
+      scheduleImmediateSync(25);
+    }
   }
 }
 
@@ -9045,5 +9282,6 @@ if (RUN_ONCE) {
   }
   process.exit(0);
 } else {
+  armAssetWatchers();
   setInterval(sync, 2500);
 }

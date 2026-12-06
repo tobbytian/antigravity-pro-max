@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const source = readFileSync(new URL('../modules/turn-activity/turn-activity-model.js', import.meta.url), 'utf8');
+const model = runInNewContext(`${source}\nagTurnActivityModel`, { URL, btoa });
+const user = { step: { case: 'userInput' }, metadata: { createdAt: '2026-12-05T09:00:00Z', sourceTrajectoryStepInfo: { stepIndex: 14 } } };
+const reply = { step: { case: 'plannerResponse', value: { response: 'A final answer' } }, status: 3 };
+const tool = (name, index, status = 3, value = {}, extra = {}) => ({
+  step: { case: 'generic', value }, status,
+  metadata: { toolCall: { name, id: `tool-${index}`, ...extra }, sourceTrajectoryStepInfo: { stepIndex: index } },
+});
+const turn = (steps, running = false) => model.describeTurn({ container: { steps: [user, ...steps], isLatest: true }, isRunning: running });
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+function edit(index, uri, changes) {
+  return {
+    status: 3,
+    step: { case: 'codeAction', value: {
+      actionSpec: { editFile: { path: { absoluteUri: uri } } },
+      actionResult: { edit: { diff: { unifiedDiff: { lines: changes.map(type => ({ type })) } } } },
+    } },
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: index } },
+  };
+}
+
+test('a settled turn deduplicates files and keeps failed and canceled actions separate', () => {
+  const t = turn([
+    edit(15, 'file:///C:/Work/a.js', ['LINE_INSERT', 'LINE_DELETE', 'LINE_CONTEXT']),
+    edit(16, 'c:\\work\\a.js', ['LINE_INSERT']),
+    tool('grep_search', 17), tool('run_command', 18), tool('run_command', 19, 7), tool('run_command', 20, 6),
+    tool('update_steps', 21), tool('run_command', 22, 3, {}, { id: 'tool-18' }), reply,
+  ]);
+  assert.equal(t.identity, 'step-14');
+  assert.equal(t.hasAnswer, true);
+  assert.equal(t.files, 1);
+  assert.deepEqual(plain(t.patch), { added: 2, removed: 1 });
+  assert.deepEqual(plain(t.counts), { edit: 2, read: 0, search: 1, command: 1, mcp: 0, skill: 0, other: 0, failed: 1, stopped: 1 });
+  assert.equal(t.activity.has(21), false);
+});
+
+test('missing edit identity and patch do not invent a file or a diff count', () => {
+  const a = turn([tool('edit_file', 15), reply]);
+  assert.equal(a.files, 0);
+  assert.equal(a.unknownEdits, 1);
+  assert.equal(a.patch, null);
+  const b = turn([tool('write_file', 15, 3, {}, { argumentsJson: '{"TargetFile":"C:/work/a.js"}' }), reply]);
+  assert.equal(b.files, 1);
+  assert.equal(b.unknownEdits, 0);
+  assert.equal(b.patch, null);
+});
+
+test('waiting, active states, visible prose and approval steps are not lost in the classifier', () => {
+  const t = turn([tool('run_command', 15, 2), tool('ask_user_question', 16, 9)], true);
+  assert.equal(t.waiting, true);
+  assert.equal(t.running, true);
+  assert.equal(t.current.kind, 'command');
+  assert.equal(t.activity.has(16), false);
+  assert.equal(model.classify(reply), null);
+  assert.equal(model.classify({ step: { case: 'plannerResponse', value: { thinking: 'thought', response: 'Keep this' } } }), null);
+  assert.equal(model.classify({ step: { case: 'plannerResponse', value: { thinking: 'thought' } } }).kind, 'thinking');
+  assert.equal(model.classify(tool('run_command', 17, 3, { result: { media: [{}] } })), null);
+  assert.equal(turn([user, reply]), null);
+});
+
+test('phase title tracks update_focus within the active turn, clears on finish/wait, and ignores user or reply images', () => {
+  const userWithImg = { ...user, attachments: [{ mimeType: 'image/png', url: 'https://example.test/user-upload.png' }] };
+  const replyWithImg = { step: { case: 'plannerResponse', value: { response: 'Done', media: [{ mimeType: 'image/png', url: 'https://example.test/reply-inline.png' }] } }, status: 3 };
+  const focus1 = tool('update_focus', 15, 3, {}, { argumentsJson: JSON.stringify({ focus: '补充测试、构建并热重载' }) });
+  const read1 = tool('read_file', 16, 2, {}, { argumentsJson: JSON.stringify({ Path: 'package.json' }) });
+  const focus2 = tool('update_focus', 17, 3, {}, { argumentsJson: JSON.stringify({ focus: '验证真实窗口回归' }) });
+  const shot = tool('browser', 18, 3, { result: { media: [
+    { mimeType: 'image/png', url: 'https://example.test/tool-1.png', alt: 'first' },
+    { mimeType: 'image/png', url: 'https://example.test/tool-2.png', alt: 'second' },
+  ] } });
+
+  // Even if props.isRunning flickers false while read1 is still active (status 2), running stays true (prevents 0.5s flash-expand).
+  const flickering = model.describeTurn({ container: { steps: [userWithImg, focus1, read1], isLatest: true }, isRunning: false });
+  assert.equal(flickering.running, true);
+  assert.equal(flickering.phase?.text, '补充测试、构建并热重载');
+  assert.equal(flickering.images.length, 0);
+
+  // Next update_focus replaces previous phase; tool result images keep order and provenance; user/reply images excluded.
+  const nextPhase = model.describeTurn({ container: { steps: [userWithImg, focus1, read1, focus2, shot], isLatest: true }, isRunning: true });
+  assert.equal(nextPhase.phase?.text, '验证真实窗口回归');
+  assert.deepEqual(plain(nextPhase.images.map(i => [i.src, i.stepIndex, i.order])), [
+    ['https://example.test/tool-1.png', 18, 0],
+    ['https://example.test/tool-2.png', 18, 1],
+  ]);
+
+  // Once settled, phase clears so running phrase never leaks into finished summary; reply images still excluded.
+  const settled = model.describeTurn({ container: { steps: [userWithImg, focus1, shot, replyWithImg], isLatest: true }, isRunning: false });
+  assert.equal(settled.running, false);
+  assert.equal(settled.phase, null);
+  assert.equal(settled.images.length, 2);
+
+  // Top-level step.media and nested toolOutput.mediaItems with file URI / Uint8Array are extracted, while argumentsJson is skipped.
+  const readImg = {
+    ...tool('read_file', 19, 3, {
+      toolOutput: { mediaItems: [{ mimeType: 'image/webp', fileUri: 'file:///C:/work/nested.webp' }] },
+    }, {
+      argumentsJson: JSON.stringify({ Path: 'file:///C:/work/input-arg.png' }),
+    }),
+    media: [
+      { mime_type: 'image/png', uri: 'file:///C:/work/shot.png' },
+      { mimeType: 'image/png', inlineData: new Uint8Array([137, 80, 78, 71]) },
+    ],
+  };
+  const withTopMedia = model.describeTurn({ container: { steps: [user, readImg, reply], isLatest: true }, isRunning: false });
+  assert.equal(withTopMedia.images.length, 3);
+  assert.ok(withTopMedia.images.some(i => i.src === 'file:///C:/work/nested.webp'));
+  assert.ok(withTopMedia.images.some(i => i.src === 'file:///C:/work/shot.png'));
+  assert.ok(withTopMedia.images.some(i => i.src.startsWith('data:image/png;base64,')));
+  assert.ok(!withTopMedia.images.some(i => i.src.includes('input-arg.png')));
+});
+
+test('MCP tool steps and SKILL.md reads are classified with server/skill names and preview URLs are extracted', () => {
+  const mcp = {
+    step: { case: 'mcpTool', value: { serverName: 'StitchMCP', screenshotUrl: 'https://lh3.googleusercontent.com/stitch-preview-abc' } },
+    status: 3,
+    metadata: { toolCall: { name: 'generate_variants', id: 'mcp-1' }, sourceTrajectoryStepInfo: { stepIndex: 25 } },
+  };
+  const skillRead = tool('read_file', 26, 3, {}, {
+    argumentsJson: JSON.stringify({ Path: 'C:\\Users\\user\\.agents\\skills\\ui-ux-pro-max\\SKILL.md' }),
+  });
+  assert.deepEqual(plain(model.classify(mcp)), { kind: 'mcp', name: 'generate_variants', state: 'done', server: 'StitchMCP', tool: 'generate_variants' });
+  assert.deepEqual(plain(model.classify(skillRead)), { kind: 'skill', name: 'read_file', state: 'done', skill: 'ui-ux-pro-max' });
+  const t = turn([skillRead, mcp, reply]);
+  assert.equal(t.activity.has(25), true);
+  assert.equal(t.activity.has(26), true);
+  assert.equal(t.counts.mcp, 1);
+  assert.equal(t.counts.skill, 1);
+  assert.deepEqual(plain(t.mcps), ['StitchMCP']);
+  assert.deepEqual(plain(t.skills), ['ui-ux-pro-max']);
+  assert.equal(t.images.length, 1);
+  assert.equal(t.images[0].src, 'https://lh3.googleusercontent.com/stitch-preview-abc');
+});

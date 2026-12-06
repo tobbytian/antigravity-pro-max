@@ -976,64 +976,39 @@
       transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .settings-drawer.open { transform: translateX(0); }
-    .settings-body {
-      flex: 1;
-      overflow-y: auto;
-      padding: 12px 14px 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .settings-group {
-      background: var(--env-card-bg);
-      border: 1px solid var(--env-btn-border);
-      border-radius: 9px;
-      padding: 10px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .settings-group-title {
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--env-muted);
-    }
+    .settings-heading { margin: 0; font-size: 14px; font-weight: 600; }
+    .settings-body { flex: 1; overflow: auto; padding: 2px 14px 16px; }
     .settings-row {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      min-height: 28px;
+      gap: 6px 12px;
+      padding: 8px 0;
+      min-height: 44px;
+      border-bottom: 1px solid var(--env-divider);
     }
-    .settings-label {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 0;
-    }
-    .settings-label-main { font-size: 12.5px; font-weight: 500; color: var(--env-fg); }
-    .settings-label-sub { font-size: 11px; color: var(--env-muted); }
+    .settings-label { font-size: 13px; color: var(--env-fg); }
     .settings-select {
-      height: 26px;
+      min-width: 0;
+      max-width: 100%;
+      min-height: 28px;
+      margin-inline-start: auto;
       border-radius: 6px;
       border: 1px solid var(--env-input-border);
       background: var(--env-input-bg);
       color: var(--env-fg);
-      font-size: 12px;
-      padding: 0 8px;
-      max-width: 150px;
-      outline: none;
+      font: inherit;
+      padding: 2px 6px;
     }
-    .settings-select:focus { border-color: var(--env-accent); }
-    .settings-format { display: grid; gap: 5px; padding-block: 2px 6px; }
-    .settings-format-controls { display: flex; align-items: center; gap: 6px; }
-    .settings-format-controls input { flex: 1; min-width: 0; max-width: none; font-family: var(--env-mono-font); }
-    .settings-format output { color: var(--env-muted); font-size: 12px; overflow-wrap: anywhere; }
-    .settings-format input:focus-visible, .settings-format button:focus-visible {
+    .settings-select:focus-visible,
+    .settings-body .switch input:focus-visible + .switch-track,
+    .settings-drawer button:focus-visible {
       outline: 2px solid var(--env-accent);
       outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .settings-drawer { transition: none; }
     }
     .runner-badge {
       display: inline-flex;
@@ -1073,7 +1048,7 @@
       <button class="icon-btn" id="btn-refresh" data-i18n-title="refreshTitle" title="Refresh">
         <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
       </button>
-      <button class="icon-btn" id="btn-settings" data-i18n-title="settingsTitle" title="Control Center">
+      <button type="button" class="icon-btn" id="btn-settings" aria-controls="settings-drawer" aria-expanded="false" data-i18n-title="settingsHeader" title="Workspace settings">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
     </div>
@@ -1104,6 +1079,14 @@
   <!-- ==================== TAB 1: OVERVIEW ==================== -->
   <div class="tab-pane active" id="pane-overview">
     <section class="section">
+      <button type="button" class="row clickable" id="review-conversation-edits" hidden>
+        <span class="row-left">
+          <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M13 2v7h7m-12 5h8m-8 4h5"/></svg></span>
+          <span class="label-text" id="review-conversation-label"></span>
+        </span>
+        <span class="label-muted" data-i18n="reviewConversationAction">View changes</span>
+      </button>
+
       <button type="button" class="row clickable" id="row-folder" data-i18n-title="openFolderTitle" title="Open in Explorer">
         <span class="row-left">
           <span class="ico"><svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
@@ -1132,18 +1115,6 @@
         </div>
       </div>
 
-      <div class="row">
-        <div class="row-left">
-          <span class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg></span>
-          <span class="label-text" data-i18n="liveSyncLabel">Auto-refresh (4s)</span>
-        </div>
-        <div class="row-right">
-          <label class="switch" data-i18n-title="liveSyncTitle" title="Auto-poll workspace state">
-            <input type="checkbox" id="toggle-live-sync" checked />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-          </label>
-        </div>
-      </div>
     </section>
 
     <div class="divider"></div>
@@ -1275,7 +1246,7 @@
 
     <section class="section">
       <div class="section-header">
-        <span class="section-title" data-i18n="agentFilesTitle">Modified by Agent</span>
+        <span class="section-title" id="agent-files-heading" tabindex="-1" data-i18n="agentFilesTitle">Modified by Agent</span>
         <span class="label-muted" id="agent-files-count"></span>
       </div>
       <div class="file-list" id="agent-files-list">
@@ -1368,139 +1339,38 @@
   <div class="preview-body" id="preview-body"></div>
 </aside>
 
-<!-- ==================== SLIDE-OVER SETTINGS CONTROL CENTER ==================== -->
-<aside class="settings-drawer" id="settings-drawer" aria-hidden="true">
+<!-- Workspace preferences -->
+<aside class="settings-drawer" id="settings-drawer" aria-labelledby="workspace-settings-heading" aria-hidden="true" inert>
   <div class="preview-head">
     <button type="button" class="icon-btn" id="btn-settings-back" data-i18n-title="backTitle" title="Back">
-      <svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
     </button>
-    <div class="preview-title-wrap">
-      <div class="preview-name" data-i18n="settingsHeader">Control Center</div>
-      <div class="preview-dir" data-i18n="settingsSub">Anti-Pro-Max Windows Settings</div>
-    </div>
+    <h2 class="settings-heading" id="workspace-settings-heading" data-i18n="settingsHeader">Workspace settings</h2>
   </div>
   <div class="settings-body">
-    <div class="settings-group">
-      <div class="settings-group-title" data-i18n="settingsSidebarGroup">Claude Sidebar</div>
-      <div class="settings-row">
-        <div class="settings-label">
-          <span class="settings-label-main" data-i18n="setLangLabel">Sidebar Language</span>
-          <span class="settings-label-sub" data-i18n="setLangSub">UI display language</span>
-        </div>
-        <select class="settings-select" id="set-sidebar-lang">
-          <option value="auto" data-i18n="optAuto">Auto</option>
-          <option value="en">English</option>
-          <option value="zh-CN">简体中文</option>
-        </select>
-      </div>
-      <div class="settings-row">
-        <div class="settings-label">
-          <span class="settings-label-main" data-i18n="setHandoffLangLabel">Smart Handoff Language</span>
-          <span class="settings-label-sub" data-i18n="setHandoffLangSub">Markdown export template</span>
-        </div>
-        <select class="settings-select" id="set-handoff-lang">
-          <option value="auto" data-i18n="optFollowUi">Follow UI</option>
-          <option value="en">English</option>
-          <option value="zh-CN">简体中文</option>
-        </select>
-      </div>
-      <div class="settings-row">
-        <div class="settings-label">
-          <span class="settings-label-main" data-i18n="setTerminalLabel">Windows Terminal</span>
-          <span class="settings-label-sub" data-i18n="setTerminalSub">Preferred shell for Open &amp; Scripts</span>
-        </div>
-        <select class="settings-select" id="set-terminal">
-          <option value="auto" data-i18n="optAutoTerminal">Auto (wt → pwsh)</option>
-          <option value="wt">Windows Terminal (wt)</option>
-          <option value="pwsh">PowerShell 7 (pwsh)</option>
-          <option value="powershell">Windows PowerShell</option>
-        </select>
-      </div>
+    <div class="settings-row">
+      <label class="settings-label" for="set-terminal" data-i18n="setTerminalLabel">Default terminal</label>
+      <select class="settings-select" id="set-terminal">
+        <option value="auto" data-i18n="optAutoTerminal">Automatic</option>
+        <option value="wt">Windows Terminal</option>
+        <option value="pwsh">PowerShell 7</option>
+        <option value="powershell">Windows PowerShell</option>
+      </select>
     </div>
-
-    <div class="settings-group" id="set-theme-group">
-      <div class="settings-group-title" data-i18n="settingsThemeGroup">Theme Patch (~2.5s Hot Reload)</div>
-      <div class="empty-hint" id="set-theme-standalone" hidden data-i18n="settingsStandaloneHint">Standalone mode — Theme Patch is not installed on this machine.</div>
-      <div id="set-theme-controls">
-        <div class="settings-row">
-          <div class="settings-label">
-            <span class="settings-label-main" data-i18n="setPresetLabel">Light / Main Preset</span>
-          </div>
-          <select class="settings-select" id="set-theme-preset">
-            <option value="absolutely">Claude</option>
-            <option value="morandi">Morandi</option>
-            <option value="cursor">Cursor</option>
-            <option value="notion">Notion</option>
-            <option value="apple">Apple</option>
-            <option value="claude-desktop-purewhite">Pure White (Silk)</option>
-            <option value="vintage-deep">Vintage Deep</option>
-            <option value="native">Native</option>
-          </select>
-        </div>
-        <div class="settings-row">
-          <div class="settings-label">
-            <span class="settings-label-main" data-i18n="setDarkPresetLabel">Dark Preset</span>
-          </div>
-          <select class="settings-select" id="set-theme-dark-preset">
-            <option value="claude-warm">Claude Warm</option>
-            <option value="onyx">Onyx</option>
-            <option value="native">Native</option>
-          </select>
-        </div>
-        <div class="settings-row">
-          <div class="settings-label">
-            <span class="settings-label-main" data-i18n="setClientLocaleLabel">Client UI Dictionary</span>
-          </div>
-          <select class="settings-select" id="set-theme-locale">
-            <option value="en">English (Native)</option>
-            <option value="zh-CN">简体中文 (ACL)</option>
-          </select>
-        </div>
-        <div class="settings-row">
-          <div class="settings-label">
-            <span class="settings-label-main" data-i18n="setQuotaBarLabel">Quota Bar &amp; Metrics</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="set-user-quota" />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-          </label>
-        </div>
-        <div class="settings-row">
-          <div class="settings-label">
-            <span class="settings-label-main" data-i18n="setClawdLabel">Little Pet</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="set-user-clawd" />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-          </label>
-        </div>
-        <div class="settings-row">
-          <div class="settings-label">
-            <span class="settings-label-main" data-i18n="setSoundAlertsLabel">Task Sound Alerts</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="set-user-sound-alerts" />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-          </label>
-        </div>
-        <div class="settings-row">
-          <label class="settings-label-main" id="set-turn-timing-label" for="set-turn-timing" data-i18n="setTurnTimingLabel">Message time and turn duration</label>
-          <label class="switch">
-            <input type="checkbox" id="set-turn-timing" aria-labelledby="set-turn-timing-label" />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-          </label>
-        </div>
-        <form class="settings-format" id="set-turn-format-form" hidden>
-          <label class="settings-label-main" for="set-turn-format" data-i18n="setTurnFormatLabel">Time format</label>
-          <div class="settings-format-controls">
-            <input class="settings-select" id="set-turn-format" type="text" maxlength="64" spellcheck="false"
-              aria-describedby="set-turn-format-hint set-turn-format-preview" />
-            <button class="pill-btn sm" type="submit" data-i18n="setTurnFormatSave">Save</button>
-          </div>
-          <span class="settings-label-sub" id="set-turn-format-hint" data-i18n="setTurnFormatHint"></span>
-          <output id="set-turn-format-preview" for="set-turn-format" aria-live="off"></output>
-        </form>
-      </div>
+    <div class="settings-row">
+      <label class="settings-label" for="set-handoff-lang" data-i18n="setHandoffLangLabel">Handoff language</label>
+      <select class="settings-select" id="set-handoff-lang">
+        <option value="auto" data-i18n="optFollowUi">Follow interface</option>
+        <option value="en">English</option>
+        <option value="zh-CN">简体中文</option>
+      </select>
+    </div>
+    <div class="settings-row">
+      <label class="settings-label" for="toggle-live-sync" data-i18n="liveSyncLabel">Auto-refresh (4s)</label>
+      <label class="switch">
+        <input type="checkbox" id="toggle-live-sync" role="switch" checked />
+        <span class="switch-track"><span class="switch-thumb"></span></span>
+      </label>
     </div>
   </div>
 </aside>
@@ -1517,7 +1387,6 @@
       askBtn: 'Ask',
       terminalTitle: 'Open workspace in terminal',
       refreshTitle: 'Refresh',
-      settingsTitle: 'Control Center',
       switchWsTitle: 'Switch Workspace',
       wsPathPlaceholder: 'Paste local project path and press Enter…',
       applyBtn: 'Apply',
@@ -1531,7 +1400,6 @@
       branchPickTitle: 'Switch local branch / view Worktrees',
       switchBranchTitle: 'Switch Local Branch',
       liveSyncLabel: 'Auto-refresh (4s)',
-      liveSyncTitle: 'Auto-poll workspace state',
       contextTitle: 'Context',
       lastCacheLabel: 'Last-Turn Cache Hit',
       cumCacheLabel: 'Cumulative Cache Hit',
@@ -1554,6 +1422,11 @@
       gitLoading: 'Reading Git status…',
       agentFilesTitle: 'Modified by Agent',
       agentFilesEmpty: 'No files modified in this conversation',
+      reviewConversationEdits: 'Files changed in this conversation: {n}',
+      reviewConversationAction: 'View changes',
+      diffSourceAgentEdit: 'Last recorded Agent edit',
+      diffSourceWorkingTree: 'Git working tree',
+      diffSourceGitIndex: 'Staged Git changes',
       serversTitle: 'Local Listening Servers',
       rescanPortsTitle: 'Rescan ports',
       serversLoadingHint: 'Scanning local development ports…',
@@ -1571,31 +1444,11 @@
       unstageBtn: 'Unstage',
       revertBtn: 'Revert',
       confirmRevertBtn: 'Confirm?',
-      settingsHeader: 'Control Center',
-      settingsSub: 'Anti-Pro-Max Windows Settings',
-      settingsSidebarGroup: 'Claude Sidebar',
-      setLangLabel: 'Sidebar Language',
-      setLangSub: 'UI display language',
-      optAuto: 'Auto',
-      setHandoffLangLabel: 'Smart Handoff Language',
-      setHandoffLangSub: 'Markdown export template',
-      optFollowUi: 'Follow UI',
-      setTerminalLabel: 'Windows Terminal',
-      setTerminalSub: 'Preferred shell for Open & Scripts',
-      optAutoTerminal: 'Auto (wt → pwsh)',
-      settingsThemeGroup: 'Theme Patch (~2.5s Hot Reload)',
-      settingsStandaloneHint: 'Standalone mode — Theme Patch is not installed on this machine.',
-      setPresetLabel: 'Light / Main Preset',
-      setDarkPresetLabel: 'Dark Preset',
-      setClientLocaleLabel: 'Client UI Dictionary',
-      setQuotaBarLabel: 'Quota Bar & Metrics',
-      setClawdLabel: 'Little Pet',
-      setSoundAlertsLabel: 'Task Sound Alerts',
-      setTurnTimingLabel: 'Message time and turn duration',
-      setTurnFormatLabel: 'Time format',
-      setTurnFormatSave: 'Save',
-      setTurnFormatHint: 'YYYY or YY year · MM month · DD day · HH or hh hour · mm minute · ss second · A AM/PM. Use [text] for literals.',
-      setTurnFormatPreview: 'Preview {example}',
+      settingsHeader: 'Workspace settings',
+      setHandoffLangLabel: 'Handoff language',
+      optFollowUi: 'Follow interface',
+      setTerminalLabel: 'Default terminal',
+      optAutoTerminal: 'Automatic',
       seg_messages: 'Messages',
       seg_mcpTools: 'MCP Tools',
       seg_systemTools: 'System Tools',
@@ -1701,8 +1554,6 @@
       overrideInvalid: 'Selected workspace path is unavailable; fell back to active workspace.',
       refreshFailedKeep: 'Refresh failed; showing last cached data.',
       refreshFailedInit: 'Unable to read environment; click refresh to retry.',
-      liveSyncOn: 'Auto-refresh enabled',
-      liveSyncOff: 'Switched to manual refresh',
       openFolderFailed: 'Failed to open folder',
       selectWsFirst: 'Please select a workspace first',
       openTerminalFailed: 'Failed to open terminal',
@@ -1713,7 +1564,6 @@
       commitFailed: 'Commit failed',
       sideQMissing: 'Open "Side Question" from the sidebar "+" menu',
       settingsSaved: 'Settings saved',
-      settingsThemeSaved: 'Saved (~2.5s hot reload)',
       settingsSaveFailed: 'Failed to save settings',
     },
     'zh-CN': {
@@ -1724,7 +1574,6 @@
       askBtn: '提问',
       terminalTitle: '在终端中打开工作区',
       refreshTitle: '刷新状态',
-      settingsTitle: '控制中心',
       switchWsTitle: '切换工作区目录',
       wsPathPlaceholder: '粘贴本地项目路径后回车…',
       applyBtn: '确定',
@@ -1738,7 +1587,6 @@
       branchPickTitle: '点击切换本地分支 / 查看 Worktree',
       switchBranchTitle: '切换本地分支',
       liveSyncLabel: '自动刷新 (4s)',
-      liveSyncTitle: '自动轮询同步状态',
       contextTitle: '上下文',
       lastCacheLabel: '本轮缓存命中率',
       cumCacheLabel: '累计缓存命中率',
@@ -1761,6 +1609,11 @@
       gitLoading: '正在读取 Git 状态…',
       agentFilesTitle: '本对话 Agent 修改',
       agentFilesEmpty: '此对话尚未修改文件',
+      reviewConversationEdits: '本会话修改文件：{n}',
+      reviewConversationAction: '查看变更',
+      diffSourceAgentEdit: '最近一次记录的 Agent 编辑',
+      diffSourceWorkingTree: 'Git 工作区变更',
+      diffSourceGitIndex: 'Git 暂存区变更',
       serversTitle: '本地监听服务',
       rescanPortsTitle: '重新扫描端口',
       serversLoadingHint: '切换到此标签时自动扫描本地开发端口…',
@@ -1778,31 +1631,11 @@
       unstageBtn: '取消暂存',
       revertBtn: '撤销',
       confirmRevertBtn: '确认撤销?',
-      settingsHeader: '控制中心',
-      settingsSub: 'Anti-Pro-Max Windows 设置',
-      settingsSidebarGroup: 'Claude Sidebar 侧边栏',
-      setLangLabel: '侧边栏语言',
-      setLangSub: '控制面板显示语言',
-      optAuto: '自动跟随',
-      setHandoffLangLabel: 'Smart Handoff 模板语言',
-      setHandoffLangSub: '交接单 Markdown 导出语言',
+      settingsHeader: '工作区设置',
+      setHandoffLangLabel: '交接语言',
       optFollowUi: '跟随界面',
-      setTerminalLabel: 'Windows 终端',
-      setTerminalSub: '打开终端与运行脚本的首选终端',
-      optAutoTerminal: '自动 (wt → pwsh)',
-      settingsThemeGroup: 'Theme Patch 主题补丁 (~2.5s 热重载)',
-      settingsStandaloneHint: '独立运行模式 — 本机未安装 Theme Patch 主题底座。',
-      setPresetLabel: '主风格预设',
-      setDarkPresetLabel: '夜间预设',
-      setClientLocaleLabel: '客户端界面语言',
-      setQuotaBarLabel: '模型配额条 & 遥测胶囊',
-      setClawdLabel: '小宠物',
-      setSoundAlertsLabel: '任务提示音',
-      setTurnTimingLabel: '发送时间与本轮用时',
-      setTurnFormatLabel: '时间格式',
-      setTurnFormatSave: '保存',
-      setTurnFormatHint: 'YYYY 或 YY 年 · MM 月 · DD 日 · HH 或 hh 小时 · mm 分钟 · ss 秒 · A 上午/下午（AM/PM）。用 [文字] 原样显示。',
-      setTurnFormatPreview: '预览 {example}',
+      setTerminalLabel: '默认终端',
+      optAutoTerminal: '自动',
       seg_messages: '对话消息',
       seg_mcpTools: 'MCP 工具',
       seg_systemTools: '系统工具',
@@ -1908,8 +1741,6 @@
       overrideInvalid: '手动选择的目录不可用，已回退当前工作区。',
       refreshFailedKeep: '刷新失败，仍显示上次数据。',
       refreshFailedInit: '暂时无法读取环境，请点右上角重试。',
-      liveSyncOn: '已开启自动刷新',
-      liveSyncOff: '已切换为手动刷新',
       openFolderFailed: '打开文件夹失败',
       selectWsFirst: '请先选择工作区',
       openTerminalFailed: '打开终端失败',
@@ -1920,22 +1751,22 @@
       commitFailed: '提交失败',
       sideQMissing: '请在侧栏的「＋」菜单里选择「侧边提问」',
       settingsSaved: '设置已保存',
-      settingsThemeSaved: '已保存（约 2.5s 自动热重载）',
       settingsSaveFailed: '保存设置失败',
     },
   };
 
-  let sidebarSettings = { lang: 'auto', handoffLang: 'auto', terminal: 'auto' };
-  let themePatchInfo = { installed: false, config: null };
+  let sidebarSettings = { lang: 'auto', handoffLang: 'auto', terminal: 'auto', autoRefresh: true };
+  let hostLocale = null;
 
-  function resolveEffectiveLang(pref = sidebarSettings.lang) {
+  function resolveEffectiveLang() {
+    if (hostLocale === 'en' || hostLocale === 'zh-CN') return hostLocale;
+    const pref = sidebarSettings.lang;
     if (pref === 'en' || pref === 'zh-CN') return pref;
-    const nav = String(navigator.language || '').toLowerCase();
-    return nav.startsWith('zh') ? 'zh-CN' : 'en';
+    return String(navigator.language || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
   }
 
   function t(key, vars = null) {
-    const lang = resolveEffectiveLang(sidebarSettings.lang);
+    const lang = resolveEffectiveLang();
     const dict = I18N[lang] || I18N.en;
     let str = dict[key] ?? I18N.en[key] ?? key;
     if (vars && typeof vars === 'object') {
@@ -1946,8 +1777,8 @@
     return str;
   }
 
-  function applyI18n() {
-    const lang = resolveEffectiveLang(sidebarSettings.lang);
+  function applyI18n({ renderContent = true } = {}) {
+    const lang = resolveEffectiveLang();
     document.documentElement.lang = lang;
     document.title = t('docTitle');
     document.querySelectorAll('[data-i18n]').forEach((el) => {
@@ -1962,13 +1793,13 @@
       const k = el.getAttribute('data-i18n-placeholder');
       if (k) el.placeholder = t(k);
     });
-    renderTurnTimePreview();
+    if (!renderContent) return;
     if (state) render(state);
     if (activeTab === 'servers' && serversData) renderServers(serversData);
   }
 
   const SEG_COLORS = {
-    messages: '#B87358',     // 低饱和暖陶土（与上下文进度胶囊同色系）
+    messages: 'var(--env-accent)', // 跟随当前主题色（与上下文进度胶囊统一）
     systemPrompt: '#A37E63', // 柔浅赭土
     systemTools: '#73858C',  // 灰调雾蓝
     mcpTools: '#8C8076',     // 暖岩褐
@@ -2018,6 +1849,7 @@
   let workspaceUri = null;
   let workspaceUris = null;
   let state = null;
+  let snapshotIsFresh = false;
   let renderedGoals = null;
   let workspaceOverride = (() => { try { return localStorage.getItem('claudeSidebar.ws') || ''; } catch { return ''; } })();
   let activeTab = (() => { try { return localStorage.getItem('claudeSidebar.tab') || 'overview'; } catch { return 'overview'; } })();
@@ -2148,6 +1980,12 @@
   document.querySelector('.tab-bar').addEventListener('click', (e) => {
     const btn = e.target.closest('.tab-btn');
     if (btn) switchTab(btn.dataset.tab);
+  });
+  $('review-conversation-edits').addEventListener('click', () => {
+    switchTab('changes');
+    const heading = $('agent-files-heading');
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'start' });
   });
 
   // ==================== RENDER SNAPSHOT ====================
@@ -2321,6 +2159,9 @@
 
     // Changes Tab
     const afList = matchesConversation && Array.isArray(data.agentFiles) ? data.agentFiles : [];
+    const reviewCount = snapshotIsFresh ? afList.length : 0;
+    $('review-conversation-edits').hidden = reviewCount === 0;
+    $('review-conversation-label').textContent = reviewCount ? t('reviewConversationEdits', { n: reviewCount }) : '';
     const totalBadge = (ch.fileCount || 0) || afList.length;
     $('badge-changes').textContent = String(totalBadge);
     $('badge-changes').hidden = totalBadge === 0;
@@ -2820,7 +2661,7 @@
   $('btn-smart-handoff').addEventListener('click', () => {
     if (!state) return showToast(t('noStateForHandoff'));
     const hLang = sidebarSettings.handoffLang === 'auto'
-      ? resolveEffectiveLang(sidebarSettings.lang)
+      ? resolveEffectiveLang()
       : sidebarSettings.handoffLang;
     const md = buildSmartHandoffMarkdown(state, hLang);
     void copyText(md, t('copiedHandoff'));
@@ -2835,7 +2676,9 @@
     $('preview-drawer').classList.add('open');
     $('preview-drawer').setAttribute('aria-hidden', 'false');
 
-    const res = await apiPost('/api/file/preview', { filePath, conversationId });
+    const res = await apiPost('/api/file/preview', {
+      filePath, conversationId: gitMeta ? '' : conversationId, staged: gitMeta?.staged === true,
+    });
     if (!res?.ok) {
       $('preview-name').textContent = t('readFailed');
       $('preview-body').innerHTML = `<div class="empty-hint" style="padding:14px;">${escapeHtml(res?.error || t('cannotReadFile'))}</div>`;
@@ -2863,6 +2706,13 @@
     if (!previewData) return;
     $('btn-mode-diff').classList.toggle('active', previewMode === 'diff');
     $('btn-mode-code').classList.toggle('active', previewMode === 'code');
+    const diffLabelKey = {
+      'agent-edit': 'diffSourceAgentEdit',
+      'working-tree': 'diffSourceWorkingTree',
+      'git-index': 'diffSourceGitIndex',
+    }[previewData.diffSource];
+    const diffLabel = previewMode === 'diff' && diffLabelKey ? t(diffLabelKey) : '';
+    $('preview-dir').textContent = [diffLabel, previewData.dir].filter(Boolean).join(' · ');
     const body = $('preview-body');
     if (previewData.binary) {
       body.innerHTML = `<div class="empty-hint" style="padding:14px;">${escapeHtml(t('binaryPreviewHint'))}</div>`;
@@ -2928,107 +2778,92 @@
     } else showToast(res?.error || t('revertFailed'));
   });
 
-  // ==================== SETTINGS CONTROL CENTER ====================
-  const DEFAULT_TURN_TIME_FORMAT = 'MM-DD HH:mm:ss';
-  function renderTurnTimePreview() {
-    const format = $('set-turn-format').value.trim() || DEFAULT_TURN_TIME_FORMAT;
-    const fields = { YYYY: '2026', YY: '26', MM: '11', DD: '28', HH: '16', hh: '04', mm: '33', ss: '43', A: 'PM' };
-    const example = format.replace(/\[([^\]]*)\]|YYYY|YY|MM|DD|HH|hh|mm|ss|A/g, (token, literal) => literal ?? fields[token]);
-    $('set-turn-format-preview').textContent = t('setTurnFormatPreview', { example });
-  }
+  // ==================== WORKSPACE SETTINGS ====================
+  let settingsSaving = false;
+  let settingsRevision = 0;
+  const workspaceOptions = ['set-terminal', 'set-handoff-lang', 'toggle-live-sync'];
 
   function renderSettingsDrawer() {
-    $('set-sidebar-lang').value = sidebarSettings.lang || 'auto';
-    $('set-handoff-lang').value = sidebarSettings.handoffLang || 'auto';
-    $('set-terminal').value = sidebarSettings.terminal || 'auto';
+    $('set-terminal').value = sidebarSettings.terminal;
+    $('set-handoff-lang').value = sidebarSettings.handoffLang;
+    $('toggle-live-sync').checked = sidebarSettings.autoRefresh !== false;
+    for (const id of workspaceOptions) $(id).disabled = settingsSaving;
+  }
 
-    const installed = Boolean(themePatchInfo?.installed && themePatchInfo?.config);
-    $('set-theme-standalone').hidden = installed;
-    $('set-theme-controls').hidden = !installed;
-    if (installed) {
-      const cfg = themePatchInfo.config;
-      $('set-theme-preset').value = cfg.preset || 'absolutely';
-      $('set-theme-dark-preset').value = cfg.darkPreset || 'claude-warm';
-      $('set-theme-locale').value = cfg.installedLocale === 'en' ? 'en' : 'zh-CN';
-      $('set-user-quota').checked = cfg.userModules?.quotaBar !== false;
-      $('set-user-clawd').checked = cfg.userModules?.clawdMascot !== false;
-      $('set-user-sound-alerts').checked = cfg.userModules?.soundAlerts !== false;
-      const timingEnabled = cfg.turnTiming?.enabled === true;
-      $('set-turn-timing').checked = timingEnabled;
-      $('set-turn-format-form').hidden = !timingEnabled;
-      $('set-turn-format').value = cfg.turnTiming?.format || DEFAULT_TURN_TIME_FORMAT;
-      renderTurnTimePreview();
+  function applyWorkspaceSettings(res) {
+    const previousLanguage = resolveEffectiveLang();
+    if (res.sidebar) sidebarSettings = res.sidebar;
+    if ('hostLocale' in res) hostLocale = res.hostLocale;
+    const nextLiveSync = sidebarSettings.autoRefresh !== false;
+    if (liveSync !== nextLiveSync) {
+      liveSync = nextLiveSync;
+      schedulePoll();
+      if (liveSync && !document.hidden) void refresh(true);
     }
+    if (previousLanguage !== resolveEffectiveLang()) applyI18n();
   }
 
   async function loadSettings() {
+    if (settingsSaving) return;
+    const revision = ++settingsRevision;
     try {
       const res = await apiPost('/api/settings/get', {});
-      if (res?.ok) {
-        if (res.sidebar) sidebarSettings = res.sidebar;
-        if (res.themePatch) themePatchInfo = res.themePatch;
+      if (res?.ok && revision === settingsRevision) {
+        applyWorkspaceSettings(res);
         renderSettingsDrawer();
-        applyI18n();
       }
     } catch {}
   }
 
-  async function saveSettings(patch, isThemeChange = false) {
+  async function saveSettings(patch) {
+    if (settingsSaving) return;
+    settingsSaving = true;
+    settingsRevision++;
+    const focused = document.activeElement;
+    for (const id of workspaceOptions) $(id).disabled = true;
     try {
-      const res = await apiPost('/api/settings/update', patch);
-      if (res?.ok) {
-        if (res.sidebar) sidebarSettings = res.sidebar;
-        if (res.themePatch) themePatchInfo = res.themePatch;
-        renderSettingsDrawer();
-        applyI18n();
-        showToast(isThemeChange ? t('settingsThemeSaved') : t('settingsSaved'));
-        if (isThemeChange) setTimeout(() => void refresh(false), 600);
-      } else {
-        showToast(t('settingsSaveFailed'));
-      }
+      const res = await apiPost('/api/settings/update', { sidebar: patch });
+      if (!res?.ok) throw Error('Settings not saved');
+      applyWorkspaceSettings(res);
+      showToast(t('settingsSaved'));
     } catch {
       showToast(t('settingsSaveFailed'));
+    } finally {
+      settingsSaving = false;
+      renderSettingsDrawer();
+      if (!$('settings-drawer').inert && document.activeElement === document.body && workspaceOptions.includes(focused?.id)) {
+        focused.focus();
+      }
     }
+  }
+
+  function setSettingsOpen(open) {
+    const drawer = $('settings-drawer');
+    const trigger = $('btn-settings');
+    drawer.inert = !open;
+    drawer.classList.toggle('open', open);
+    drawer.setAttribute('aria-hidden', String(!open));
+    trigger.setAttribute('aria-expanded', String(open));
+    document.querySelector('.topbar').inert = open;
+    $('workspace-panel').inert = open;
+    (open ? $('btn-settings-back') : trigger).focus();
   }
 
   $('btn-settings').addEventListener('click', () => {
     renderSettingsDrawer();
-    $('settings-drawer').classList.add('open');
-    $('settings-drawer').setAttribute('aria-hidden', 'false');
+    setSettingsOpen(true);
     void loadSettings();
   });
-  $('btn-settings-back').addEventListener('click', () => {
-    $('settings-drawer').classList.remove('open');
-    $('settings-drawer').setAttribute('aria-hidden', 'true');
-  });
-  $('set-sidebar-lang').addEventListener('change', (e) => void saveSettings({ sidebar: { lang: e.target.value } }));
-  $('set-handoff-lang').addEventListener('change', (e) => void saveSettings({ sidebar: { handoffLang: e.target.value } }));
-  $('set-terminal').addEventListener('change', (e) => void saveSettings({ sidebar: { terminal: e.target.value } }));
-  $('set-theme-preset').addEventListener('change', (e) => {
-    hostRoot.dataset.agPreset = e.target.value;
-    void saveSettings({ themePatch: { preset: e.target.value } }, true);
-  });
-  $('set-theme-dark-preset').addEventListener('change', (e) => {
-    hostRoot.dataset.agDarkPreset = e.target.value;
-    void saveSettings({ themePatch: { darkPreset: e.target.value } }, true);
-  });
-  $('set-theme-locale').addEventListener('change', (e) => void saveSettings({ themePatch: { installedLocale: e.target.value } }, true));
-  $('set-user-quota').addEventListener('change', (e) => void saveSettings({ themePatch: { userModules: { quotaBar: e.target.checked } } }, true));
-  $('set-user-clawd').addEventListener('change', (e) => void saveSettings({ themePatch: { userModules: { clawdMascot: e.target.checked } } }, true));
-  $('set-user-sound-alerts').addEventListener('change', (e) => void saveSettings({ themePatch: { userModules: { soundAlerts: e.target.checked } } }, true));
-  $('set-turn-timing').addEventListener('change', async (e) => {
-    const checkbox = e.currentTarget;
-    checkbox.disabled = true;
-    await saveSettings({ themePatch: { turnTiming: { enabled: checkbox.checked } } }, true);
-    checkbox.disabled = false;
-    renderSettingsDrawer();
-    checkbox.focus();
-  });
-  $('set-turn-format').addEventListener('input', renderTurnTimePreview);
-  $('set-turn-format-form').addEventListener('submit', (e) => {
+  $('btn-settings-back').addEventListener('click', () => setSettingsOpen(false));
+  $('settings-drawer').addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || $('settings-drawer').inert) return;
     e.preventDefault();
-    void saveSettings({ themePatch: { turnTiming: { format: $('set-turn-format').value } } }, true);
+    e.stopPropagation();
+    setSettingsOpen(false);
   });
+  $('set-terminal').addEventListener('change', (e) => void saveSettings({ terminal: e.target.value }));
+  $('set-handoff-lang').addEventListener('change', (e) => void saveSettings({ handoffLang: e.target.value }));
+  $('toggle-live-sync').addEventListener('change', (e) => void saveSettings({ autoRefresh: e.target.checked }));
 
   // ==================== REFRESH & COMMON BINDINGS ====================
   async function refresh(force = false) {
@@ -3047,10 +2882,18 @@
       });
       if (requestedWorkspace !== workspaceOverride || requestedUris !== workspaceUris) return;
       if (!data?.ok) throw new Error(data?.error || 'Snapshot unavailable');
+      snapshotIsFresh = true;
+      if (data.theme && 'hostLocale' in data.theme) {
+        const previous = resolveEffectiveLang();
+        hostLocale = data.theme.hostLocale;
+        if (previous !== resolveEffectiveLang()) applyI18n({ renderContent: false });
+      }
       render(data);
       $('panel-status').hidden = !data.environment?.workspaceOverrideInvalid;
       $('panel-status').textContent = data.environment?.workspaceOverrideInvalid ? t('overrideInvalid') : '';
     } catch (err) {
+      snapshotIsFresh = false;
+      $('review-conversation-edits').hidden = true;
       $('panel-status').textContent = state ? t('refreshFailedKeep') : t('refreshFailedInit');
       $('panel-status').hidden = false;
     } finally {
@@ -3090,10 +2933,8 @@
     if (activeTab === 'files') void loadFileTree();
     if (activeTab === 'servers') void loadServers(true);
   });
-  $('toggle-live-sync').addEventListener('change', (e) => {
-    liveSync = Boolean(e.target.checked);
-    schedulePoll();
-    showToast(liveSync ? t('liveSyncOn') : t('liveSyncOff'));
+  document.addEventListener('visibilitychange', () => {
+    if (liveSync && !document.hidden) void refresh(true);
   });
   for (const [btnId, secId] of [['ctx-header', 'sec-context'], ['conn-header', 'sec-connectors'], ['local-servers-header', 'sec-local-servers']]) {
     $(btnId).addEventListener('click', () => {

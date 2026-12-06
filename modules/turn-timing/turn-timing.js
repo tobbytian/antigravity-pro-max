@@ -11,6 +11,7 @@
   const responseSelector = '[data-testid="agent-response"]';
   const viewSelector = '[data-testid="conversation-view"], [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
   const labelClass = 'ag-turn-timing';
+  const excludedActionAncestors = '[role="dialog"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid="step-plan"], [data-testid="step-plan-chip"], [data-ag-turn-activity-bar]';
   const failedStepStatuses = new Set([6, 7, 12, 'CORTEX_STEP_STATUS_CANCELED', 'CORTEX_STEP_STATUS_ERROR', 'CORTEX_STEP_STATUS_INTERRUPTED']);
   const labels = new Map();
   const userTimeCache = new WeakMap();
@@ -91,11 +92,95 @@
     return Number.isFinite(sentAt) && answerAt >= sentAt ? { sentAt, answerAt } : null;
   }
 
-  function renderLabel(anchor, at, duration, english) {
+  function isVisible(el) {
+    if (!el || el.hidden) return false;
+    return typeof el.getClientRects !== 'function' || el.getClientRects().length > 0;
+  }
+
+  function isHorizontalFlex(el) {
+    if (!el || typeof window.getComputedStyle !== 'function') return false;
+    try {
+      const style = window.getComputedStyle(el);
+      return Boolean(style?.display?.includes('flex') && style.flexDirection !== 'column' && style.flexDirection !== 'column-reverse');
+    } catch { return false; }
+  }
+
+  function isActionButton(btn) {
+    if (!btn || btn.tagName?.toLowerCase?.() !== 'button' || !isVisible(btn)) return false;
+    if (btn.closest(excludedActionAncestors) || btn.closest(`.${labelClass}`)) return false;
+    return Boolean(btn.querySelector('svg') || btn.getAttribute('aria-label') || btn.getAttribute('title'));
+  }
+
+  function hasInlineTimeNode(container, excludeEl) {
+    return [...(container?.children || [])].some(child =>
+      child !== excludeEl && !child.classList?.contains(labelClass) && !child.querySelector('button') &&
+      Boolean(child.textContent?.trim()));
+  }
+
+  function actionRowIn(root) {
+    if (!root || !isVisible(root) || root.matches?.(excludedActionAncestors)) return null;
+    const buttons = [...root.querySelectorAll('button')].filter(isActionButton);
+    if (buttons.length < 2 || buttons.length > 8) return null;
+    const candidates = [root, ...root.querySelectorAll('div, footer')].filter(el => {
+      if (el.matches?.(excludedActionAncestors) || el.closest?.(`.${labelClass}`) || !isVisible(el)) return false;
+      return buttons.every(btn => el.contains(btn));
+    });
+    const inner = candidates[candidates.length - 1] || null;
+    if (!inner) return null;
+    const parent = inner.parentElement;
+    if (parent && root.contains(parent) && parent !== root.parentElement && isHorizontalFlex(parent) && hasInlineTimeNode(parent, inner)) {
+      return parent;
+    }
+    return inner;
+  }
+
+  function findNativeActionRow(anchor) {
+    let sib = anchor.nextElementSibling;
+    for (let steps = 0; sib && steps < 6; sib = sib.nextElementSibling, steps++) {
+      if (sib.classList?.contains(labelClass)) continue;
+      if (sib.matches?.(`${userSelector}, ${responseSelector}`)) break;
+      const row = actionRowIn(sib);
+      if (row) return row;
+    }
+    return null;
+  }
+
+  function syncNativeTextStyle(label, actionRow) {
+    if (!actionRow || typeof window.getComputedStyle !== 'function') return;
+    const sample = [...actionRow.querySelectorAll('time, span, div')].find(el =>
+      !el.classList?.contains(labelClass) && !el.closest(`.${labelClass}`) &&
+      !el.querySelector('button, svg') && el.tagName?.toLowerCase?.() !== 'button' &&
+      Boolean(el.textContent?.trim()) && isVisible(el));
+    if (!sample) return;
+    try {
+      const cs = window.getComputedStyle(sample);
+      if (cs.fontFamily) label.style.fontFamily = cs.fontFamily;
+      if (cs.fontSize) label.style.fontSize = cs.fontSize;
+      if (cs.fontWeight) label.style.fontWeight = cs.fontWeight;
+      if (cs.lineHeight) label.style.lineHeight = cs.lineHeight;
+      if (cs.letterSpacing) label.style.letterSpacing = cs.letterSpacing;
+      if (cs.color) label.style.color = cs.color;
+      const rowCs = window.getComputedStyle(actionRow);
+      const rowGap = parseFloat(rowCs?.columnGap || rowCs?.gap) || 0;
+      const sampleMargin = parseFloat(cs.marginInlineStart || cs.marginLeft) || 0;
+      if (rowGap > 0) {
+        label.style.marginInlineStart = '0px';
+        label.style.gap = `${rowGap}px`;
+      } else if (sampleMargin > 0) {
+        label.style.marginInlineStart = `${sampleMargin}px`;
+        label.style.gap = `${sampleMargin}px`;
+      }
+    } catch {}
+  }
+
+  function renderLabel(anchor, at, duration, english, targetRow = null) {
     if (!Number.isFinite(at) || Math.abs(at) > 8.64e15) return false;
     const previous = labels.get(anchor);
-    const label = previous?.element || document.createElement('div');
-    if (!previous) label.className = duration == null ? `${labelClass} ${labelClass}--sent` : labelClass;
+    const inline = duration != null && Boolean(targetRow);
+    const label = previous?.element || document.createElement(inline ? 'span' : 'div');
+    label.className = duration == null
+      ? `${labelClass} ${labelClass}--sent`
+      : `${labelClass} ${labelClass}--inline`;
     if (previous?.at !== at || previous?.duration !== duration || previous?.english !== english) {
       const time = document.createElement('time');
       time.dateTime = new Date(at).toISOString();
@@ -106,16 +191,16 @@
         label.replaceChildren(time);
       } else {
         time.title = `${english ? 'Finished at' : '完成时间'} ${fullTime}`;
-        const sep = document.createElement('span');
-        sep.className = 'ag-turn-timing__sep';
-        sep.setAttribute('aria-hidden', 'true');
-        sep.textContent = '·';
-        label.replaceChildren(`${english ? 'Took' : '用时'} ${formatDuration(duration)}`, sep, time);
+        label.replaceChildren(`${english ? 'Took' : '用时'} ${formatDuration(duration)}`, time);
       }
       labels.set(anchor, { element: label, at, duration, english });
     }
-    if (duration == null && label.parentElement !== anchor) anchor.append(label);
-    if (duration != null && anchor.nextElementSibling !== label) anchor.after(label);
+    if (duration == null) {
+      if (label.parentElement !== anchor) anchor.append(label);
+    } else if (targetRow) {
+      syncNativeTextStyle(label, targetRow);
+      if (label.parentElement !== targetRow || targetRow.lastElementChild !== label) targetRow.append(label);
+    }
     return true;
   }
 
@@ -136,13 +221,15 @@
         }
         if (renderLabel(anchor, sentAt, null, english)) seen.add(anchor);
       } else {
+        const actionRow = findNativeActionRow(anchor);
+        if (!actionRow) return;
         let turn = turnTimeCache.get(anchor);
         if (!turn) {
           const props = findProps(anchor, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
           turn = props && completedTurn(props);
           if (turn) turnTimeCache.set(anchor, turn);
         }
-        if (turn && renderLabel(anchor, turn.answerAt, turn.answerAt - turn.sentAt, english)) seen.add(anchor);
+        if (turn && renderLabel(anchor, turn.answerAt, turn.answerAt - turn.sentAt, english, actionRow)) seen.add(anchor);
       }
     });
     for (const [anchor, { element }] of labels) {

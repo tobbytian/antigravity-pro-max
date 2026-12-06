@@ -463,7 +463,9 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   if (!mascotCore || !crabAssets) return;
 
   let destroyed = false;
-  const motionReduced = () => Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const motionMode = ctx?.modules?.clawdMascotMotion;
+  const motionReduced = () => motionMode !== 'always' && motionMode !== 'gentle' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
   const crabState = {
     root: null,
@@ -493,6 +495,9 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     strip.style.transform = '';
     const keyframes = [];
     const duration = sheet.frames * crabAssets.CRAB_FRAME_MS;
+    const playOnce = mode === 'once';
+    // Let the stage keep its current state, but stop ambient motion after one pass.
+    const loop = !playOnce && (motionMode !== 'gentle' || crabState.stage.reaction !== null);
     for (let f = 0; f < sheet.frames; f++) {
       keyframes.push({
         offset: f / sheet.frames,
@@ -500,17 +505,18 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
         easing: 'steps(1)',
       });
     }
+    const lastFrame = loop ? 0 : playOnce ? sheet.frames - 1 : sheet.still;
     keyframes.push({
       offset: 1,
-      transform: mascotCore.frameOffset(sheet, mode === 'loop' ? 0 : sheet.frames - 1, crabAssets.CRAB_GUTTER),
+      transform: mascotCore.frameOffset(sheet, lastFrame, crabAssets.CRAB_GUTTER),
     });
     const anim = strip.animate(keyframes, {
       duration,
-      iterations: mode === 'loop' ? Infinity : 1,
+      iterations: loop ? Infinity : 1,
       fill: 'forwards',
     });
     crabState.stage.animation = anim;
-    if (mode === 'once') {
+    if (playOnce) {
       anim.finished.then(
         () => {
           if (crabState.stage.animation !== anim || !crabState.stage.current || crabState.stage.current.key !== key || crabState.stage.current.done) return;

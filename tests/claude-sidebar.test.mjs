@@ -3,9 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 import {
+  collectConversationEdits,
+  getFilePreview,
   detectPackageManager,
   goalsFromSections,
   inspectGitChanges,
@@ -70,104 +73,83 @@ test('readWorkspaceScripts parses package.json, pyproject.toml (uv/poetry), and 
   );
 });
 
-test('readSettings and updateSettings handle standalone and theme-patch modes safely', (t) => {
+test('workspace preferences persist independently and preserve older sidebar settings', (t) => {
   const dir = makeTempDir('settings-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const settingsPath = join(dir, 'sidebar.json');
+  const options = { settingsPath, themeConfigPath: join(dir, 'theme.json') };
+  assert.deepEqual(readSettings(options), {
+    ok: true, sidebar: { lang: 'auto', handoffLang: 'auto', terminal: 'auto', autoRefresh: true }, hostLocale: null,
+  });
+  assert.equal(existsSync(settingsPath), false);
+  writeFileSync(settingsPath, JSON.stringify({ lang: 'en', terminal: 'wt', futureKey: 'retained' }));
+  assert.equal(readSettings(options).sidebar.autoRefresh, true);
+  const updated = updateSettings({ sidebar: { terminal: 'pwsh', handoffLang: 'zh-CN', autoRefresh: false, lang: 'zh-CN', injected: true } }, options);
+  assert.deepEqual(updated.sidebar, { lang: 'en', terminal: 'pwsh', handoffLang: 'zh-CN', autoRefresh: false });
+  assert.equal(JSON.parse(readFileSync(settingsPath, 'utf8')).futureKey, 'retained');
+  const saved = readFileSync(settingsPath, 'utf8');
+  updateSettings({ sidebar: { terminal: 'invalid', handoffLang: 'invalid', autoRefresh: 'true' } }, options);
+  assert.equal(readFileSync(settingsPath, 'utf8'), saved);
+});
 
-  const settingsPath = join(dir, 'plugins', 'claude-sidebar', 'settings.json');
-  const themeConfigPath = join(dir, 'theme-patch', 'user', 'config.json');
+test('the sidebar follows the host language without writing global settings', (t) => {
+  const dir = makeTempDir('settings-readonly-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const settingsPath = join(dir, 'sidebar.json');
+  const themeConfigPath = join(dir, 'theme.json');
+  const options = { settingsPath, themeConfigPath };
+  const initial = JSON.stringify({ preset: 'apple', modules: { i18n: true, soundAlerts: true } });
+  writeFileSync(themeConfigPath, initial);
+  assert.equal(readSettings(options).hostLocale, 'zh-CN');
+  assert.equal(updateSettings({ themePatch: { preset: 'morandi', modules: { i18n: false } } }, options).ok, true);
+  assert.equal(existsSync(settingsPath), false);
+  updateSettings({ sidebar: { terminal: 'powershell' }, themePatch: { installedLocale: 'en' } }, options);
+  assert.equal(readFileSync(themeConfigPath, 'utf8'), initial);
+  writeFileSync(themeConfigPath, JSON.stringify({ modules: { i18n: false } }));
+  assert.equal(readSettings(options).hostLocale, 'en');
+  writeFileSync(themeConfigPath, JSON.stringify({ enabled: false, modules: { i18n: true } }));
+  assert.equal(readSettings(options).hostLocale, null);
+});
 
-  // 1. Standalone mode (no theme-patch config)
-  const initial = readSettings({ settingsPath, themeConfigPath });
-  assert.equal(initial.ok, true);
-  assert.equal(initial.sidebar.lang, 'auto');
-  assert.equal(initial.themePatch.installed, false);
-
-  const afterStandalone = updateSettings(
-    { sidebar: { lang: 'en', handoffLang: 'zh-CN', terminal: 'wt', injectedField: 'bad' } },
-    { settingsPath, themeConfigPath }
-  );
-  assert.equal(afterStandalone.sidebar.lang, 'en');
-  assert.equal(afterStandalone.sidebar.handoffLang, 'zh-CN');
-  assert.equal(afterStandalone.sidebar.terminal, 'wt');
-  assert.equal('injectedField' in afterStandalone.sidebar, false);
-
-  // 2. Theme Patch installed mode (preserves unrelated keys)
-  mkdirSync(join(dir, 'theme-patch', 'user'), { recursive: true });
-  writeFileSync(
-    themeConfigPath,
-    JSON.stringify({
-      enabled: true,
-      preset: 'absolutely',
-      darkPreset: 'claude-warm',
-      installedLocale: 'zh-CN',
-      contextLimit: 256000,
-      modules: { i18n: true, metrics: true, customCss: true, customJs: true },
-      themeVars: { '--custom': '1px' },
-    })
-  );
-
-  const updated = updateSettings(
-    {
-      themePatch: {
-        preset: 'morandi',
-        installedLocale: 'en',
-        userModules: { quotaBar: false, clawdMascot: true, soundAlerts: false },
-        turnTiming: { enabled: true, format: ' YYYY/MM/DD hh:mm A ' },
-      },
+test('conversation edits omit pending and failed steps and count each confirmed file once', (t) => {
+  const dir = makeTempDir();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const step = (name, status, lines, error) => ({
+    type: 'CORTEX_STEP_TYPE_CODE_ACTION', status, error,
+    codeAction: {
+      actionSpec: { editFile: { path: { absoluteUri: pathToFileURL(join(dir, name)).href } } },
+      actionResult: { edit: { diff: { unifiedDiff: { lines } } } },
     },
-    { settingsPath, themeConfigPath }
-  );
+  });
+  const diff = [{ type: 'UNIFIED_DIFF_LINE_TYPE_INSERT', text: 'confirmed change' }];
+  const { files, diffMap } = collectConversationEdits([
+    step('pending.js', 'CORTEX_STEP_STATUS_PENDING', diff),
+    step('cancelled.js', 6, diff),
+    step('failed.js', 3, diff, { message: 'failed' }),
+    step('unknown.js', undefined, []),
+    step('confirmed.js', 'CORTEX_STEP_STATUS_DONE', diff),
+    step('confirmed.js', undefined, diff),
+  ]);
+  assert.deepEqual(files.map(({ name, editCount }) => [name, editCount]), [['confirmed.js', 2]]);
+  assert.deepEqual([...diffMap.values()], [[{ type: 'add', text: 'confirmed change' }]]);
+});
 
-  assert.equal(updated.themePatch.installed, true);
-  assert.equal(updated.themePatch.config.preset, 'morandi');
-  assert.equal(updated.themePatch.config.installedLocale, 'en');
-  assert.equal(updated.themePatch.config.modules.i18n, false);
-  assert.equal(updated.themePatch.config.userModules.quotaBar, false);
-  assert.equal(updated.themePatch.config.userModules.clawdMascot, true);
-  assert.equal(updated.themePatch.config.userModules.soundAlerts, false);
-  assert.deepEqual(updated.themePatch.config.turnTiming, { enabled: true, format: 'YYYY/MM/DD hh:mm A' });
-  const disabled = updateSettings({ themePatch: { turnTiming: { enabled: false, format: 'A'.repeat(65) } } }, { settingsPath, themeConfigPath });
-  assert.deepEqual(disabled.themePatch.config.turnTiming, { enabled: false, format: 'YYYY/MM/DD hh:mm A' });
-
-  const rawTheme = JSON.parse(readFileSync(themeConfigPath, 'utf8'));
-  assert.equal(rawTheme.contextLimit, 256000);
-  assert.deepEqual(rawTheme.themeVars, { '--custom': '1px' });
-  assert.equal(rawTheme.modules.quotaBar, false);
-  assert.equal(rawTheme.modules.clawdMascot, true);
-  assert.equal(rawTheme.modules.soundAlerts, false);
-
-  const presetUpdated = updateSettings(
-    { themePatch: { preset: 'claude-desktop-purewhite', darkPreset: 'onyx' } },
-    { settingsPath, themeConfigPath }
-  );
-  assert.equal(presetUpdated.themePatch.config.preset, 'claude-desktop-purewhite');
-  assert.equal(presetUpdated.themePatch.config.darkPreset, 'onyx');
-
-  const presetIgnored = updateSettings(
-    { themePatch: { preset: 'onyx', darkPreset: 'morandi' } },
-    { settingsPath, themeConfigPath }
-  );
-  assert.equal(presetIgnored.themePatch.config.preset, 'claude-desktop-purewhite');
-  assert.equal(presetIgnored.themePatch.config.darkPreset, 'onyx');
-
-  const cursorUpdated = updateSettings(
-    { themePatch: { preset: 'cursor' } },
-    { settingsPath, themeConfigPath }
-  );
-  assert.equal(cursorUpdated.themePatch.config.preset, 'cursor');
-
-  const notionUpdated = updateSettings(
-    { themePatch: { preset: 'notion' } },
-    { settingsPath, themeConfigPath }
-  );
-  assert.equal(notionUpdated.themePatch.config.preset, 'notion');
-
-  const appleUpdated = updateSettings(
-    { themePatch: { preset: 'apple' } },
-    { settingsPath, themeConfigPath }
-  );
-  assert.equal(appleUpdated.themePatch.config.preset, 'apple');
+test('a preview fallback identifies the Git working tree rather than an Agent edit', async (t) => {
+  const dir = makeTempDir();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+  git('init');
+  const target = join(dir, 'example.js');
+  writeFileSync(target, 'before\n');
+  git('add', '--', 'example.js');
+  writeFileSync(target, 'after\n');
+  const preview = await getFilePreview({ filePath: target, conversationId: 'unrelated-session' });
+  assert.equal(preview.diffSource, 'working-tree');
+  assert.ok(preview.diffLines.some(line => line.type === 'add' && line.text === 'after'));
+  git('add', '--', 'example.js');
+  const staged = await getFilePreview({ filePath: target, staged: true });
+  assert.equal(staged.diffSource, 'git-index');
+  assert.ok(staged.diffLines.some(line => line.type === 'add' && line.text === 'after'));
 });
 
 test('goalsFromSections formats active and completed goal items cleanly', () => {
@@ -221,7 +203,7 @@ test('buildCustomAssets generates valid full and subset bundles', (t) => {
   });
 
   const fullRes = buildCustomAssets({ modules: ['all'], outDir: outAll });
-  assert.deepEqual(fullRes.modules, ['quota-bar', 'clawd-mascot', 'i18n-supplement', 'sidebar-bridge', 'turn-timing', 'sound-alerts']);
+  assert.deepEqual(fullRes.modules, ['quota-bar', 'clawd-mascot', 'i18n-supplement', 'sidebar-bridge', 'turn-timing', 'turn-activity', 'sound-alerts']);
   assert.equal(existsSync(fullRes.jsPath), true);
   assert.equal(existsSync(fullRes.cssPath), true);
 
@@ -230,6 +212,8 @@ test('buildCustomAssets generates valid full and subset bundles', (t) => {
   assert.match(fullJs, /__AG_PLUGIN_CLAWD_MASCOT_START__/);
   assert.match(fullJs, /__AG_PLUGIN_CLAUDE_SIDEBAR_ENTRY_START__/);
   assert.match(fullJs, /__AG_PLUGIN_TURN_TIMING_START__/);
+  assert.match(fullJs, /__AG_PLUGIN_TURN_ACTIVITY_MODEL_START__[\s\S]*__AG_PLUGIN_TURN_ACTIVITY_START__/);
+  assert.match(readFileSync(fullRes.cssPath, 'utf8'), /__AG_PLUGIN_TURN_ACTIVITY_CSS_START__/);
   assert.match(fullJs, /__AG_PLUGIN_SOUND_ALERTS_START__/);
 
   const subRes = buildCustomAssets({ modules: ['quota-bar'], outDir: outSub });

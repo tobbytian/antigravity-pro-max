@@ -14,6 +14,7 @@ export const MODULE_ORDER = [
   'i18n-supplement',
   'sidebar-bridge',
   'turn-timing',
+  'turn-activity',
   'sound-alerts',
 ];
 
@@ -37,6 +38,10 @@ export const MODULE_REGISTRY = {
   'turn-timing': {
     js: ['modules/turn-timing/turn-timing.js'],
     css: ['modules/turn-timing/turn-timing.css'],
+  },
+  'turn-activity': {
+    js: ['modules/turn-activity/turn-activity-model.js', 'modules/turn-activity/turn-activity.js'],
+    css: ['modules/turn-activity/turn-activity.css'],
   },
   'sound-alerts': {
     js: ['modules/sound-alerts/sound-alerts.js'],

@@ -1470,6 +1470,19 @@
     const qbCard = qbThemeRow ? qbThemeRow.parentElement : null;
     if (!qbCard) return false;
 
+    const modalRoot = qbCard.closest('.settings-modal-container') || qbCard.parentElement || qbCard;
+    const quotaSlot =
+      qbCard.parentElement?.querySelector('[data-ag-workbench-quota-slot="1"]') ||
+      modalRoot?.querySelector('[data-ag-workbench-quota-slot="1"]');
+    const mountTarget = quotaSlot || qbCard;
+    const attachSubRow = (el) => {
+      if (quotaSlot) el.classList.add('ag-workbench-subrow');
+      else el.classList.remove('ag-workbench-subrow');
+      if (el.parentElement !== mountTarget) {
+        mountTarget.appendChild(el);
+      }
+    };
+
     const sampleBtn = group.querySelector('button[data-ag-native-theme-slot="light"]') || group.querySelector('button');
     const btnClassName = sampleBtn ? sampleBtn.className : '';
     const rowClassName =
@@ -1535,9 +1548,10 @@
       return row;
     };
 
-    if (!qbCard.querySelector('[data-ag-quota-style-row="1"]')) {
+    let styleRow = modalRoot.querySelector('[data-ag-quota-style-row="1"]');
+    if (!styleRow) {
       const curStyle = getStylePref();
-      const styleRow = mkSegRow(
+      styleRow = mkSegRow(
         'data-ag-quota-style-row',
         'data-ag-quota-style-row-label',
         'data-ag-quota-style-group',
@@ -1564,12 +1578,13 @@
           setQuotaBarPrefs({ style: val }, true);
         }
       );
-      qbCard.appendChild(styleRow);
     }
+    attachSubRow(styleRow);
 
-    if (!qbCard.querySelector('[data-ag-quota-click-row="1"]')) {
+    let clickRow = modalRoot.querySelector('[data-ag-quota-click-row="1"]');
+    if (!clickRow) {
       const curClick = getClickPref();
-      const clickRow = mkSegRow(
+      clickRow = mkSegRow(
         'data-ag-quota-click-row',
         'data-ag-quota-click-row-label',
         'data-ag-quota-click-group',
@@ -1596,12 +1611,13 @@
           setQuotaBarPrefs({ click: val }, true);
         }
       );
-      qbCard.appendChild(clickRow);
     }
+    attachSubRow(clickRow);
 
-    if (!qbCard.querySelector('[data-ag-quota-reset5h-row="1"]')) {
+    let reset5hRow = modalRoot.querySelector('[data-ag-quota-reset5h-row="1"]');
+    if (!reset5hRow) {
       const curReset5h = getReset5hPref();
-      const reset5hRow = document.createElement('div');
+      reset5hRow = document.createElement('div');
       reset5hRow.setAttribute('data-ag-quota-reset5h-row', '1');
       reset5hRow.setAttribute('data-ag-quota-ui', '1');
       reset5hRow.className = rowClassName;
@@ -1642,8 +1658,8 @@
 
       reset5hRow.appendChild(leftCol);
       reset5hRow.appendChild(rightCol);
-      qbCard.appendChild(reset5hRow);
     }
+    attachSubRow(reset5hRow);
 
     syncAppearanceQuotaSettingsRows();
     return true;

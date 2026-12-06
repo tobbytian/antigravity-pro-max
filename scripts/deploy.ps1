@@ -22,7 +22,8 @@ param(
     [switch]$Interactive,
     [switch]$SyncOnly,
     [switch]$SkipFonts,
-    [switch]$SkipVerify
+    [switch]$SkipVerify,
+    [string]$AntigravityPath = ''
 )
 
 $ErrorActionPreference = "Stop"
@@ -72,9 +73,125 @@ function Merge-AgentRuleBlocks {
     return $result.TrimEnd() + "`n"
 }
 
+function Find-AntigravityExe {
+    param([string]$ExplicitPath = '')
+
+    function Resolve-ExeCandidate([string]$raw) {
+        if (-not $raw) { return $null }
+        $clean = $raw.Trim().Trim('"')
+        if ($clean -match ',\d+$') { $clean = $clean -replace ',\d+$', '' }
+        if (Test-Path -LiteralPath $clean -PathType Leaf) {
+            $leaf = [IO.Path]::GetFileName($clean)
+            if ($leaf -ieq 'Antigravity.exe' -or $leaf -ieq 'Antigravity - Insiders.exe') { return $clean }
+        }
+        if (Test-Path -LiteralPath $clean -PathType Container) {
+            foreach ($name in @('Antigravity.exe', 'Antigravity - Insiders.exe')) {
+                $p = Join-Path $clean $name
+                if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
+            }
+        }
+        return $null
+    }
+
+    foreach ($cand in @($ExplicitPath, $env:ANTIGRAVITY_EXE, $env:ANTIGRAVITY_DIR)) {
+        $hit = Resolve-ExeCandidate $cand
+        if ($hit) { return $hit }
+    }
+
+    try {
+        $procs = Get-CimInstance Win32_Process -Filter "Name = 'Antigravity.exe' OR Name = 'Antigravity - Insiders.exe'" -ErrorAction SilentlyContinue
+        foreach ($p in $procs) {
+            $hit = Resolve-ExeCandidate $p.ExecutablePath
+            if ($hit) { return $hit }
+        }
+    } catch {}
+
+    $regPaths = @(
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    )
+    foreach ($rp in $regPaths) {
+        $items = Get-ItemProperty -Path $rp -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Antigravity*' }
+        foreach ($item in $items) {
+            foreach ($val in @($item.InstallLocation, $item.DisplayIcon)) {
+                $hit = Resolve-ExeCandidate $val
+                if ($hit) { return $hit }
+            }
+        }
+    }
+    foreach ($ak in @(
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\Antigravity.exe',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\Antigravity.exe'
+    )) {
+        $ap = Get-ItemProperty -Path $ak -ErrorAction SilentlyContinue
+        if ($ap) {
+            $hit = Resolve-ExeCandidate $ap.'(default)'
+            if ($hit) { return $hit }
+        }
+    }
+
+    try {
+        $wsh = New-Object -ComObject WScript.Shell
+        $lnkDirs = @(
+            @{ dir = [Environment]::GetFolderPath('Desktop'); rec = $false },
+            @{ dir = [Environment]::GetFolderPath('CommonDesktopDirectory'); rec = $false },
+            @{ dir = (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'); rec = $true },
+            @{ dir = (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'); rec = $true },
+            @{ dir = (Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'); rec = $false }
+        )
+        foreach ($spec in $lnkDirs) {
+            if (-not $spec.dir -or -not (Test-Path -LiteralPath $spec.dir)) { continue }
+            $lnks = if ($spec.rec) {
+                Get-ChildItem -LiteralPath $spec.dir -Filter '*.lnk' -File -Recurse -Depth 2 -ErrorAction SilentlyContinue
+            } else {
+                Get-ChildItem -LiteralPath $spec.dir -Filter '*.lnk' -File -ErrorAction SilentlyContinue
+            }
+            foreach ($lnk in $lnks) {
+                try {
+                    $sc = $wsh.CreateShortcut($lnk.FullName)
+                    $hit = Resolve-ExeCandidate $sc.TargetPath
+                    if ($hit) { return $hit }
+                } catch {}
+            }
+        }
+    } catch {}
+
+    foreach ($cmdName in @('antigravity', 'antigravity.cmd')) {
+        $cmd = Get-Command $cmdName -ErrorAction SilentlyContinue
+        if ($cmd -and $cmd.Source) {
+            $binDir = Split-Path -Parent $cmd.Source
+            foreach ($d in @($binDir, (Split-Path -Parent $binDir))) {
+                $hit = Resolve-ExeCandidate $d
+                if ($hit) { return $hit }
+            }
+        }
+    }
+
+    $progFilesX86 = ${env:ProgramFiles(x86)}
+    foreach ($std in @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity\Antigravity.exe'),
+        (Join-Path $env:ProgramFiles 'Antigravity\Antigravity.exe'),
+        $(if ($progFilesX86) { Join-Path $progFilesX86 'Antigravity\Antigravity.exe' }),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity - Insiders\Antigravity - Insiders.exe'),
+        (Join-Path $env:ProgramFiles 'Antigravity - Insiders\Antigravity - Insiders.exe')
+    )) {
+        $hit = Resolve-ExeCandidate $std
+        if ($hit) { return $hit }
+    }
+    return $null
+}
+
 Write-Host "=== Anti-Pro-Max Windows Installer ===" -ForegroundColor Cyan
 Write-Host "Source : $RepoRoot"
-Write-Host "Target : $GeminiRoot`n"
+Write-Host "Target : $GeminiRoot"
+$detectedAntigravityExe = Find-AntigravityExe -ExplicitPath $AntigravityPath
+if ($detectedAntigravityExe) {
+    $env:ANTIGRAVITY_EXE = $detectedAntigravityExe
+    Write-Host "Host   : $detectedAntigravityExe`n" -ForegroundColor Green
+} else {
+    Write-Host "Host   : Not auto-detected (will still install to ~/.gemini; pass -AntigravityPath if portable)`n" -ForegroundColor Yellow
+}
 
 # 1. Node.js check
 $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
@@ -194,7 +311,7 @@ Write-Host "`nPlan: Preset=$Preset, Locale=$Locale, ThemePatch=$installThemePatc
 # 2. Build modular custom.{js,css} if Theme Patch is enabled
 $themeSrc = Join-Path $RepoRoot "theme-patch"
 if ($installThemePatch) {
-    $selectedCustomMods = @('turn-timing')
+    $selectedCustomMods = @('turn-timing', 'turn-activity')
     if ($enableQuotaBar)    { $selectedCustomMods += 'quota-bar' }
     if ($enableClawd)       { $selectedCustomMods += 'clawd-mascot' }
     if ($enableI18n)        { $selectedCustomMods += 'i18n-supplement' }
@@ -299,6 +416,9 @@ if ($installThemePatch) {
                 $cfgObj.userModules.soundAlerts = [bool]$enableSoundAlerts
             }
         }
+    }
+    if ($detectedAntigravityExe) {
+        $cfgObj | Add-Member -NotePropertyName 'antigravityExe' -NotePropertyValue $detectedAntigravityExe -Force
     }
     $cfgJson = ($cfgObj | ConvertTo-Json -Depth 6) + "`n"
     [System.IO.File]::WriteAllText($installedConfigPath, $cfgJson, $Utf8NoBom)

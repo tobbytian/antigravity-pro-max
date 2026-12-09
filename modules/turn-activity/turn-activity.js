@@ -743,6 +743,7 @@
       const entry = ensureSummary(response, key, groups);
       seen.add(response);
       setAttr(entry.button, 'aria-expanded', String(open));
+      setAttr(entry.button, 'data-ag-turn-running', turn.running ? '1' : '0');
       field(entry.caption, caption);
       field(entry.age, turn.running && Number.isFinite(turn.sentAt) ? elapsed(Date.now() - turn.sentAt) : '');
       field(entry.added, !turn.running && patch ? `+${patch.added}` : '');

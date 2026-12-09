@@ -13,6 +13,8 @@
   height: 72px;
   pointer-events: none;
   user-select: none;
+  transform: scale(0.84);
+  transform-origin: bottom right;
   transition: opacity 120ms ease;
 }
 .ag-cs-crab:not([data-ready]) {
@@ -89,5 +91,9 @@ div:has(> [data-testid="interaction-takeover-card"]):has(~ * [data-testid="agent
   margin-bottom: 46px !important;
   position: relative !important;
   z-index: 12 !important;
+}
+
+body:has(.ag-cs-crab[data-ready]) [data-testid="conversation-view"] [data-testid="agent-response"]:last-of-type {
+  padding-bottom: 44px !important;
 }
 /* __AG_PLUGIN_CLAWD_MASCOT_END__ */

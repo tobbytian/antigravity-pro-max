@@ -382,6 +382,13 @@ html[data-ag-custom-font-size="true"] :is([data-markdown-root], [data-testid="us
   font-size: var(--ag-chat-font-size) !important;
 }
 
+html[data-ag-prose-serif="off"] :is([data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .select-text:not([role="dialog"] *), .prose, .markdown, article),
+html[data-ag-prose-serif="off"] :is([data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .select-text:not([role="dialog"] *), .prose, .markdown, article) :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th) {
+  font-family: var(--font-sans) !important;
+  font-variation-settings: normal !important;
+  letter-spacing: normal !important;
+}
+
 /* 3. 代码、终端、diff 查看器、文件名与 2.33.0+/2.34.0+ 行内文件胶囊（.inline-pill[data-uri]）：Anthropic Mono + Sarasa Mono（无末尾 * 通配符，隔离 wdth:92 与 .select-text 衬线误覆写） */
 code, pre, kbd, samp, .font-mono, [class*="language-"], .monaco-editor, .xterm, pre .select-text, [class*="group/file-title"], [class*="group/file-title"] .select-text, [class*="file-title"], [class*="file-path"], [data-path], [data-file-path], [data-uri^="file:"], [data-uri^="vscode-"], a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], :is([data-uri^="file:"], [data-uri^="vscode-"], a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"]) .select-text, :is([data-markdown-root], .select-text) :is(code, pre, kbd, samp, .font-mono) {
   font-family: var(--font-mono) !important;
@@ -418,6 +425,12 @@ div[contenteditable="true"] :is(p, span, div),
 
 html[data-ag-os="win32"] :is(div[contenteditable="true"], textarea, div[contenteditable="true"] :is(p, span, div), [data-lexical-editor="true"], [data-lexical-editor="true"] :is(p, span, div), [data-lexical-editor="true"] ~ p.pointer-events-none, :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"]) div:has(> [data-lexical-editor="true"]) > p.pointer-events-none, [data-composer], .ProseMirror, .ProseMirror :is(p, span)) {
   font-family: 'Sarasa Mono Slab SC', 'Anthropic Mono', 'Anthropic Mono Web', ui-monospace, 'Microsoft YaHei UI', 'Microsoft YaHei', monospace !important;
+}
+
+html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) :is(div[contenteditable="true"], textarea, div[contenteditable="true"] :is(p, span, div), [data-lexical-editor="true"], [data-lexical-editor="true"] :is(p, span, div), [data-lexical-editor="true"] ~ p.pointer-events-none, :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"]) div:has(> [data-lexical-editor="true"]) > p.pointer-events-none, [data-composer], .ProseMirror, .ProseMirror :is(p, span)),
+html[data-ag-dark-preset="claude-warm"][data-ag-theme-mode="dark"] :is(div[contenteditable="true"], textarea, div[contenteditable="true"] :is(p, span, div), [data-lexical-editor="true"], [data-lexical-editor="true"] :is(p, span, div), [data-lexical-editor="true"] ~ p.pointer-events-none, :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"]) div:has(> [data-lexical-editor="true"]) > p.pointer-events-none, [data-composer], .ProseMirror, .ProseMirror :is(p, span)),
+html[data-ag-dark-preset="claude-warm"] body.dark :is(div[contenteditable="true"], textarea, div[contenteditable="true"] :is(p, span, div), [data-lexical-editor="true"], [data-lexical-editor="true"] :is(p, span, div), [data-lexical-editor="true"] ~ p.pointer-events-none, :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"]) div:has(> [data-lexical-editor="true"]) > p.pointer-events-none, [data-composer], .ProseMirror, .ProseMirror :is(p, span)) {
+  font-family: var(--font-sans) !important;
 }
 
 :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"]) [data-lexical-editor="true"],
@@ -487,6 +500,21 @@ html[data-ag-wax-seal="off"] :is(#antigravity\.agentSidePanelInputBox, [id="anti
   --ag-composer-bw: 1px;
   border: 1px solid var(--ag-seal-off-border, rgba(31, 30, 29, 0.18)) !important;
   box-shadow: none !important;
+}
+
+html[data-ag-wax-seal="off"][data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"], .surface-composer, .surface-composer.bg-card-border) {
+  border: 1px solid rgba(31, 30, 29, 0.14) !important;
+  box-shadow: 0 2px 10px -2px rgba(20, 20, 19, 0.06) !important;
+}
+
+html[data-ag-wax-seal="off"][data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"], .surface-composer, .surface-composer.bg-card-border):hover:not(:focus-within) {
+  border-color: rgba(31, 30, 29, 0.20) !important;
+  box-shadow: 0 2px 10px -2px rgba(20, 20, 19, 0.07) !important;
+}
+
+html[data-ag-wax-seal="off"][data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"], .surface-composer, .surface-composer.bg-card-border):focus-within {
+  border-color: rgba(31, 30, 29, 0.28) !important;
+  box-shadow: 0 4px 16px -4px rgba(20, 20, 19, 0.10) !important;
 }
 
 /* 输入框内部卡片：彻底清空内层独立描边与内阴影，与外框融合为单一视觉层 */
@@ -596,6 +624,31 @@ html:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark) #antigrav
   color: #FFFFFF !important;
   fill: #FFFFFF !important;
   text-shadow: none !important;
+}
+
+#antigravity\.agentSidePanelInputBox :is(button[data-testid="send-button"], .agy-send-button):is(:disabled, [aria-disabled="true"]),
+:is(button[data-testid="send-button"], .agy-send-button):is(:disabled, [aria-disabled="true"]) {
+  background-color: rgba(31, 30, 29, 0.08) !important;
+  border-color: rgba(31, 30, 29, 0.09) !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+}
+
+#antigravity\.agentSidePanelInputBox :is(button[data-testid="send-button"], .agy-send-button):is(:disabled, [aria-disabled="true"]) :is(span, svg, path),
+:is(button[data-testid="send-button"], .agy-send-button):is(:disabled, [aria-disabled="true"]) :is(span, svg, path) {
+  color: rgba(31, 30, 29, 0.36) !important;
+  fill: rgba(31, 30, 29, 0.36) !important;
+}
+
+:is(html[data-ag-theme-mode="dark"] body, body.dark, body.theme-dark) :is(button[data-testid="send-button"], .agy-send-button):is(:disabled, [aria-disabled="true"]) {
+  background-color: rgba(243, 240, 228, 0.10) !important;
+  border-color: rgba(243, 240, 228, 0.10) !important;
+  box-shadow: none !important;
+}
+
+:is(html[data-ag-theme-mode="dark"] body, body.dark, body.theme-dark) :is(button[data-testid="send-button"], .agy-send-button):is(:disabled, [aria-disabled="true"]) :is(span, svg, path) {
+  color: rgba(243, 240, 228, 0.36) !important;
+  fill: rgba(243, 240, 228, 0.36) !important;
 }
 
 /* 搜索栏聚焦单圈几何（显式排除 checkbox/radio/range，兼容已汉化 placeholder，保护无障碍键盘焦点可见性） */
@@ -1135,29 +1188,29 @@ html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dar
   --nux-focus-ring: rgba(217, 119, 87, 0.24) !important;
   --focus-ring-color: rgba(217, 119, 87, 0.18) !important;
   --editor-selection-background: rgba(217, 119, 87, 0.34) !important;
-  --background: #FCFCFB !important;
-  --content: #FCFCFB !important;
-  --foreground: #1F1E1D !important;
-  --sidebar: #F7F5F0 !important;
-  --shell: #F7F5F0 !important;
-  --sidebar-secondary: #ECE9E1 !important;
-  --sidebar-muted: #F2EFE7 !important;
-  --sidebar-border: rgba(0, 0, 0, 0.35) !important;
-  --border: rgba(0, 0, 0, 0.38) !important;
-  --vscode-sideBar-background: #F7F5F0 !important;
+  --background: #FAF9F5 !important;
+  --content: #FAF9F5 !important;
+  --foreground: #141413 !important;
+  --sidebar: #F5F4EE !important;
+  --shell: #F5F4EE !important;
+  --sidebar-secondary: #ECEAE2 !important;
+  --sidebar-muted: #F0EEE7 !important;
+  --sidebar-border: rgba(31, 30, 29, 0.11) !important;
+  --border: rgba(31, 30, 29, 0.13) !important;
+  --vscode-sideBar-background: #F5F4EE !important;
   --card: #FFFFFF !important;
-  --card-border: rgba(0, 0, 0, 0.35) !important;
-  --card-edge: rgba(0, 0, 0, 0.35) !important;
-  --sash-line: rgba(0, 0, 0, 0.35) !important;
-  --secondary-foreground: #0A0A0A !important;
-  --muted-foreground: #1A1A1A !important;
-  --onyx-frame: #ECE9E1 !important;
-  --onyx-well: #F7F5F0 !important;
+  --card-border: rgba(31, 30, 29, 0.12) !important;
+  --card-edge: rgba(31, 30, 29, 0.12) !important;
+  --sash-line: rgba(31, 30, 29, 0.11) !important;
+  --secondary-foreground: #2E2D2A !important;
+  --muted-foreground: #6B6860 !important;
+  --onyx-frame: #ECEAE2 !important;
+  --onyx-well: #F5F4EE !important;
   --onyx-raised: #FFFFFF !important;
-  --onyx-selected: #ECE9E1 !important;
+  --onyx-selected: #ECEAE2 !important;
   --onyx-key: #FFFFFF !important;
-  --glass: #F9F7F2 !important;
-  --glass-border: rgba(0, 0, 0, 0.35) !important;
+  --glass: #F7F6F0 !important;
+  --glass-border: rgba(31, 30, 29, 0.12) !important;
   --glass-highlight: transparent !important;
   --home-glow: transparent !important;
   --ag-composer-tray-bg: #F7EFE6;
@@ -1186,7 +1239,7 @@ html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dar
   --ag-sidebar-header-fg: #383533;
   --ag-sidebar-header-title-fg: #2C2B29;
   --ag-sidebar-selected-fg: #0A0A0A;
-  --ag-sidebar-muted-fg: #7A7670;
+  --ag-sidebar-muted-fg: #7A776F;
   --ag-menu-item-fg: #1F1E1D;
   --ag-menu-header-fg: #1A1A1A;
   --ag-dialog-title-fg: #1F1E1D;
@@ -1195,11 +1248,68 @@ html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dar
 }
 
 html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is(a[class*="inline-flex items-center"], .bg-sidebar a, .bg-sidebar button) {
-  border-color: rgba(0, 0, 0, 0.32) !important;
+  border-color: rgba(31, 30, 29, 0.11) !important;
 }
 
 html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dark) .bg-border {
-  background-color: rgba(0, 0, 0, 0.28) !important;
+  background-color: rgba(31, 30, 29, 0.11) !important;
+}
+
+html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dark) .agy-user-bubble {
+  background-color: #EFECE4 !important;
+  border: 1px solid rgba(31, 30, 29, 0.08) !important;
+  box-shadow: none !important;
+}
+
+html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .select-text, .prose, .markdown) :not(pre) > code {
+  background-color: rgba(31, 30, 29, 0.055) !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  padding: 0.1em 0.35em !important;
+  color: #262523 !important;
+}
+
+html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) blockquote {
+  border-inline-start: 2px solid rgba(31, 30, 29, 0.18) !important;
+  color: #5E5D59 !important;
+}
+
+html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) table {
+  border-collapse: collapse !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+
+html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) :is(thead, thead tr, th) {
+  background-color: transparent !important;
+  color: #5E5D59 !important;
+  font-weight: 500 !important;
+  border-top: 0 !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 1px solid rgba(31, 30, 29, 0.12) !important;
+}
+
+html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) td {
+  background-color: transparent !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 1px solid rgba(31, 30, 29, 0.08) !important;
+}
+
+html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is(.agy-sidebar-row, [data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"])[data-selected="true"] {
+  background-color: #EAE8E0 !important;
+  box-shadow: none !important;
+  border-radius: 8px !important;
+}
+
+html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"], .agy-sidebar-row) :is(time, [class*="text-muted"], [class*="tabular-nums"]) {
+  opacity: 0.42;
+  transition: opacity 140ms ease;
+}
+
+html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"], .agy-sidebar-row):hover :is(time, [class*="text-muted"], [class*="tabular-nums"]) {
+  opacity: 0.88;
 }
 
 /* Cursor 浅色预设：暖奶油纸 #F7F7F4 + 暖墨黑 #26251E + Cursor Orange #F54E00 + 1px 细线层次 */

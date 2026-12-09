@@ -41,10 +41,11 @@
 }
 
 html:is([data-ag-preset="absolutely"], [data-ag-preset="claude-desktop-purewhite"]):not([data-ag-theme-mode="dark"]) body:not(.dark) {
-  --ag-qb-card-bg: rgba(255, 255, 255, 0.72);
-  --ag-qb-card-hover-bg: rgba(255, 255, 255, 0.95);
-  --ag-qb-border: rgba(29, 28, 26, 0.11);
-  --ag-qb-border-hover: rgba(29, 28, 26, 0.22);
+  --ag-qb-card-bg: transparent;
+  --ag-qb-card-hover-bg: rgba(31, 30, 29, 0.045);
+  --ag-qb-border: rgba(31, 30, 29, 0.08);
+  --ag-qb-border-hover: rgba(31, 30, 29, 0.16);
+  --ag-qb-ok: #78746C;
   --ag-qb-text: #1D1C1A;
   --ag-qb-muted: #6B6760;
   --ag-qb-track: rgba(29, 28, 26, 0.1);
@@ -1167,6 +1168,8 @@ html[data-ag-preset="apple"] [role="switch"][data-ag-qb-reset5h-switch="1"][aria
   height: 72px;
   pointer-events: none;
   user-select: none;
+  transform: scale(0.84);
+  transform-origin: bottom right;
   transition: opacity 120ms ease;
 }
 .ag-cs-crab:not([data-ready]) {
@@ -1243,6 +1246,10 @@ div:has(> [data-testid="interaction-takeover-card"]):has(~ * [data-testid="agent
   margin-bottom: 46px !important;
   position: relative !important;
   z-index: 12 !important;
+}
+
+body:has(.ag-cs-crab[data-ready]) [data-testid="conversation-view"] [data-testid="agent-response"]:last-of-type {
+  padding-bottom: 44px !important;
 }
 /* __AG_PLUGIN_CLAWD_MASCOT_END__ */
 
@@ -1525,18 +1532,65 @@ button[data-ag-turn-activity-ui] [hidden] { display: none !important; }
   border: solid currentColor;
   border-width: 1.5px 1.5px 0 0;
   transform: rotate(45deg);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 [data-ag-turn-activity-ui][aria-expanded="true"] .ag-turn-activity-chevron { transform: translateY(-1px) rotate(135deg); }
 
 /* Keep the host's disclosure indent, row height, hover, and focus; group with a quiet divider. */
-[data-ag-turn-activity-container],
-[data-ag-turn-activity-row] { min-inline-size: 0; }
+[data-ag-turn-activity-container] { min-inline-size: 0; }
+[data-ag-turn-activity-row] { min-inline-size: 0; overflow: visible; }
 [data-ag-turn-activity-container] { margin-block-end: 10px; }
 [data-ag-turn-activity-row] + [data-ag-turn-activity-row] {
   border-block-start: 1px solid color-mix(in srgb, currentColor 11%, transparent);
 }
+[data-ag-turn-activity-row]:has(pre, [class~="group/terminal-card"], [data-ag-turn-activity-preview-scroll], [class*="border"][class*="rounded"]) + [data-ag-turn-activity-row],
+[data-ag-turn-activity-row] + [data-ag-turn-activity-row]:has(> [class~="group/terminal-card"], > [class*="border"][class*="rounded"]) {
+  border-block-start: 0;
+}
 
 /* Offset nested scroll viewports so main, list, and item preview tracks stay horizontally separated. */
+/* Expand detail lists naturally with the conversation flow so code/terminal cards always show their full frame;
+   only individual code/output previews keep their own internal scroll limit. */
+[data-ag-turn-activity-container],
+[data-ag-turn-activity-list-scroll],
+[data-ag-turn-activity-container] *:has([data-ag-turn-activity-row]),
+[data-ag-turn-activity-row] *:has([class~="group/terminal-card"]),
+[data-ag-turn-activity-row] div[style*="max-height"]:has(pre) {
+  max-height: none !important;
+  height: auto !important;
+  overflow-y: visible !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+[data-ag-turn-activity-container] {
+  padding-block-end: 4px;
+}
+:has(> [data-ag-turn-activity-container]),
+[data-ag-turn-activity-row] {
+  max-height: none !important;
+  height: auto !important;
+  overflow-y: visible !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+[data-ag-turn-activity-row] [class~="group/terminal-card"] {
+  max-height: none !important;
+  height: auto !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+[data-ag-turn-activity-row] [class~="group/terminal-card"] pre {
+  max-height: 360px !important;
+  overflow-y: auto !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+[data-ag-turn-activity-container] > .pointer-events-none[class*="gradient"],
+[data-ag-turn-activity-container] *:has([data-ag-turn-activity-row]) > .pointer-events-none[class*="gradient"],
+[data-ag-turn-activity-row] > .pointer-events-none[class*="gradient"],
+[data-ag-turn-activity-row] *:has([class~="group/terminal-card"]) > .pointer-events-none[class*="gradient"] {
+  display: none !important;
+}
 [data-ag-turn-activity-list-scroll] {
   min-inline-size: 0;
   min-block-size: 0;
@@ -1574,5 +1628,32 @@ button[data-ag-turn-activity-ui] [hidden] { display: none !important; }
 }
 [data-ag-turn-activity-row] [class~="group/terminal-card"] > .font-mono:has(> .absolute) > span.whitespace-pre-wrap.break-all {
   padding-inline-end: 24px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ag-ta-reveal {
+    from { opacity: 0; transform: translateY(-2px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes ag-ta-shimmer {
+    0% { background-position: 140% 0; }
+    100% { background-position: -40% 0; }
+  }
+  [data-ag-turn-activity-container],
+  [data-ag-turn-activity-spotlights]:not([hidden]) {
+    animation: ag-ta-reveal 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  button[data-ag-turn-activity-ui][data-ag-turn-running="1"] .ag-turn-activity-caption {
+    color: transparent;
+    background-image: linear-gradient(
+      105deg,
+      var(--muted-foreground, var(--foreground)) 35%,
+      var(--foreground, currentColor) 50%,
+      var(--muted-foreground, var(--foreground)) 65%
+    );
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    animation: ag-ta-shimmer 2.2s linear infinite;
+  }
 }
 /* __AG_PLUGIN_TURN_ACTIVITY_CSS_END__ */

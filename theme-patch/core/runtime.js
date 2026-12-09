@@ -121,6 +121,7 @@
       tokenAnalytics: true,
       googleFonts: true,
       composerWaxSeal: true,
+      proseSerif: false,
       contextMenu: true,
       deadlockHealer: true,
       coldBootHealer: true,
@@ -1175,6 +1176,7 @@
   }
 
   document.documentElement.setAttribute('data-ag-wax-seal', MODULES.composerWaxSeal === false ? 'off' : 'on');
+  document.documentElement.setAttribute('data-ag-prose-serif', MODULES.proseSerif === true ? 'on' : 'off');
   const detectedOs = DETECTED_OS;
   document.documentElement.setAttribute('data-ag-os', detectedOs);
   applyThemeVars(THEME_VARS, DARK_THEME_VARS);
@@ -1215,9 +1217,11 @@
     }
     if (off) {
       document.documentElement.setAttribute('data-ag-wax-seal', 'off');
+      document.documentElement.setAttribute('data-ag-prose-serif', 'off');
       document.documentElement.removeAttribute('data-ag-custom-font-size');
     } else {
       document.documentElement.setAttribute('data-ag-wax-seal', MODULES.composerWaxSeal === false ? 'off' : 'on');
+      document.documentElement.setAttribute('data-ag-prose-serif', MODULES.proseSerif === true ? 'on' : 'off');
       if (THEME_VARS && THEME_VARS['--ag-chat-font-size']) {
         document.documentElement.setAttribute('data-ag-custom-font-size', 'true');
       }
@@ -2360,6 +2364,9 @@
         title: 'Enhancements', quotaBar: 'Quota bar', clawdMascot: 'Desktop pet',
         clawdMascotMotion: 'Pet animation', soundAlerts: 'Background sound cues',
         turnActivity: 'Turn activity summary',
+        composerWaxSeal: 'Composer accent border',
+        metrics: 'Live throughput pill',
+        proseSerif: 'Serif message typography',
         turnTimingEnabled: 'Message time and turn duration', turnTimingFormat: 'Time format',
         system: 'Follow system', gentle: 'Gentle motion', always: 'Always animate',
         save: 'Save', formatHint: 'Use YYYY/YY, MM, DD, HH/hh, mm, ss and A. Put literal text in [brackets].',
@@ -2369,6 +2376,9 @@
         title: '界面增强', quotaBar: '配额条', clawdMascot: '桌宠',
         clawdMascotMotion: '桌宠动画', soundAlerts: '后台提示音增强',
         turnActivity: '轮次活动摘要',
+        composerWaxSeal: '输入框强调边框',
+        metrics: '实时速率胶囊',
+        proseSerif: '正文衬线排版',
         turnTimingEnabled: '消息时间与本轮用时', turnTimingFormat: '时间格式',
         system: '跟随系统', gentle: '轻动画', always: '始终播放',
         save: '保存', formatHint: '可用 YYYY/YY、MM、DD、HH/hh、mm、ss 和 A；用 [文字] 显示原文。',
@@ -3238,6 +3248,16 @@
           clearTimeout(workbenchPending.timer);
           workbenchPending = null;
           if (ok) workbenchValues[key] = confirmedValue;
+          if (ok && key === 'composerWaxSeal') {
+            MODULES.composerWaxSeal = confirmedValue;
+            document.documentElement?.setAttribute('data-ag-wax-seal', confirmedValue ? 'on' : 'off');
+          } else if (ok && key === 'metrics') {
+            MODULES.metrics = confirmedValue;
+            if (typeof ensureMetricsPill === 'function') ensureMetricsPill(true);
+          } else if (ok && key === 'proseSerif') {
+            MODULES.proseSerif = confirmedValue;
+            document.documentElement?.setAttribute('data-ag-prose-serif', confirmedValue ? 'on' : 'off');
+          }
           renderValues();
           if (workbenchPanel !== section) workbenchPanel?.renderWorkbenchValues?.();
           setStatus(getWorkbenchText()[ok ? 'saved' : 'failed']);
@@ -3324,6 +3344,9 @@
       }
       if (available.soundAlerts) addSwitch('soundAlerts');
       if (available.turnActivity) addSwitch('turnActivity');
+      if (available.composerWaxSeal) addSwitch('composerWaxSeal');
+      if (available.metrics) addSwitch('metrics');
+      if (available.proseSerif) addSwitch('proseSerif');
       if (available.turnTiming) {
         addSwitch('turnTimingEnabled');
         formatInput = document.createElement('input');

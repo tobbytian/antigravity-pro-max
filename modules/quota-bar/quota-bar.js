@@ -1834,7 +1834,19 @@
       document.getElementById(SIDEBAR_WRAP_ID)?.remove();
       return null;
     }
-    const parent = settingsBtn.parentElement;
+    let anchor = settingsBtn;
+    let parent = settingsBtn.parentElement;
+    if (parent && parent.parentElement && typeof window.getComputedStyle === 'function') {
+      const pStyle = window.getComputedStyle(parent);
+      if (pStyle.display.includes('flex') && (pStyle.flexDirection === 'row' || pStyle.flexDirection === 'row-reverse')) {
+        const gp = parent.parentElement;
+        const gpStyle = window.getComputedStyle(gp);
+        if (!gpStyle.display.includes('flex') || gpStyle.flexDirection.startsWith('column')) {
+          anchor = parent;
+          parent = gp;
+        }
+      }
+    }
     if (parent !== observedSidebarEl) {
       if (sidebarResizeObserver) {
         try {
@@ -1865,8 +1877,8 @@
       wrap.id = SIDEBAR_WRAP_ID;
       wrap.setAttribute('data-ag-quota-ui', '1');
     }
-    if (wrap.parentElement !== parent || wrap.nextElementSibling !== settingsBtn) {
-      parent.insertBefore(wrap, settingsBtn);
+    if (wrap.parentElement !== parent || wrap.nextElementSibling !== anchor) {
+      parent.insertBefore(wrap, anchor);
     }
     if (sidebarCompact) {
       wrap.setAttribute('data-compact', '1');

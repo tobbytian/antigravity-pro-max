@@ -1632,6 +1632,9 @@ function rebuildBundleIfNeeded(opts = {}) {
   const workbenchPreferences = readWorkbenchPreferences(userCfg);
   const rawModules = Object.assign({}, userCfg.features || {}, userCfg.modules || {});
   for (const key of ['quotaBar', 'clawdMascot', 'soundAlerts', 'turnActivity']) rawModules[key] = workbenchPreferences[key];
+  rawModules.composerWaxSeal = workbenchPreferences.composerWaxSeal;
+  rawModules.metrics = workbenchPreferences.metrics;
+  rawModules.proseSerif = workbenchPreferences.proseSerif;
   rawModules.clawdMascotMotion = workbenchPreferences.clawdMascotMotion;
   rawModules.turnTiming = {
     ...rawModules.turnTiming,
@@ -1647,6 +1650,7 @@ function rebuildBundleIfNeeded(opts = {}) {
       metrics: true,
       tokenAnalytics: true,
       composerWaxSeal: true,
+      proseSerif: false,
       contextMenu: true,
       deadlockHealer: true,
       coldBootHealer: true,
@@ -1855,6 +1859,9 @@ function rebuildBundleIfNeeded(opts = {}) {
       soundAlerts: customJs.includes('/* __AG_PLUGIN_SOUND_ALERTS_START__ */'),
       turnTiming: customJs.includes('/* __AG_PLUGIN_TURN_TIMING_START__ */'),
       turnActivity: customJs.includes('/* __AG_PLUGIN_TURN_ACTIVITY_START__ */'),
+      composerWaxSeal: true,
+      metrics: Boolean(DatabaseSync),
+      proseSerif: true,
     },
     config: {
       enabled,

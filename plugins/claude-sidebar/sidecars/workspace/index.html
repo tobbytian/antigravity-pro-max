@@ -40,15 +40,15 @@
     :root,
     :root[data-env-theme="light"] {
       color-scheme: light;
-      --env-panel-bg: #F7F5F0;
+      --env-panel-bg: #F5F4EE;
       --env-fg: #1F1E1D;
       --env-fg-strong: #0A0A0A;
       --env-muted: #5E5A53;
       --env-icon: #57534C;
       --env-divider: rgba(31, 30, 29, 0.10);
       --env-row-hover: rgba(31, 30, 29, 0.05);
-      --env-surface: #ECE9E1;
-      --env-surface-strong: #E4E0D6;
+      --env-surface: #ECEAE2;
+      --env-surface-strong: #E4E1D7;
       --env-card-bg: #FFFFFF;
       --env-btn-bg: #FFFFFF;
       --env-btn-hover: #ECE9E1;
@@ -500,8 +500,7 @@
       top: 0;
       z-index: 20;
       background: var(--env-panel-bg);
-      padding: 10px clamp(10px, 4vw, 14px) 8px;
-      border-bottom: 1px solid var(--env-divider);
+      padding: 10px clamp(10px, 4vw, 14px) 0;
     }
     .topbar-head {
       display: flex;
@@ -536,21 +535,22 @@
     .tab-bar {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 3px;
-      padding: 3px;
-      border-radius: var(--env-card-radius, 9px);
-      background: var(--env-glass-bg, var(--env-surface));
-      backdrop-filter: var(--env-glass-blur, none);
-      -webkit-backdrop-filter: var(--env-glass-blur, none);
-      border: 1px solid var(--env-divider);
+      gap: 2px;
+      padding: 0;
+      margin-top: 2px;
+      border-radius: 0;
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--env-divider);
     }
     .tab-btn {
       appearance: none;
+      position: relative;
       border: 0;
       background: transparent;
       color: var(--env-muted);
-      padding: 5px 4px;
-      border-radius: 6px;
+      padding: 6px 4px 7px;
+      border-radius: 0;
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
@@ -558,16 +558,16 @@
       align-items: center;
       justify-content: center;
       gap: 4px;
-      transition: background 0.14s ease, color 0.14s ease;
+      transition: color 0.14s ease;
       white-space: nowrap;
       min-width: 0;
     }
     .tab-btn:hover { color: var(--env-fg-strong); }
     .tab-btn.active {
-      background: var(--env-card-bg);
+      background: transparent;
       color: var(--env-fg-strong);
       font-weight: var(--env-heading-weight);
-      box-shadow: var(--env-tab-shadow, 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 0.5px var(--env-divider));
+      box-shadow: inset 0 -1.5px 0 var(--env-fg-strong);
     }
     .tab-badge {
       font-size: 10.5px;
@@ -739,7 +739,7 @@
     .health-badge { font-size: 11px; padding: 1px 6px; border-radius: 999px; font-weight: 600; }
     .health-badge.warn { background: var(--env-warn-bg); color: var(--env-warn-fg); }
     .health-badge.danger { background: var(--env-del-bg); color: var(--env-del-fg); }
-    .mode-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: var(--env-accent-soft); color: var(--env-accent); font-weight: 600; white-space: nowrap; }
+    .mode-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: var(--env-surface); border: 1px solid var(--env-divider); color: var(--env-muted); font-weight: 500; white-space: nowrap; }
 
     .ctx-subbox {
       margin-top: 7px;
@@ -783,7 +783,17 @@
     .kv-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--env-muted); padding: 1px 0; font-size: 12px; }
     .kv-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
     .kv-val { font-variant-numeric: tabular-nums; color: var(--env-fg); flex: none; }
-    .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .ctx-summary-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 5px; }
+    .ctx-summary-pct { color: var(--env-fg); font-weight: 500; font-variant-numeric: tabular-nums; }
+    .ctx-summary-cap { color: var(--env-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+    .kv-right { display: inline-flex; align-items: center; gap: 10px; flex: none; font-variant-numeric: tabular-nums; }
+    .kv-pct { color: var(--env-muted); min-width: 38px; text-align: right; font-size: 11.5px; }
+    .output-file-row { width: 100%; appearance: none; border: 0; background: transparent; color: var(--env-fg); display: flex; align-items: center; gap: 7px; padding: 4px 5px; border-radius: 6px; cursor: pointer; text-align: left; font-size: 12.5px; }
+    .output-file-row:hover { background: var(--env-row-hover); }
+    .output-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+    .output-more-btn { appearance: none; border: 0; background: transparent; color: var(--env-muted); font-size: 12px; padding: 4px 5px; margin-top: 2px; cursor: pointer; border-radius: 6px; }
+    .output-more-btn:hover { color: var(--env-fg-strong); background: var(--env-row-hover); }
+    .dot { display: inline-block; width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; }
     .ctx-footer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--env-divider); }
 
     /* Popover / inline boxes */
@@ -1224,6 +1234,10 @@
         </span>
       </button>
       <div class="drawer" id="ctx-drawer">
+        <div class="ctx-summary-row" id="ctx-summary-row" hidden>
+          <span class="ctx-summary-pct" id="ctx-summary-pct"></span>
+          <span class="ctx-summary-cap" id="ctx-summary-cap"></span>
+        </div>
         <div class="seg-bar" id="ctx-seg-bar"></div>
         <div class="kv-list" id="ctx-breakdown"></div>
         <div class="ctx-subbox" id="ctx-orchestrator-box" hidden></div>
@@ -1273,6 +1287,16 @@
         <span class="label-muted" id="goal-count"></span>
       </div>
       <ul class="overview-list" id="goal-list"></ul>
+    </section>
+
+    <div class="divider" id="outputs-divider" hidden></div>
+    <section class="section" id="sec-outputs" hidden>
+      <div class="section-header">
+        <span class="section-title" data-i18n="outputsTitle">Outputs</span>
+        <span class="label-muted" id="outputs-count"></span>
+      </div>
+      <div id="outputs-list"></div>
+      <button type="button" class="output-more-btn" id="btn-outputs-more" hidden></button>
     </section>
 
     <div class="divider"></div>
@@ -1514,6 +1538,7 @@
       agentFilesEmpty: 'No files modified in this conversation',
       reviewConversationEdits: 'Files changed in this conversation: {n}',
       reviewConversationAction: 'View changes',
+      outputsTitle: 'Outputs', ctxUsedLabel: 'Used {pct}%', showMoreFiles: 'Show more ({n})', showLessFiles: 'Show less',
       diffSourceAgentEdit: 'Last recorded Agent edit',
       diffSourceWorkingTree: 'Git working tree',
       diffSourceGitIndex: 'Staged Git changes',
@@ -1701,6 +1726,7 @@
       agentFilesEmpty: '此对话尚未修改文件',
       reviewConversationEdits: '本会话修改文件：{n}',
       reviewConversationAction: '查看变更',
+      outputsTitle: '输出', ctxUsedLabel: '已使用 {pct}%', showMoreFiles: '显示更多（{n}）', showLessFiles: '收起',
       diffSourceAgentEdit: '最近一次记录的 Agent 编辑',
       diffSourceWorkingTree: 'Git 工作区变更',
       diffSourceGitIndex: 'Git 暂存区变更',
@@ -1940,6 +1966,7 @@
   let workspaceUris = null;
   let state = null;
   let snapshotIsFresh = false;
+  let outputsExpanded = false;
   let renderedGoals = null;
   let workspaceOverride = (() => { try { return localStorage.getItem('claudeSidebar.ws') || ''; } catch { return ''; } })();
   let activeTab = (() => { try { return localStorage.getItem('claudeSidebar.tab') || 'overview'; } catch { return 'overview'; } })();
@@ -2175,18 +2202,22 @@
     }
 
     if (ctx.available && Array.isArray(ctx.segments) && ctx.segments.length > 0) {
+      $('ctx-summary-row').hidden = false;
+      $('ctx-summary-pct').textContent = t('ctxUsedLabel', { pct });
+      $('ctx-summary-cap').textContent = `${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens)}`;
       segBar.innerHTML = ctx.segments.map(s => `<div class="seg-slice" style="width:${Math.min(100, Math.max(0, Number(s.pct) || 0))}%;background:${SEG_COLORS[s.key] || SEG_COLORS.other};" title="${escapeHtml(segLabel(s.key))}: ${fmtTokens(s.tokens)}"></div>`).join('');
       const totalLabel = ctx.swarm?.totalMembers > 1
         ? `${ctx.swarm.isCoordinator ? t('curWindowCoord') : t('curWindow')} · ${ctx.modelName || t('modelLabel')}`
         : (ctx.modelName || t('totalLabel'));
       breakdown.innerHTML = ctx.segments.map(s => `<div class="kv-item">
         <span class="kv-left"><span class="dot" style="background:${SEG_COLORS[s.key] || SEG_COLORS.other};"></span>${escapeHtml(segLabel(s.key))}</span>
-        <span class="kv-val">${fmtTokens(s.tokens)}</span>
+        <span class="kv-right"><span class="kv-val">${fmtTokens(s.tokens)}</span><span class="kv-pct">${(Number(s.pct) || 0).toFixed(1)}%</span></span>
       </div>`).join('') + `<div class="kv-item" style="border-top:1px solid var(--env-divider);margin-top:4px;padding-top:5px;">
         <span class="kv-left" title="${escapeHtml(totalLabel)}">${escapeHtml(totalLabel)}</span>
         <span class="kv-val">${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens)}</span>
       </div>`;
     } else {
+      $('ctx-summary-row').hidden = true;
       segBar.innerHTML = '';
       breakdown.innerHTML = `<div class="empty-hint">${escapeHtml(t('noCtxStats'))}</div>`;
     }
@@ -2250,6 +2281,20 @@
     // Changes Tab
     const afList = matchesConversation && Array.isArray(data.agentFiles) ? data.agentFiles : [];
     const reviewCount = snapshotIsFresh ? afList.length : 0;
+    $('outputs-divider').hidden = reviewCount === 0;
+    $('sec-outputs').hidden = reviewCount === 0;
+    if (reviewCount > 0) {
+      $('outputs-count').textContent = String(reviewCount);
+      const visibleOutputs = afList.slice(0, outputsExpanded ? afList.length : 5);
+      $('outputs-list').innerHTML = visibleOutputs.map(f => `<button type="button" class="output-file-row" data-output-file="${escapeHtml(f.path)}" title="${escapeHtml(f.path)}"><span class="ico"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span><span class="output-file-name">${escapeHtml(f.name)}</span></button>`).join('');
+      const moreBtn = $('btn-outputs-more');
+      if (afList.length > 5) {
+        moreBtn.hidden = false;
+        moreBtn.textContent = outputsExpanded ? t('showLessFiles') : t('showMoreFiles', { n: afList.length - 5 });
+      } else {
+        moreBtn.hidden = true;
+      }
+    }
     $('review-conversation-edits').hidden = reviewCount === 0;
     $('review-conversation-label').textContent = reviewCount ? t('reviewConversationEdits', { n: reviewCount }) : '';
     const totalBadge = (ch.fileCount || 0) || afList.length;
@@ -2663,6 +2708,18 @@
     }
   });
 
+  $('outputs-list').addEventListener('click', (e) => {
+    const row = e.target.closest('.output-file-row');
+    if (!row) return;
+    const fp = row.getAttribute('data-output-file') || '';
+    if (fp) void openPreviewDrawer(fp, null, 'diff');
+  });
+
+  $('btn-outputs-more').addEventListener('click', () => {
+    outputsExpanded = !outputsExpanded;
+    if (state) render(state);
+  });
+
   // Branch picker
   $('row-branch').addEventListener('click', () => {
     if (!state?.changes?.isRepo) return;
@@ -2984,6 +3041,8 @@
     } catch (err) {
       snapshotIsFresh = false;
       $('review-conversation-edits').hidden = true;
+      $('outputs-divider').hidden = true;
+      $('sec-outputs').hidden = true;
       $('panel-status').textContent = state ? t('refreshFailedKeep') : t('refreshFailedInit');
       $('panel-status').hidden = false;
     } finally {

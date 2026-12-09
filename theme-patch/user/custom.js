@@ -1845,7 +1845,19 @@
       document.getElementById(SIDEBAR_WRAP_ID)?.remove();
       return null;
     }
-    const parent = settingsBtn.parentElement;
+    let anchor = settingsBtn;
+    let parent = settingsBtn.parentElement;
+    if (parent && parent.parentElement && typeof window.getComputedStyle === 'function') {
+      const pStyle = window.getComputedStyle(parent);
+      if (pStyle.display.includes('flex') && (pStyle.flexDirection === 'row' || pStyle.flexDirection === 'row-reverse')) {
+        const gp = parent.parentElement;
+        const gpStyle = window.getComputedStyle(gp);
+        if (!gpStyle.display.includes('flex') || gpStyle.flexDirection.startsWith('column')) {
+          anchor = parent;
+          parent = gp;
+        }
+      }
+    }
     if (parent !== observedSidebarEl) {
       if (sidebarResizeObserver) {
         try {
@@ -1876,8 +1888,8 @@
       wrap.id = SIDEBAR_WRAP_ID;
       wrap.setAttribute('data-ag-quota-ui', '1');
     }
-    if (wrap.parentElement !== parent || wrap.nextElementSibling !== settingsBtn) {
-      parent.insertBefore(wrap, settingsBtn);
+    if (wrap.parentElement !== parent || wrap.nextElementSibling !== anchor) {
+      parent.insertBefore(wrap, anchor);
     }
     if (sidebarCompact) {
       wrap.setAttribute('data-compact', '1');
@@ -6619,6 +6631,7 @@ const agTurnActivityModel = (() => {
       const entry = ensureSummary(response, key, groups);
       seen.add(response);
       setAttr(entry.button, 'aria-expanded', String(open));
+      setAttr(entry.button, 'data-ag-turn-running', turn.running ? '1' : '0');
       field(entry.caption, caption);
       field(entry.age, turn.running && Number.isFinite(turn.sentAt) ? elapsed(Date.now() - turn.sentAt) : '');
       field(entry.added, !turn.running && patch ? `+${patch.added}` : '');
@@ -6642,7 +6655,7 @@ const agTurnActivityModel = (() => {
         }
         if (button.getAttribute('aria-expanded') === 'true') {
           mark(button, USED);
-          if (body && button.matches(WORK_BUTTON)) mark(body, CONTAINER);
+          if (body) mark(body, CONTAINER);
           entry.attempted.delete(button);
         } else if (visible && !entry.attempted.has(button)) {
           entry.attempted.add(button);
@@ -6711,10 +6724,74 @@ const agTurnActivityModel = (() => {
       (target?.closest(VIEW) || node.matches(`${VIEW}, ${ATTENTION}`) || node.querySelector(`${VIEW}, ${ATTENTION}`)));
   }
 
+  function resetRowScrollTop(row) {
+    if (!row || !row.isConnected) return;
+    for (const el of row.querySelectorAll('pre, [data-ag-turn-activity-preview-scroll]')) {
+      if (typeof el.scrollTop === 'number' && el.scrollTop !== 0) el.scrollTop = 0;
+    }
+  }
+
+  function revealExpandedRow(row) {
+    if (disposed || !row || !row.isConnected) return;
+    resetRowScrollTop(row);
+    if (typeof row.scrollIntoView !== 'function') return;
+    const vh = Number(window.innerHeight) || Number(document.documentElement?.clientHeight) || 0;
+    const height = typeof row.getBoundingClientRect === 'function' ? Number(row.getBoundingClientRect()?.height) || 0 : 0;
+    const block = vh > 0 && height > vh * 0.85 ? 'start' : 'nearest';
+    try { row.scrollIntoView({ block, behavior: 'smooth' }); }
+    catch { row.scrollIntoView(block === 'start'); }
+  }
+
+  let revealTimer = null;
+  let revealTimerIsRaf = false;
+  let resetTimer = null;
+  let resetTimer2 = null;
+  function clearRevealTimers() {
+    if (revealTimer != null) {
+      if (revealTimerIsRaf && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(revealTimer);
+      else window.clearTimeout(revealTimer);
+      revealTimer = null;
+    }
+    if (resetTimer != null) {
+      window.clearTimeout(resetTimer);
+      resetTimer = null;
+    }
+    if (resetTimer2 != null) {
+      window.clearTimeout(resetTimer2);
+      resetTimer2 = null;
+    }
+  }
+  function onRowDisclosureClick(ev) {
+    const target = ev?.target?.nodeType === 1 ? ev.target : ev?.target?.parentElement;
+    const btn = target?.closest?.('[aria-expanded]');
+    if (!btn || btn.closest(UI)) return;
+    const row = btn.closest(`[${ROW}]`);
+    if (!row || btn.getAttribute('aria-expanded') !== 'false') return;
+    clearRevealTimers();
+    const check = () => {
+      revealTimer = null;
+      revealTimerIsRaf = false;
+      if (disposed || !row.isConnected) return;
+      if (btn.getAttribute('aria-expanded') !== 'false') {
+        revealExpandedRow(row);
+        resetTimer = window.setTimeout(() => { resetTimer = null; resetRowScrollTop(row); }, 80);
+        resetTimer2 = window.setTimeout(() => { resetTimer2 = null; resetRowScrollTop(row); }, 180);
+      }
+    };
+    if (typeof window.requestAnimationFrame === 'function') {
+      revealTimerIsRaf = true;
+      revealTimer = window.requestAnimationFrame(check);
+    } else {
+      revealTimerIsRaf = false;
+      revealTimer = window.setTimeout(check, 32);
+    }
+  }
+
   const observer = new MutationObserver(records => { if (records.some(relevant)) schedule(); });
   observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true,
     attributeFilter: ['aria-expanded', 'data-status', 'data-cascade-id', 'data-ag-lang'] });
   document.addEventListener('visibilitychange', schedule);
+  document.addEventListener('click', onRowDisclosureClick, true);
   const tick = window.setInterval(() => { if (runningVisible) schedule(); }, 1000);
   ctx?.onCleanup?.(() => {
     disposed = true;
@@ -6724,8 +6801,10 @@ const agTurnActivityModel = (() => {
       else window.clearTimeout(timer);
       timer = null;
     }
+    clearRevealTimers();
     window.clearInterval(tick);
     document.removeEventListener('visibilitychange', schedule);
+    document.removeEventListener('click', onRowDisclosureClick, true);
     closeLightbox();
     for (const ro of resizeObservers.values()) ro.disconnect();
     resizeObservers.clear();

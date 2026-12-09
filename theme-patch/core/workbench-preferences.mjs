@@ -1,10 +1,11 @@
 const MODULE_SWITCHES = ['quotaBar', 'clawdMascot', 'soundAlerts', 'turnActivity'];
+const CORE_SWITCHES = ['composerWaxSeal', 'metrics', 'proseSerif'];
 const MOTION_MODES = new Set(['system', 'gentle', 'always']);
 const DEFAULT_TIME_FORMAT = 'MM-DD HH:mm:ss';
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function normalizeValue(key, value) {
-  if (MODULE_SWITCHES.includes(key) || key === 'turnTimingEnabled') {
+  if (MODULE_SWITCHES.includes(key) || CORE_SWITCHES.includes(key) || key === 'turnTimingEnabled') {
     return typeof value === 'boolean' ? value : undefined;
   }
   if (key === 'clawdMascotMotion') return MOTION_MODES.has(value) ? value : undefined;
@@ -22,9 +23,14 @@ export function readWorkbenchPreferences(config) {
   ]));
   return {
     ...preferences,
+    composerWaxSeal: typeof modules.composerWaxSeal === 'boolean' ? modules.composerWaxSeal : true,
+    metrics: typeof modules.metrics === 'boolean'
+      ? modules.metrics
+      : (typeof modules.metricsCapsule === 'boolean' ? modules.metricsCapsule : true),
     clawdMascotMotion: normalizeValue('clawdMascotMotion', modules.clawdMascotMotion) ?? 'system',
     turnTimingEnabled: modules.turnTiming?.enabled === true,
     turnTimingFormat: normalizeValue('turnTimingFormat', modules.turnTiming?.format) ?? DEFAULT_TIME_FORMAT,
+    proseSerif: modules.proseSerif === true,
   };
 }
 
@@ -46,6 +52,11 @@ export function applyWorkbenchPreference(config, key, value) {
   if (MODULE_SWITCHES.includes(key)) {
     modules[key] = nextValue;
     next.userModules = { ...(isRecord(config.userModules) ? config.userModules : {}), [key]: nextValue };
+  } else if (CORE_SWITCHES.includes(key)) {
+    modules[key] = nextValue;
+    if (key === 'metrics' && Object.hasOwn(modules, 'metricsCapsule')) {
+      modules.metricsCapsule = nextValue;
+    }
   } else if (key === 'clawdMascotMotion') {
     modules.clawdMascotMotion = nextValue;
   } else {

@@ -33,12 +33,12 @@
   --ag-qb-compact-hover-bg: rgba(54, 49, 43, 0.065);
 }
 
-html:is([data-ag-preset="absolutely"], [data-ag-preset="claude-desktop-purewhite"]):not([data-ag-theme-mode="dark"]) body:not(.dark) {
+html:is([data-ag-preset="absolutely"], [data-ag-preset="claude-desktop-purewhite"], [data-ag-preset="claude-native"]):not([data-ag-theme-mode="dark"]) body:not(.dark) {
   --ag-qb-card-bg: transparent;
   --ag-qb-card-hover-bg: rgba(31, 30, 29, 0.045);
   --ag-qb-border: rgba(31, 30, 29, 0.08);
   --ag-qb-border-hover: rgba(31, 30, 29, 0.16);
-  --ag-qb-ok: #78746C;
+  --ag-qb-ok: #D97757;
   --ag-qb-text: #1D1C1A;
   --ag-qb-muted: #6B6760;
   --ag-qb-track: rgba(29, 28, 26, 0.1);
@@ -192,8 +192,8 @@ html[data-ag-preset="native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) {
 }
 
 :is(
-  html[data-ag-dark-preset="claude-warm"]:not([data-ag-preset="native"])[data-ag-theme-mode="dark"] body,
-  html[data-ag-dark-preset="claude-warm"]:not([data-ag-preset="native"]) body.dark
+  html:is([data-ag-dark-preset="claude-warm"], [data-ag-dark-preset="claude-native-dark"]):not([data-ag-preset="native"])[data-ag-theme-mode="dark"] body,
+  html:is([data-ag-dark-preset="claude-warm"], [data-ag-dark-preset="claude-native-dark"]):not([data-ag-preset="native"]) body.dark
 ) {
   --ag-qb-card-bg: rgba(236, 234, 228, 0.045);
   --ag-qb-card-hover-bg: rgba(236, 234, 228, 0.085);
@@ -203,7 +203,7 @@ html[data-ag-preset="native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) {
   --ag-qb-muted: #A39F98;
   --ag-qb-track: rgba(236, 234, 228, 0.12);
   --ag-qb-ring-track: rgba(236, 234, 228, 0.17);
-  --ag-qb-ok: #78B68B;
+  --ag-qb-ok: #D97757;
   --ag-qb-warn: #E2A856;
   --ag-qb-crit: #E0735C;
   --ag-qb-tt-bg: #262420;
@@ -1048,13 +1048,13 @@ body[data-agy-theme] [data-slot="toggle-group"][data-ag-quota-click-group="1"] >
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 1px 3px rgba(0, 0, 0, 0.36) !important;
 }
 
-html:not([data-ag-preset="native"]):not([data-ag-preset="absolutely"]):not([data-ag-preset="claude-desktop-purewhite"]):not([data-ag-preset="cursor"]):not([data-ag-preset="notion"]):not([data-ag-preset="apple"]) [data-slot="toggle-group"][data-ag-quota-style-group="1"] > button[data-ag-qb-opt-btn][aria-pressed="true"],
-html:not([data-ag-preset="native"]):not([data-ag-preset="absolutely"]):not([data-ag-preset="claude-desktop-purewhite"]):not([data-ag-preset="cursor"]):not([data-ag-preset="notion"]):not([data-ag-preset="apple"]) [data-slot="toggle-group"][data-ag-quota-click-group="1"] > button[data-ag-qb-opt-btn][aria-pressed="true"] {
+html:not([data-ag-preset="native"]):not([data-ag-preset="absolutely"]):not([data-ag-preset="claude-desktop-purewhite"]):not([data-ag-preset="claude-native"]):not([data-ag-preset="cursor"]):not([data-ag-preset="notion"]):not([data-ag-preset="apple"]) [data-slot="toggle-group"][data-ag-quota-style-group="1"] > button[data-ag-qb-opt-btn][aria-pressed="true"],
+html:not([data-ag-preset="native"]):not([data-ag-preset="absolutely"]):not([data-ag-preset="claude-desktop-purewhite"]):not([data-ag-preset="claude-native"]):not([data-ag-preset="cursor"]):not([data-ag-preset="notion"]):not([data-ag-preset="apple"]) [data-slot="toggle-group"][data-ag-quota-click-group="1"] > button[data-ag-qb-opt-btn][aria-pressed="true"] {
   color: #3F6E7A !important;
 }
 
-html:is([data-ag-preset="absolutely"], [data-ag-preset="claude-desktop-purewhite"]) [data-slot="toggle-group"][data-ag-quota-style-group="1"] > button[data-ag-qb-opt-btn][aria-pressed="true"],
-html:is([data-ag-preset="absolutely"], [data-ag-preset="claude-desktop-purewhite"]) [data-slot="toggle-group"][data-ag-quota-click-group="1"] > button[data-ag-qb-opt-btn][aria-pressed="true"] {
+html:is([data-ag-preset="absolutely"], [data-ag-preset="claude-desktop-purewhite"], [data-ag-preset="claude-native"]) [data-slot="toggle-group"][data-ag-quota-style-group="1"] > button[data-ag-qb-opt-btn][aria-pressed="true"],
+html:is([data-ag-preset="absolutely"], [data-ag-preset="claude-desktop-purewhite"], [data-ag-preset="claude-native"]) [data-slot="toggle-group"][data-ag-quota-click-group="1"] > button[data-ag-qb-opt-btn][aria-pressed="true"] {
   color: #D97757 !important;
 }
 
@@ -1115,7 +1115,7 @@ html[data-ag-preset="apple"] [data-slot="toggle-group"][data-ag-quota-click-grou
   border-color: #3F6E7A;
 }
 
-html:is([data-ag-preset="absolutely"], [data-ag-preset="claude-desktop-purewhite"]) [role="switch"][data-ag-qb-reset5h-switch="1"][aria-checked="true"] {
+html:is([data-ag-preset="absolutely"], [data-ag-preset="claude-desktop-purewhite"], [data-ag-preset="claude-native"]) [role="switch"][data-ag-qb-reset5h-switch="1"][aria-checked="true"] {
   background: #D97757;
   border-color: #D97757;
 }

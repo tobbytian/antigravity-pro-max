@@ -865,7 +865,11 @@
         syncSettingsRows();
         return;
       }
-      if (r.type === 'childList' && document.querySelector('.settings-modal-container')) {
+      if (r.type !== 'childList' || settingsTimer) continue;
+      // Only the settings panel can mount or replace the sound controls.
+      const modal = '.settings-modal-container';
+      if (r.target.closest?.(modal) || Array.prototype.some.call(r.addedNodes, node =>
+        node.nodeType === 1 && (node.matches(modal) || (node.firstElementChild && node.querySelector(modal))))) {
         scheduleSettingsSync();
         return;
       }

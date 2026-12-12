@@ -25,13 +25,18 @@
     "clawdMascot": true,
     "clawdMascotMotion": "system",
     "soundAlerts": true,
-    "turnActivity": true
+    "turnActivity": true,
+    "claudeMotion": true,
+    "composerPolish": true,
+    "serifVoice": false
   },
   "themeVars": {},
   "userModules": {
     "quotaBar": true,
     "clawdMascot": true,
     "soundAlerts": true,
-    "turnActivity": true
+    "turnActivity": true,
+    "claudeMotion": true,
+    "composerPolish": true
   }
 }

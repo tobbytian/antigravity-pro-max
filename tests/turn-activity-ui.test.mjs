@@ -11,7 +11,7 @@ const managed = 'data-ag-turn-activity-managed';
 const panel = 'data-ag-turn-activity-container';
 
 function mount({ running = true, trailingPlan = false, hostedNarration = false, answerInGroup = false, turnActivity = true, nowIso = '2026-12-05T09:00:19Z', toolMedia = [], proseImages = [], domToolImages = [], barWidth = 600, runArgs = null, readArgs = null, runDone = false, phases = [], focusStatus = '' } = {}) {
-  let observe;
+  let observe, tick;
   let clean;
   let nextTimer = 0;
   const timers = new Map();
@@ -169,13 +169,13 @@ function mount({ running = true, trailingPlan = false, hostedNarration = false, 
     Date: class extends Date { static now() { return Date.parse(nowIso); } },
     ctx: { config: { installedLocale: 'zh-CN' }, modules: { turnActivity }, onCleanup: f => clean = f },
     MutationObserver: class { constructor(f) { observe = f; } observe() {} disconnect() {} },
-    setInterval: () => 1, clearInterval() {},
+    setInterval: fn => { tick = fn; return 1; }, clearInterval() {},
     setTimeout(fn) { timers.set(++nextTimer, fn); return nextTimer; }, clearTimeout: id => timers.delete(id),
   };
   env.window = env.top = env;
   runInNewContext(source, env);
-  function flush() {
-    observe([{ type: 'childList', target: list, addedNodes: [shell], removedNodes: [] }]);
+  function flush(records = [{ type: 'childList', target: list, addedNodes: [shell], removedNodes: [] }]) {
+    if (records.length) observe(records);
     for (const [id, fn] of timers) { timers.delete(id); fn(); }
   }
   return {
@@ -184,7 +184,7 @@ function mount({ running = true, trailingPlan = false, hostedNarration = false, 
     spotlights: () => response.querySelector('[data-ag-turn-activity-spotlights]'),
     lightbox: () => docBody.querySelector('[data-ag-turn-activity-lightbox]'),
     El, view, response, list, shell, nativeButton, body, chip, readTrigger, readRow, commandRow, plan, prose,
-    codeBlock, flush, cleanup: () => clean(), nativeClicks: () => nativeClicks,
+    codeBlock, flush, env, tick: () => { tick(); flush([]); }, cleanup: () => clean(), nativeClicks: () => nativeClicks,
     diff({ index = 4, conversation = 'qa-conversation' } = {}) {
       const card = new El('div', { 'data-testid': 'changed-files-card' });
       card.__reactFiber$fixture = { memoizedProps: { turnDiff: { fileDiffs: {
@@ -300,34 +300,42 @@ test('tool-result images spotlight their step row with responsive thumbs, dedupl
     domToolImages: [urls[4]],
     barWidth: 600,
   });
-  // Wide collapsed: step 10 with images auto-surfaces a single spotlight row; bar thumbs stay hidden (no duplicate).
+  // Wide collapsed: spotlights stay hidden and bar thumbs show +2 + latest 3 thumbnails.
   const spotlights = ui.spotlights();
-  assert.equal(spotlights.hidden, false);
-  assert.equal(spotlights.children.length, 1);
-  assert.equal(spotlights.children[0].children[0].textContent, '浏览器截图预览');
-  const spotThumbs = spotlights.children[0].children[1];
-  assert.equal(spotThumbs.children.length, 4);
-  assert.equal(spotThumbs.children[0].textContent, '+2');
-  assert.equal(spotThumbs.children[1].children[0].src, urls[2]);
+  assert.equal(spotlights.hidden, true);
   const barThumbs = ui.bar().children[1];
-  assert.equal(barThumbs.hidden, true);
+  assert.equal(barThumbs.hidden, false);
+  assert.equal(barThumbs.children.length, 4);
+  assert.equal(barThumbs.children[0].textContent, '+2');
+  assert.equal(barThumbs.children[1].children[0].src, urls[2]);
   // Clicking +2 opens the earliest hidden image (index 0) without toggling expand.
-  spotThumbs.children[0].click();
+  barThumbs.children[0].click();
   assert.equal(ui.summary().getAttribute('aria-expanded'), 'false');
   assert.equal(ui.lightbox().querySelector('img').src, urls[0]);
+  // Prev/next arrow buttons step through all 5 images and wrap cleanly.
+  const stage = ui.lightbox().children[0];
+  const prevBtn = stage.children[0];
+  const nextBtn = stage.children[2];
+  assert.equal(nextBtn.hidden, false);
+  assert.equal(prevBtn.hidden, false);
+  nextBtn.click();
+  assert.equal(ui.lightbox().querySelector('img').src, urls[1]);
+  prevBtn.click();
+  assert.equal(ui.lightbox().querySelector('img').src, urls[0]);
+  prevBtn.click();
+  assert.equal(ui.lightbox().querySelector('img').src, urls[4]);
   // Clicking a thumbnail opens that exact image.
-  spotThumbs.children[2].click();
+  barThumbs.children[2].click();
   assert.equal(ui.lightbox().querySelector('img').src, urls[3]);
 
-  // Narrow container (< 420px): spotlight shows 1 latest thumbnail + +4.
+  // Narrow container (< 420px): bar thumbs show 1 latest thumbnail + +4.
   ui.bar().clientWidth = 320;
   ui.flush();
-  const narrowThumbs = spotlights.children[0].children[1];
-  assert.equal(narrowThumbs.children.length, 2);
-  assert.equal(narrowThumbs.children[0].textContent, '+4');
-  assert.equal(narrowThumbs.children[1].children[0].src, urls[4]);
+  assert.equal(barThumbs.children.length, 2);
+  assert.equal(barThumbs.children[0].textContent, '+4');
+  assert.equal(barThumbs.children[1].children[0].src, urls[4]);
 
-  // Expanded: spotlights hide and bar thumbs show remaining non-DOM-visible images (urls[4] omitted because visible in readRow).
+  // Expanded: spotlights stay hidden and bar thumbs show remaining non-DOM-visible images (urls[4] omitted because visible in readRow).
   ui.bar().clientWidth = 600;
   ui.summary().click();
   ui.flush();
@@ -601,4 +609,93 @@ test('expanding a detail row reveals its bottom inside the viewport without jump
   cmdDivTrigger.click();
   ui.flush();
   assert.equal(cmdPre.scrollTop, 0);
+});
+
+function historyTurn(ui, index) {
+  const prior = new ui.El('article', { 'data-testid': 'agent-response' });
+  const props = structuredClone(ui.response.__reactFiber$fixture.memoizedProps);
+  props.container.isLatest = props.isRunning = false;
+  for (const step of props.container.steps) {
+    step.metadata.sourceTrajectoryStepInfo.stepIndex += index * 10;
+    step.status = 3;
+  }
+  let reads = 0;
+  prior.__reactFiber$fixture = { get memoizedProps() { reads++; return props; } };
+  const row = new ui.El('div', { 'data-step-index': String(index * 10 + 2) });
+  prior.append(row);
+  ui.view.prepend(prior);
+  return { prior, row, reads: () => reads };
+}
+
+const change = (target, addedNodes, removedNodes = []) => ({ type: 'childList', target, addedNodes, removedNodes });
+
+test('a stream burst and a clock tick leave completed history untouched', () => {
+  const ui = mount();
+  const history = Array.from({ length: 20 }, (_, i) => historyTurn(ui, i + 1));
+  ui.flush([change(ui.view, history.map(h => h.prior))]);
+  const previous = history.map(h => h.reads());
+  assert.ok(history.every(h => h.row.hasAttribute(folded) && h.reads() > 0));
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  let reads = 0;
+  ui.response.__reactFiber$fixture = { get memoizedProps() { reads++; return props; } };
+  ui.flush(Array.from({ length: 40 }, () => change(ui.prose, [new ui.El('span')])));
+  assert.equal(reads, 1);
+  ui.tick();
+  assert.equal(reads, 2);
+  assert.deepEqual(history.map(h => h.reads()), previous);
+  assert.ok(history.every(h => h.row.hasAttribute(folded)));
+  ui.cleanup();
+  assert.ok(history.every(h => !h.row.hasAttribute(folded)));
+});
+
+test('one batch can update two turns, then drop the removed turn and its marks', () => {
+  const ui = mount();
+  const a = historyTurn(ui, 1), b = historyTurn(ui, 2);
+  ui.flush([change(ui.view, [a.prior, b.prior])]);
+  const approval = new ui.El('div', { 'data-testid': 'approval-card' });
+  a.row.append(approval);
+  const preview = new ui.El('iframe');
+  b.row.append(preview);
+  ui.flush([change(a.row, [approval]), change(b.row, [preview])]);
+  assert.ok(!a.row.hasAttribute(folded) && !b.row.hasAttribute(folded));
+  approval.remove();
+  ui.flush([change(a.row, [], [approval])]);
+  assert.ok(a.row.hasAttribute(folded));
+  a.prior.remove();
+  ui.flush([change(ui.list, [ui.shell]), change(ui.view, [], [a.prior])]);
+  assert.ok(!a.row.hasAttribute(folded));
+  assert.equal(a.prior.querySelector('[data-ag-turn-activity-bar]'), null);
+  assert.ok(ui.summary());
+  ui.cleanup();
+});
+
+test('media replies only refresh their owning summary and ignore empty results', () => {
+  const ui = mount();
+  const requests = [];
+  ui.env.__agResolveTurnImages = raw => requests.push(JSON.parse(raw));
+  const h = historyTurn(ui, 1);
+  ui.flush([change(ui.view, [h.prior])]);
+  const priorReads = h.reads();
+  assert.equal(requests.length, 2);
+  for (const {id, stepIndices} of requests) {
+    ui.env.__ag_on_turn_images(id, stepIndices.includes(2) ? [{ src: 'https://example.test/screen.png', stepIndex: 2 }] : []);
+  }
+  ui.flush([]);
+  assert.equal(h.reads(), priorReads);
+  assert.equal(ui.spotlights().hidden, true);
+  assert.equal(ui.bar().children[1].hidden, false);
+  assert.equal(requests.length, 2);
+  ui.cleanup();
+});
+
+test('a timer catches completion with no new DOM elements and stops rescanning', () => {
+  const ui = mount();
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  props.isRunning = false;
+  props.container.steps[1].status = 3;
+  ui.tick();
+  assert.equal(ui.summary().getAttribute('data-ag-turn-running'), '0');
+  ui.response.__reactFiber$fixture = { get memoizedProps() { assert.fail('idle response was read'); } };
+  ui.tick();
+  ui.cleanup();
 });

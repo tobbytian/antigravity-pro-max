@@ -15,6 +15,8 @@ export const MODULE_ORDER = [
   'sidebar-bridge',
   'turn-timing',
   'turn-activity',
+  'claude-motion',
+  'composer-polish',
   'sound-alerts',
 ];
 
@@ -42,6 +44,14 @@ export const MODULE_REGISTRY = {
   'turn-activity': {
     js: ['modules/turn-activity/turn-activity-model.js', 'modules/turn-activity/turn-activity.js'],
     css: ['modules/turn-activity/turn-activity.css'],
+  },
+  'claude-motion': {
+    js: ['modules/claude-motion/claude-motion.js'],
+    css: ['modules/claude-motion/claude-motion.css'],
+  },
+  'composer-polish': {
+    js: ['modules/composer-polish/composer-polish.js'],
+    css: ['modules/composer-polish/composer-polish.css'],
   },
   'sound-alerts': {
     js: ['modules/sound-alerts/sound-alerts.js'],

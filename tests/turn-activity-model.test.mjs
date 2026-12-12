@@ -155,3 +155,18 @@ test('active thinking step does not override current or latest concrete task, an
   assert.equal(t.stepMeta.get(30)?.summary, '生成首页风格变体');
   assert.deepEqual(plain(t.stepMeta.get(30)?.mcp), { server: 'StitchMCP', tool: 'generate_variants' });
 });
+
+test('only image bytes are encoded while extracting tool media', () => {
+  let calls = 0;
+  const isolated = runInNewContext(source + '\nagTurnActivityModel', {
+    URL, btoa(s) { calls++; return btoa(s); },
+  });
+  const bytes = new Uint8Array([1, 2, 3]);
+  const mixed = tool('browser', 15, 3, { media: [
+    { mimeType: 'application/octet-stream', data: bytes },
+    { mimeType: 'image/png', data: bytes },
+  ] });
+  const result = isolated.describeTurn({ container: { steps: [user, mixed, reply] } });
+  assert.equal(calls, 1);
+  assert.equal(result.images[0].src, 'data:image/png;base64,AQID');
+});

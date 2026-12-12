@@ -4185,13 +4185,13 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   const SLEEP_AFTER_MS = 60000;
   const EXTRA_MIN_MS = 20000;
   const EXTRA_SPAN_MS = 20000;
-  const REACTION_PRIORITY = 10;
+  const REACTION_PRIORITY = 13;
   const CRAB_EXTRAS = ['idle-look', 'idle-wave', 'idle-laptop', 'music'];
 
   const MOMENTS = {
-    error: { state: 'error', animation: 'error', priority: 9, holdMs: 4800 },
-    compacting: { state: 'compacting', animation: 'compacting', priority: 7, holdMs: 3600 },
-    attention: { state: 'attention', animation: 'happy', priority: 5, holdMs: 5200 },
+    error: { state: 'error', animation: 'error', priority: 12, holdMs: 4800 },
+    compacting: { state: 'compacting', animation: 'compacting', priority: 10, holdMs: 3600 },
+    attention: { state: 'attention', animation: 'happy', priority: 4, holdMs: 5200 },
   };
 
   function freshStage(now) {
@@ -4231,14 +4231,14 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
 
   function levelFromActiveInfo(info) {
     if (!info) return { state: 'idle', animation: 'idle', priority: 1 };
-    if (info.hasError) return { state: 'error', animation: 'error', priority: 9 };
-    if (info.needsAttention) return { state: 'notification', animation: 'notification', priority: 8 };
-    if (info.isCompacting) return { state: 'compacting', animation: 'compacting', priority: 7 };
-    if (info.isThinking) return { state: 'thinking', animation: 'thinking', priority: 6 };
-    if (info.isRunning) return { state: 'typing', animation: 'typing', priority: 5 };
-    if (info.isVoiceActive) return { state: 'music', animation: 'music', priority: 4 };
-    if (info.isConducting) return { state: 'conducting', animation: 'conducting', priority: 4 };
-    if (info.hasBackgroundTasks) return { state: 'building', animation: 'building', priority: 3 };
+    if (info.hasError) return { state: 'error', animation: 'error', priority: 12 };
+    if (info.needsAttention) return { state: 'notification', animation: 'notification', priority: 11 };
+    if (info.isCompacting) return { state: 'compacting', animation: 'compacting', priority: 10 };
+    if (info.isConducting) return { state: 'conducting', animation: 'conducting', priority: 9 };
+    if (info.isBuilding || info.hasBackgroundTasks) return { state: 'building', animation: 'building', priority: 8 };
+    if (info.isThinking) return { state: 'thinking', animation: 'thinking', priority: 7 };
+    if (info.isTyping || info.isRunning) return { state: 'typing', animation: 'typing', priority: 6 };
+    if (info.isVoiceActive) return { state: 'music', animation: 'music', priority: 5 };
     return { state: 'idle', animation: 'idle', priority: 1 };
   }
 
@@ -4357,12 +4357,15 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     strip: null,
     stage: mascotCore.freshStage(Date.now()),
     wasRunning: false,
-    wasBackground: false,
+    run: null,
     convKey: null,
+    convView: null,
     baselineReady: false,
     lastErrorSig: '',
     lastCompactCount: 0,
+    lastTurnErrorAt: 0,
     anchor: null,
+    fastSyncTimer: null,
   };
 
   function playCrabAnimation(strip, key, mode) {
@@ -4548,6 +4551,10 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   function unmountCrab() {
     if (crabState.stage.timer) clearTimeout(crabState.stage.timer);
     if (crabState.stage.animation) crabState.stage.animation.cancel();
+    if (crabState.fastSyncTimer) {
+      clearTimeout(crabState.fastSyncTimer);
+      crabState.fastSyncTimer = null;
+    }
     if (crabState.root && crabState.root.parentElement) crabState.root.parentElement.removeChild(crabState.root);
     if (crabState.anchor) crabState.anchor.removeAttribute('data-ag-cs-crab-anchor');
     crabState.root = null;
@@ -4555,20 +4562,86 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     crabState.strip = null;
     crabState.anchor = null;
     crabState.wasRunning = false;
-    crabState.wasBackground = false;
+    crabState.run = null;
     crabState.convKey = null;
+    crabState.convView = null;
     crabState.baselineReady = false;
     crabState.lastErrorSig = '';
     crabState.lastCompactCount = 0;
+    crabState.lastTurnErrorAt = 0;
     crabState.stage = mascotCore.freshStage(Date.now());
   }
+
+  const SIDE_CONVERSATION_SELECTOR = '[data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"]';
+  const COMPLETION_GRACE_MS = 2700;
+  const NUMERIC_STEP_STATUSES = new Map([
+    [1, 'pending'],
+    [2, 'running'],
+    [3, 'done'],
+    [4, 'invalid'],
+    [5, 'cleared'],
+    [6, 'canceled'],
+    [7, 'error'],
+    [8, 'generating'],
+    [9, 'waiting'],
+    [11, 'queued'],
+    [12, 'interrupted'],
+  ]);
+  const ACTIVE_STEP_STATUSES = new Set(['pending', 'running', 'generating', 'queued']);
+  const CANCELED_STEP_STATUSES = new Set(['canceled', 'cancelled', 'interrupted']);
+  const CONDUCTING_TOOLS = new Set(['invoke_subagent', 'swarm', 'run_workflow', 'manage_subagents', 'send_message', 'define_subagent']);
+  const TYPING_TOOLS = new Set([
+    'edit_file',
+    'write_file',
+    'create_file',
+    'apply_patch',
+    'apply_diff',
+    'replace_file_content',
+    'multi_replace_file_content',
+    'delete_file',
+    'code_action',
+  ]);
+  const THINKING_TOOLS = new Set([
+    'read_file',
+    'view_file',
+    'view_file_outline',
+    'read_document',
+    'view_code_item',
+    'list_directory',
+    'list_dir',
+    'grep',
+    'grep_search',
+    'search',
+    'search_code',
+    'code_search',
+    'find_by_name',
+    'find_files',
+    'glob',
+    'search_web',
+    'web_search',
+    'update_focus',
+    'update_steps',
+    'update_plan',
+    'command_status',
+    'check_command_status',
+    'wait_for_command',
+  ]);
+  const ATTENTION_TOOLS = new Set(['ask_question', 'ask_user_question', 'request_approval', 'request_user_input']);
 
   function findPrimaryCard() {
     const cards = document.querySelectorAll('.surface-composer');
     for (const c of cards) {
-      if (!c.closest('[data-testid="subagent-tab-conversation"]')) return c;
+      if (!c.closest(SIDE_CONVERSATION_SELECTOR)) return c;
     }
     return cards[0] || null;
+  }
+
+  function getMainConversationView() {
+    const views = document.querySelectorAll('[data-testid="conversation-view"]');
+    for (const v of views) {
+      if (!v.closest(SIDE_CONVERSATION_SELECTOR)) return v;
+    }
+    return null;
   }
 
   function isInsideMarkdownOrUserText(el) {
@@ -4580,9 +4653,188 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   }
 
   function isVisibleEl(el) {
-    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+    if (!el || el.hidden || el.isConnected === false) return false;
+    if (typeof window.getComputedStyle === 'function') {
+      try {
+        const cs = window.getComputedStyle(el);
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return false;
+      } catch {}
+    }
+    if (typeof el.getBoundingClientRect !== 'function') return false;
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
+    return r.width > 0 && (typeof r.height !== 'number' || r.height > 0);
+  }
+
+  function findNativeProps(el, matches) {
+    if (!el) return null;
+    const key = Object.keys(el).find((name) => name.startsWith('__reactFiber$'));
+    for (let fiber = key && el[key], depth = 0; fiber && depth < 30; fiber = fiber.return, depth++) {
+      if (fiber.memoizedProps && matches(fiber.memoizedProps)) return fiber.memoizedProps;
+    }
+    return null;
+  }
+
+  function parseTimestamp(value) {
+    if (typeof value === 'string') return Date.parse(value);
+    if (typeof value?.getTime === 'function') return value.getTime();
+    if (value?.seconds == null) return NaN;
+    return Number(value.seconds) * 1000 + Math.floor(Number(value.nanos || 0) / 1e6);
+  }
+
+  function stepKind(step) {
+    return step?.step?.case || step?.type;
+  }
+
+  function normalizeToolName(value) {
+    if (typeof value !== 'string') return '';
+    return value
+      .split(/[.:/]/)
+      .at(-1)
+      .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+      .replace(/-/g, '_')
+      .toLowerCase();
+  }
+
+  function stepStatus(step) {
+    const raw = step?.status ?? step?.metadata?.status;
+    if (typeof raw === 'number') return NUMERIC_STEP_STATUSES.get(raw) || '';
+    return String(raw || '').replace(/^CORTEX_STEP_STATUS_/, '').toLowerCase();
+  }
+
+  function isUserInputStep(step) {
+    const kind = stepKind(step);
+    return kind === 'userInput' || kind === 14 || kind === 'CORTEX_STEP_TYPE_USER_INPUT';
+  }
+
+  function isPlannerResponseStep(step) {
+    const kind = stepKind(step);
+    return kind === 'plannerResponse' || kind === 15 || kind === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
+  }
+
+  function classifyActiveStepPhase(step) {
+    if (!step) return 'thinking';
+    const rawKind = stepKind(step);
+    const kind = typeof rawKind === 'string'
+      ? normalizeToolName(rawKind.replace(/^CORTEX_STEP_TYPE_/, ''))
+      : '';
+    const toolName = normalizeToolName(step?.metadata?.toolCall?.name) || kind;
+    if (isPlannerResponseStep(step)) {
+      const value = step?.step?.value || step?.plannerResponse;
+      return (value?.response?.trim?.() || value?.modifiedResponse?.trim?.() || value?.media?.length)
+        ? 'typing'
+        : 'thinking';
+    }
+    if (CONDUCTING_TOOLS.has(toolName) || CONDUCTING_TOOLS.has(kind)) return 'conducting';
+    if (TYPING_TOOLS.has(toolName) || TYPING_TOOLS.has(kind)) return 'typing';
+    if (THINKING_TOOLS.has(toolName) || THINKING_TOOLS.has(kind)) return 'thinking';
+    return 'building';
+  }
+
+  function inspectNativeTurn(convView) {
+    const empty = {
+      hasNativeProps: false,
+      isRunning: false,
+      phase: null,
+      needsAttention: false,
+      latestCompletedAt: NaN,
+      hasError: false,
+      hasCanceled: false,
+    };
+    if (!convView || typeof convView.querySelectorAll !== 'function') return empty;
+    const latestInMain = (selector) => Array.from(convView.querySelectorAll(selector))
+      .reverse()
+      .find((el) => !el.closest(SIDE_CONVERSATION_SELECTOR));
+    const replyEl = latestInMain('[data-testid="agent-response"]');
+    const reply = findNativeProps(replyEl, (p) => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
+    if (!reply) return empty;
+
+    const userEl = latestInMain('[data-testid="user-input-step"]');
+    const userProps = findNativeProps(userEl, (p) => p.userStep || (p.step?.$typeName?.endsWith('UserInput') && p.metadata));
+    const sentAt = parseTimestamp((userProps?.userStep?.metadata || userProps?.metadata)?.createdAt);
+    const userValid = Number.isFinite(sentAt) && !userProps?.sendError && !(userProps?.userStep?.step?.value || userProps?.step)?.isQueuedMessage;
+
+    const steps = reply.container.steps;
+    let userIndex = -1;
+    for (let i = steps.length - 1; i >= 0; i--) {
+      if (isUserInputStep(steps[i])) {
+        userIndex = i;
+        break;
+      }
+    }
+    const replySteps = userIndex >= 0 ? steps.slice(userIndex + 1) : steps;
+    const nativeRunning = Boolean(reply.isRunning && reply.container.isLatest !== false);
+
+    let needsAttention = false;
+    for (const step of replySteps) {
+      const st = stepStatus(step);
+      const toolName = normalizeToolName(step?.metadata?.toolCall?.name) || normalizeToolName(String(stepKind(step) || '').replace(/^CORTEX_STEP_TYPE_/, ''));
+      if (st === 'waiting' || (ACTIVE_STEP_STATUSES.has(st) && ATTENTION_TOOLS.has(toolName))) {
+        needsAttention = true;
+        break;
+      }
+    }
+
+    let phase = null;
+    if (nativeRunning) {
+      for (let i = replySteps.length - 1; i >= 0; i--) {
+        if (ACTIVE_STEP_STATUSES.has(stepStatus(replySteps[i]))) {
+          phase = classifyActiveStepPhase(replySteps[i]);
+          break;
+        }
+      }
+      if (!phase) phase = 'thinking';
+    }
+
+    let hasError = false;
+    let hasCanceled = false;
+    let latestCompletedAt = NaN;
+    if (!nativeRunning && reply.container.isLatest !== false && !reply.continuesIntoNextTurn) {
+      for (const step of replySteps) {
+        const st = stepStatus(step);
+        if (step?.error || st === 'error' || st === 'failed') hasError = true;
+        if (CANCELED_STEP_STATUSES.has(st)) hasCanceled = true;
+      }
+      if (!hasError && !hasCanceled && userValid && (userIndex < 0 || parseTimestamp(steps[userIndex]?.metadata?.createdAt) === sentAt)) {
+        const final = replySteps[replySteps.length - 1];
+        if (final && isPlannerResponseStep(final) && stepStatus(final) === 'done') {
+          const answer = final.step?.value || final.plannerResponse;
+          if (answer?.response || answer?.modifiedResponse || answer?.media?.length) {
+            const completedAt = parseTimestamp(final.metadata?.completedAt ?? final.metadata?.finishedGeneratingAt);
+            if (completedAt >= sentAt) latestCompletedAt = completedAt;
+          }
+        }
+      }
+    }
+
+    return {
+      hasNativeProps: true,
+      isRunning: nativeRunning,
+      phase,
+      needsAttention,
+      latestCompletedAt,
+      hasError,
+      hasCanceled,
+    };
+  }
+
+  const STOP_TESTID_SELECTOR = '[data-testid="input-cancel-button"], [data-testid="stop-button"]';
+  const STOP_EXPLICIT_LABEL_RE = /\b(stop generating|stop response|cancel generation|cancel response|abort)\b|停止生成|停止响应|终止生成|取消生成|^(?:stop|停止)$/i;
+  const STOP_EXCLUDE_LABEL_RE = /voice|mic|record|语音|麦克风|录制|录音|attach|file|image|queue|edit|附件|排队|编辑/i;
+
+  function findStopButton(inputBox) {
+    if (!inputBox) return null;
+    const direct = inputBox.querySelectorAll(STOP_TESTID_SELECTOR);
+    for (const btn of direct) {
+      if (isVisibleEl(btn)) return btn;
+    }
+    const buttons = inputBox.querySelectorAll('button[aria-label], button[title]');
+    for (const btn of buttons) {
+      if (!isVisibleEl(btn)) continue;
+      const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''}`.trim();
+      if (!label || STOP_EXCLUDE_LABEL_RE.test(label)) continue;
+      if (STOP_EXPLICIT_LABEL_RE.test(label)) return btn;
+    }
+    return null;
   }
 
   function isRunningPanelExpanded(panel) {
@@ -4623,25 +4875,50 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   }
 
   function hasTakeoverNotification() {
-    const cards = document.querySelectorAll('[data-testid="interaction-takeover-card"]');
+    const cards = document.querySelectorAll('[data-testid="interaction-takeover-card"], [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"]');
     for (const card of cards) {
-      if (card.closest('[data-testid="subagent-tab-conversation"]')) continue;
+      if (card.closest(SIDE_CONVERSATION_SELECTOR)) continue;
       if (isVisibleEl(card)) return true;
     }
     return false;
   }
 
+  const VOICE_SCREEN_EXCLUDE_RE = /screen\s+recording|browser\s+recording|屏幕录制|浏览器操作录像/i;
+  const VOICE_ACTIVE_BTN_RE = /stop\s+(?:voice(?:\s+recording)?|recording)|end\s+voice(?:\s+mode)?|cancel\s+recording|停止(?:语音(?:录制)?|录制)|结束语音(?:模式)?|取消录制/i;
+  const VOICE_PRESSED_BTN_RE = /voice|mic|record|dictat|audio|语音|麦克风|录制|录音|听写/i;
+  const VOICE_MUTE_EXCLUDE_RE = /mute|speaker|静音|扬声器/i;
+  const VOICE_STATUS_TEXT_RE = /^(?:Finalizing transcription|Sending transcribed message|Voice mode in progress|正在完成语音转写|正在发送转写消息|语音模式进行中)/i;
+
   function isVoiceModeActive(inputBox) {
     const transcripts = document.querySelectorAll('[data-testid="live-transcript"]');
     for (const el of transcripts) {
-      if (el.closest('[data-testid="subagent-tab-conversation"]')) continue;
+      if (el.closest(SIDE_CONVERSATION_SELECTOR)) continue;
       if (isVisibleEl(el)) return true;
     }
     if (inputBox) {
-      const btns = inputBox.querySelectorAll('button[aria-label], button[title]');
+      const btns = inputBox.querySelectorAll('button');
       for (const btn of btns) {
-        const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''}`;
-        if (/Stop Voice|End Voice|停止语音|结束语音/i.test(label) && isVisibleEl(btn)) return true;
+        if (!isVisibleEl(btn)) continue;
+        const shortText = String(btn.textContent || '').trim();
+        const label = [
+          btn.getAttribute('aria-label') || '',
+          btn.getAttribute('title') || '',
+          btn.getAttribute('data-ag-orig-aria-label') || '',
+          btn.getAttribute('data-ag-orig-title') || '',
+          shortText.length <= 40 ? shortText : '',
+        ].join(' ').trim();
+        if (!label || VOICE_SCREEN_EXCLUDE_RE.test(label)) continue;
+        if (VOICE_ACTIVE_BTN_RE.test(label)) return true;
+        if (btn.getAttribute('aria-pressed') === 'true') {
+          const idAndLabel = `${label} ${btn.getAttribute('data-testid') || ''}`;
+          if (!VOICE_MUTE_EXCLUDE_RE.test(idAndLabel) && VOICE_PRESSED_BTN_RE.test(idAndLabel)) return true;
+        }
+      }
+      const leaves = inputBox.querySelectorAll('span, div, p');
+      for (const el of leaves) {
+        if (el.children.length > 0 || !isVisibleEl(el)) continue;
+        const t = String(el.textContent || '').trim();
+        if (t.length > 0 && t.length <= 80 && VOICE_STATUS_TEXT_RE.test(t)) return true;
       }
     }
     return false;
@@ -4649,15 +4926,7 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
 
   const countedCompactNodes = new Set();
 
-  function inspectConversationSignals() {
-    const views = document.querySelectorAll('[data-testid="conversation-view"]');
-    let convView = null;
-    for (const v of views) {
-      if (!v.closest('[data-testid="subagent-tab-conversation"]')) {
-        convView = v;
-        break;
-      }
-    }
+  function inspectConversationSignals(convView) {
     if (!convView) return { isCompacting: false, compactCount: 0, errorSig: '' };
 
     const children = convView.children || [];
@@ -4726,26 +4995,42 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     return { isCompacting, compactCount, errorSig };
   }
 
-  function readActiveInfo(anchorCard) {
+  function readActiveInfo(anchorCard, convView) {
     const inputBox = (anchorCard && anchorCard.closest('[data-testid="agent-input-box"]')) || document.querySelector('[data-testid="agent-input-box"]');
-    const stopBtn = inputBox ? inputBox.querySelector('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[aria-label*="停止" i], button[aria-label*="取消" i], [data-testid="stop-button"]') : null;
-    const isRunning = Boolean(ctx?.metrics?.streaming || stopBtn);
-    const isThinking = Boolean(isRunning && (document.querySelector('[data-testid="thinking-block"][data-streaming="true"], .animate-pulse') || ctx?.metrics?.ttftMs === 0));
+    const stopBtn = findStopButton(inputBox);
+    const nativeTurn = inspectNativeTurn(convView);
+    const isRunning = Boolean(ctx?.metrics?.streaming || nativeTurn.isRunning || stopBtn);
+    const hasThinkingBlock = Boolean(document.querySelector('[data-testid="thinking-block"][data-streaming="true"]'));
+    const isThinking = Boolean(
+      isRunning &&
+      (nativeTurn.hasNativeProps
+        ? (nativeTurn.phase === 'thinking' || hasThinkingBlock || ctx?.metrics?.ttftMs === 0)
+        : (hasThinkingBlock || ctx?.metrics?.ttftMs === 0))
+    );
     const runningTasks = inspectRunningTasks(anchorCard);
-    const convSignals = inspectConversationSignals();
-    const needsAttention = hasTakeoverNotification() || runningTasks.hasBlockedTask;
+    const convSignals = inspectConversationSignals(convView);
+    const needsAttention = Boolean(hasTakeoverNotification() || runningTasks.hasBlockedTask || nativeTurn.needsAttention);
     const isVoiceActive = isVoiceModeActive(inputBox);
+    const isConducting = Boolean((isRunning && nativeTurn.phase === 'conducting') || runningTasks.isConducting);
+    const isBuilding = Boolean(isRunning && nativeTurn.phase === 'building');
+    const isTyping = Boolean(isRunning && nativeTurn.phase === 'typing');
     return {
       isRunning,
       isThinking,
+      isBuilding,
+      isTyping,
       hasBackgroundTasks: runningTasks.hasBackgroundTasks,
-      isConducting: runningTasks.isConducting,
+      isConducting,
       needsAttention,
       isCompacting: convSignals.isCompacting,
       isVoiceActive,
       hasError: false,
       compactCount: convSignals.compactCount,
       errorSig: convSignals.errorSig,
+      hasNativeProps: nativeTurn.hasNativeProps,
+      latestCompletedAt: nativeTurn.latestCompletedAt,
+      nativeHasError: nativeTurn.hasError,
+      nativeHasCanceled: nativeTurn.hasCanceled,
     };
   }
 
@@ -4756,15 +5041,20 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
       unmountCrab();
       return;
     }
-    const convKey = `${String(window.location.pathname || '')}|${String(window.location.hash || '')}`;
-    if (crabState.convKey !== convKey) {
+    const convView = getMainConversationView();
+    const convKey = `${String(window.location.pathname || '')}|${String(window.location.hash || '')}|${convView?.getAttribute?.('data-cascade-id') || ''}`;
+    if (crabState.convKey !== convKey || crabState.convView !== convView) {
       crabState.convKey = convKey;
+      crabState.convView = convView;
       crabState.baselineReady = false;
       crabState.wasRunning = false;
-      crabState.wasBackground = false;
+      crabState.run = null;
+      crabState.lastErrorSig = '';
+      crabState.lastCompactCount = 0;
+      crabState.lastTurnErrorAt = 0;
       countedCompactNodes.clear();
     }
-    const activeInfo = readActiveInfo(activeCard);
+    const activeInfo = readActiveInfo(activeCard, convView);
     let needsStep = false;
     if (!crabState.root) {
       const built = buildCrabNode();
@@ -4789,6 +5079,7 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     } else {
       if (activeInfo.errorSig && activeInfo.errorSig !== crabState.lastErrorSig) {
         mascotCore.takeMoment(crabState.stage, 'error', now);
+        crabState.lastTurnErrorAt = now;
         needsStep = true;
       }
       crabState.lastErrorSig = activeInfo.errorSig;
@@ -4800,16 +5091,43 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     }
 
     const isRunning = Boolean(activeInfo.isRunning);
-    const isBgBusy = Boolean(activeInfo.hasBackgroundTasks || activeInfo.isConducting);
-    const wasBusy = Boolean(crabState.wasRunning || crabState.wasBackground);
-    const isBusy = isRunning || isBgBusy;
-    const hasNewError = Boolean(activeInfo.errorSig && activeInfo.errorSig !== prevErrorSig);
-    if (wasBusy && !isBusy && !activeInfo.needsAttention && !hasNewError) {
-      mascotCore.takeMoment(crabState.stage, 'attention', now);
-      needsStep = true;
+    if (crabState.baselineReady && !crabState.wasRunning && isRunning) {
+      crabState.run = {
+        startedAt: now,
+        endedAt: null,
+        fromMetrics: Boolean(ctx?.metrics?.streaming),
+      };
     }
+
+    const hasNewError = Boolean(activeInfo.errorSig && activeInfo.errorSig !== prevErrorSig);
+    if (!isRunning && crabState.run) {
+      const run = crabState.run;
+      if (activeInfo.needsAttention || hasNewError || activeInfo.nativeHasError || activeInfo.nativeHasCanceled) {
+        if (activeInfo.nativeHasError && !hasNewError && now - crabState.lastTurnErrorAt > 1500) {
+          mascotCore.takeMoment(crabState.stage, 'error', now);
+          crabState.lastTurnErrorAt = now;
+          needsStep = true;
+        }
+        crabState.run = null;
+      } else if (activeInfo.hasNativeProps) {
+        run.endedAt = run.endedAt ?? now;
+        if (activeInfo.latestCompletedAt >= run.startedAt - 2000) {
+          crabState.run = null;
+          mascotCore.takeMoment(crabState.stage, 'attention', now);
+          needsStep = true;
+        } else if (now - run.endedAt > COMPLETION_GRACE_MS) {
+          crabState.run = null;
+        }
+      } else {
+        if (run.fromMetrics || now - run.startedAt >= 1000) {
+          mascotCore.takeMoment(crabState.stage, 'attention', now);
+          needsStep = true;
+        }
+        crabState.run = null;
+      }
+    }
+
     crabState.wasRunning = isRunning;
-    crabState.wasBackground = isBgBusy;
     const nextLevel = mascotCore.levelFromActiveInfo(activeInfo);
     if (!crabState.stage.level || crabState.stage.level.state !== nextLevel.state) {
       crabState.stage.level = nextLevel;
@@ -4818,15 +5136,50 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     if (needsStep || !crabState.stage.current) stepCrab();
   }
 
-  const wakeFromComposer = (ev) => {
-    if (destroyed || !crabState.anchor || !crabState.stage.asleep) return;
-    const target = ev && ev.target;
-    if (!(target instanceof Node) || !crabState.anchor.contains(target)) return;
-    crabState.stage.asleep = false;
-    crabState.stage.waking = true;
-    crabState.stage.quietSince = Date.now();
-    stepCrab();
+  const scheduleFastSync = () => {
+    if (destroyed || crabState.fastSyncTimer) return;
+    crabState.fastSyncTimer = setTimeout(() => {
+      crabState.fastSyncTimer = null;
+      syncCrab();
+    }, 120);
   };
+
+  const onDocClick = (ev) => {
+    if (destroyed || !crabState.anchor) return;
+    const inputBox = (crabState.anchor.closest && crabState.anchor.closest('[data-testid="agent-input-box"]')) || document.querySelector('[data-testid="agent-input-box"]');
+    const stopBtn = findStopButton(inputBox);
+    const target = ev && ev.target;
+    if (stopBtn && target && (target === stopBtn || (typeof stopBtn.contains === 'function' && stopBtn.contains(target)))) {
+      crabState.run = null;
+    }
+    const inComposer = (inputBox && target && typeof inputBox.contains === 'function' && inputBox.contains(target)) ||
+      (target && typeof crabState.anchor.contains === 'function' && crabState.anchor.contains(target));
+    if (inComposer) scheduleFastSync();
+  };
+
+  const onDocKeydown = (ev) => {
+    if (destroyed || !ev) return;
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && String(ev.key || '').toLowerCase() === 'm') {
+      scheduleFastSync();
+    }
+  };
+
+  const wakeFromComposer = (ev) => {
+    if (destroyed || !crabState.anchor) return;
+    const target = ev && ev.target;
+    const isNode = typeof Node === 'function' ? target instanceof Node : Boolean(target);
+    if (!isNode || !crabState.anchor.contains(target)) return;
+    crabState.stage.quietSince = Date.now();
+    if (crabState.stage.asleep) {
+      crabState.stage.asleep = false;
+      crabState.stage.waking = true;
+      stepCrab();
+    } else if (crabState.stage.level?.state === 'idle') {
+      stepCrab();
+    }
+  };
+  document.addEventListener('click', onDocClick, true);
+  document.addEventListener('keydown', onDocKeydown, true);
   document.addEventListener('focusin', wakeFromComposer, true);
   document.addEventListener('input', wakeFromComposer, true);
   const onVisibilityChange = () => {
@@ -4840,6 +5193,8 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   const teardown = () => {
     destroyed = true;
     clearInterval(pollTimer);
+    document.removeEventListener('click', onDocClick, true);
+    document.removeEventListener('keydown', onDocKeydown, true);
     document.removeEventListener('focusin', wakeFromComposer, true);
     document.removeEventListener('input', wakeFromComposer, true);
     document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -4994,11 +5349,388 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     });
   }
 
+  const COMPOSER_SEL = '[data-testid="agent-input-box"], .surface-composer, [id="antigravity.agentSidePanelInputBox"]';
+  const EDITABLE_SEL = '[data-lexical-editor="true"], [contenteditable="true"], textarea';
+
+  function findTargetComposer(frame) {
+    const hostedPane = frame.closest?.('[data-pane-id]');
+    const scopes = hostedPane ? [hostedPane, document] : [document];
+    for (const scope of scopes) {
+      const candidates = [...scope.querySelectorAll(COMPOSER_SEL)]
+        .filter((el) => !el.closest?.('[data-testid="subagent-tab-conversation"]') && visible(el));
+      for (const composer of candidates) {
+        const editable = [...composer.querySelectorAll(EDITABLE_SEL)].find(visible);
+        if (editable) return { composer, editable };
+      }
+    }
+    return null;
+  }
+
+  function injectTextIntoEditable(editable, rawText) {
+    try { editable.focus?.({ preventScroll: false }); } catch {}
+    const tag = String(editable.tagName || '').toUpperCase();
+    if (tag === 'TEXTAREA' || tag === 'INPUT') {
+      const cur = String(editable.value || '');
+      const nextVal = cur + (cur.trim() ? '\n\n' : '') + rawText;
+      const proto = tag === 'TEXTAREA' ? window.HTMLTextAreaElement?.prototype : window.HTMLInputElement?.prototype;
+      const setter = proto && Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(editable, nextVal);
+      else editable.value = nextVal;
+      try { editable.setSelectionRange?.(nextVal.length, nextVal.length); } catch {}
+      try { editable.dispatchEvent(new Event('input', { bubbles: true })); } catch {}
+      return true;
+    }
+
+    const existing = String(editable.textContent || '').trim();
+    const payload = existing ? `\n\n${rawText}` : rawText;
+    const beforeLen = String(editable.textContent || '').length;
+
+    if (typeof document.createRange === 'function' && typeof window.getSelection === 'function') {
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(editable);
+        range.collapse(false);
+        const sel = window.getSelection();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      } catch {}
+    }
+
+    let handled = false;
+    try {
+      if (typeof DataTransfer === 'function' && typeof ClipboardEvent === 'function') {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', payload);
+        const ev = new ClipboardEvent('paste', {
+          clipboardData: dt,
+          bubbles: true,
+          cancelable: true,
+        });
+        const dispatched = editable.dispatchEvent(ev);
+        handled = !dispatched || ev.defaultPrevented || String(editable.textContent || '').length > beforeLen;
+      }
+    } catch {}
+
+    if (!handled && typeof document.execCommand === 'function') {
+      try {
+        handled = Boolean(document.execCommand('insertText', false, payload));
+      } catch {}
+    }
+
+    return handled || String(editable.textContent || '').length > beforeLen;
+  }
+
+  function findEnabledSendButton(composer) {
+    if (!composer) return null;
+    const buttons = [...composer.querySelectorAll('button[data-testid="send-button"], button[type="submit"], button[aria-label], button[title]')];
+    for (const btn of buttons) {
+      if (!visible(btn) || !isEnabled(btn)) continue;
+      const tid = String(btn.dataset?.testid || '').toLowerCase();
+      const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''}`;
+      if (tid.includes('stop') || tid.includes('cancel') || tid.includes('abort') ||
+          /\b(stop|cancel|abort)\b|停止|取消|中断/i.test(label)) {
+        continue;
+      }
+      if (tid === 'send-button' || btn.type === 'submit' || /\bsend\b|发送|submit/i.test(label)) {
+        return btn;
+      }
+    }
+    return null;
+  }
+
+  function waitForSendButton(composer, timeoutMs = 300) {
+    return new Promise((resolve) => {
+      const start = performance.now();
+      const poll = () => {
+        const btn = findEnabledSendButton(composer);
+        if (btn || performance.now() - start >= timeoutMs) resolve(btn || null);
+        else setTimeout(poll, 40);
+      };
+      setTimeout(poll, 80);
+    });
+  }
+
+  async function handleSendReview(event, frame) {
+    const requestId = event.data.requestId;
+    const text = event.data.text;
+    const reply = (ok, submitted = false) => event.source.postMessage({
+      type: 'claude-sidebar:send-review-result', requestId, ok, submitted,
+    }, event.origin);
+    if (typeof text !== 'string' || !text.trim() || text.length > 60000) return reply(false, false);
+    if (working) return reply(false, false);
+    working = true;
+    try {
+      const target = findTargetComposer(frame);
+      if (!target) return reply(false, false);
+      const ok = injectTextIntoEditable(target.editable, text);
+      if (!ok) return reply(false, false);
+      if (event.data.submit === true) {
+        const sendBtn = await waitForSendButton(target.composer, 300);
+        if (sendBtn) {
+          sendBtn.click();
+          return reply(true, true);
+        }
+      }
+      return reply(true, false);
+    } catch {
+      return reply(false, false);
+    } finally {
+      working = false;
+    }
+  }
+
+  let stagedReview = null;
+  let stagePillEl = null;
+  let attachingOnSend = false;
+
+  function isEnglishUi() {
+    const lang = window.__ag_runtime_ui_lang || document.documentElement?.lang || 'zh';
+    return String(lang).toLowerCase().startsWith('en');
+  }
+
+  function ensureStageStyle() {
+    if (typeof document.createElement !== 'function' || document.getElementById?.('ag-sidebar-review-stage-style')) return;
+    const style = document.createElement('style');
+    style.id = 'ag-sidebar-review-stage-style';
+    style.textContent = `
+      [data-ag-sidebar-review-pill="1"] {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0 0 6px 2px;
+        padding: 3px 8px 3px 9px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in srgb, var(--cds-clay, #d97757) 38%, var(--border, rgba(128,128,128,0.28)));
+        background: color-mix(in srgb, var(--cds-clay, #d97757) 10%, var(--card, rgba(252,252,251,0.96)));
+        color: var(--foreground, inherit);
+        font-size: 11.5px;
+        line-height: 1.35;
+        max-width: 100%;
+        user-select: none;
+      }
+      [data-ag-sidebar-review-pill="1"] .ag-srp-main {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-weight: 500;
+        padding: 0;
+        cursor: pointer;
+      }
+      [data-ag-sidebar-review-pill="1"] .ag-srp-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--cds-clay, #d97757);
+        flex-shrink: 0;
+      }
+      [data-ag-sidebar-review-pill="1"] .ag-srp-send {
+        border: 0;
+        border-radius: 999px;
+        padding: 1px 7px;
+        background: color-mix(in srgb, var(--cds-clay, #d97757) 18%, transparent);
+        color: var(--cds-clay, #d97757);
+        font: inherit;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      [data-ag-sidebar-review-pill="1"] .ag-srp-send:hover {
+        background: color-mix(in srgb, var(--cds-clay, #d97757) 28%, transparent);
+      }
+      [data-ag-sidebar-review-pill="1"] .ag-srp-clear {
+        border: 0;
+        background: transparent;
+        color: var(--muted-foreground, currentColor);
+        opacity: 0.72;
+        font-size: 13px;
+        line-height: 1;
+        padding: 0 2px;
+        cursor: pointer;
+      }
+      [data-ag-sidebar-review-pill="1"] .ag-srp-clear:hover {
+        opacity: 1;
+      }
+    `;
+    (document.head || document.documentElement)?.appendChild?.(style);
+  }
+
+  function removeStagePill() {
+    if (stagePillEl) {
+      try { stagePillEl.remove?.(); } catch {}
+      stagePillEl = null;
+    }
+  }
+
+  function clearStagedReview(notifySidebar = false) {
+    const prev = stagedReview;
+    stagedReview = null;
+    removeStagePill();
+    if (notifySidebar && prev?.sourceWin) {
+      try {
+        prev.sourceWin.postMessage({ type: 'claude-sidebar:clear-staged-review' }, prev.sourceOrigin);
+      } catch {}
+    }
+  }
+
+  async function flushStagedAndSubmit(targetOverride = null) {
+    if (!stagedReview || attachingOnSend) return false;
+    attachingOnSend = true;
+    const pending = stagedReview;
+    try {
+      const target = targetOverride || findTargetComposer(pending.frame);
+      if (!target) return false;
+      clearStagedReview(true);
+      const ok = injectTextIntoEditable(target.editable, pending.markdown);
+      if (!ok) return false;
+      const sendBtn = await waitForSendButton(target.composer, 300);
+      if (sendBtn) sendBtn.click();
+      return Boolean(sendBtn);
+    } finally {
+      attachingOnSend = false;
+    }
+  }
+
+  function renderStagePill() {
+    if (!stagedReview || stagedReview.count <= 0) {
+      removeStagePill();
+      return;
+    }
+    const target = findTargetComposer(stagedReview.frame);
+    if (!target?.composer || typeof document.createElement !== 'function') return;
+    ensureStageStyle();
+    const en = isEnglishUi();
+    const count = stagedReview.count;
+    const labelText = en
+      ? (count === 1 ? '1 comment' : `${count} comments`)
+      : `${count} 条批注`;
+    const sendText = en ? 'Send' : '直接发送';
+    const clearTitle = en ? 'Clear staged comments' : '清空暂存批注';
+
+    if (!stagePillEl || !stagePillEl.isConnected) {
+      const pill = document.createElement('div');
+      pill.setAttribute('data-ag-sidebar-review-pill', '1');
+
+      const mainBtn = document.createElement('button');
+      mainBtn.type = 'button';
+      mainBtn.className = 'ag-srp-main';
+      const dot = document.createElement('span');
+      dot.className = 'ag-srp-dot';
+      const txt = document.createElement('span');
+      txt.className = 'ag-srp-text';
+      mainBtn.append?.(dot, txt);
+      mainBtn.addEventListener?.('click', () => {
+        const curTarget = findTargetComposer(stagedReview?.frame);
+        if (!curTarget) return;
+        const hasDraft = Boolean(String(curTarget.editable.value ?? curTarget.editable.textContent ?? '').trim());
+        if (hasDraft) void flushStagedAndSubmit(curTarget);
+        else curTarget.editable.focus?.({ preventScroll: false });
+      });
+
+      const sendBtn = document.createElement('button');
+      sendBtn.type = 'button';
+      sendBtn.className = 'ag-srp-send';
+      sendBtn.addEventListener?.('click', () => void flushStagedAndSubmit());
+
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'ag-srp-clear';
+      clearBtn.textContent = '×';
+      clearBtn.addEventListener?.('click', () => clearStagedReview(true));
+
+      pill.append?.(mainBtn, sendBtn, clearBtn);
+      stagePillEl = pill;
+    }
+
+    const txtNode = stagePillEl.querySelector?.('.ag-srp-text');
+    if (txtNode) txtNode.textContent = labelText;
+    const sendNode = stagePillEl.querySelector?.('.ag-srp-send');
+    if (sendNode) sendNode.textContent = sendText;
+    const clearNode = stagePillEl.querySelector?.('.ag-srp-clear');
+    if (clearNode) {
+      clearNode.setAttribute('title', clearTitle);
+      clearNode.setAttribute('aria-label', clearTitle);
+    }
+    if (stagedReview.summary) stagePillEl.setAttribute('title', stagedReview.summary);
+
+    const parent = target.composer.parentElement;
+    if (parent && typeof parent.insertBefore === 'function') {
+      if (stagePillEl.parentElement !== parent || stagePillEl.nextElementSibling !== target.composer) {
+        parent.insertBefore(stagePillEl, target.composer);
+      }
+    } else if (typeof target.composer.insertBefore === 'function') {
+      if (stagePillEl.parentElement !== target.composer || target.composer.firstChild !== stagePillEl) {
+        target.composer.insertBefore(stagePillEl, target.composer.firstChild || null);
+      }
+    } else if (typeof target.composer.appendChild === 'function' && stagePillEl.parentElement !== target.composer) {
+      target.composer.appendChild(stagePillEl);
+    }
+  }
+
+  function handleSyncReviewStage(event, frame) {
+    const count = Number(event.data?.count || 0);
+    const markdown = typeof event.data?.markdown === 'string' ? event.data.markdown : '';
+    if (count <= 0 || !markdown.trim()) {
+      stagedReview = null;
+      removeStagePill();
+      return;
+    }
+    stagedReview = {
+      count,
+      fileCount: Number(event.data?.fileCount || 1),
+      markdown,
+      summary: typeof event.data?.summary === 'string' ? event.data.summary : '',
+      sourceWin: event.source,
+      sourceOrigin: event.origin,
+      frame,
+    };
+    renderStagePill();
+  }
+
+  function onComposerKeyDown(e) {
+    if (!stagedReview || attachingOnSend) return;
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    const target = findTargetComposer(stagedReview.frame);
+    if (!target) return;
+    if (e.target !== target.editable && !target.editable.contains?.(e.target)) return;
+    e.preventDefault?.();
+    e.stopImmediatePropagation?.();
+    void flushStagedAndSubmit(target);
+  }
+
+  function onComposerClick(e) {
+    if (!stagedReview || attachingOnSend || e.isTrusted === false) return;
+    const btn = e.target?.closest?.('button');
+    if (!btn) return;
+    const target = findTargetComposer(stagedReview.frame);
+    if (!target || !target.composer.contains?.(btn)) return;
+    const sendBtn = findEnabledSendButton(target.composer);
+    if (sendBtn !== btn) return;
+    e.preventDefault?.();
+    e.stopImmediatePropagation?.();
+    void flushStagedAndSubmit(target);
+  }
+
   async function onRequest(event) {
-    if (event.data?.type !== 'claude-sidebar:open-side-question' ||
-        typeof event.data.requestId !== 'string' || event.data.requestId.length > 80) return;
+    const msgType = event.data?.type;
+    if (msgType === 'claude-sidebar:sync-review-stage') {
+      const frame = panelFrame(event);
+      if (frame) handleSyncReviewStage(event, frame);
+      return;
+    }
+    if (typeof event.data?.requestId !== 'string' || event.data.requestId.length > 80) return;
+    if (msgType !== 'claude-sidebar:open-side-question' && msgType !== 'claude-sidebar:send-review') return;
     const frame = panelFrame(event);
     if (!frame) return;
+    if (msgType === 'claude-sidebar:send-review') {
+      await handleSendReview(event, frame);
+      return;
+    }
     const reply = (ok) => event.source.postMessage({
       type: 'claude-sidebar:side-question-result', requestId: event.data.requestId, ok,
     }, event.origin);
@@ -5027,10 +5759,19 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     }
   }
 
-  const dispose = () => window.removeEventListener('message', onRequest);
+  const dispose = () => {
+    window.removeEventListener('message', onRequest);
+    document.removeEventListener('keydown', onComposerKeyDown, true);
+    document.removeEventListener('click', onComposerClick, true);
+    removeStagePill();
+    document.getElementById?.('ag-sidebar-review-stage-style')?.remove?.();
+    stagedReview = null;
+  };
   window.__claudeSidebarSideQuestionCleanup?.();
   window.__claudeSidebarSideQuestionCleanup = dispose;
   window.addEventListener('message', onRequest);
+  document.addEventListener('keydown', onComposerKeyDown, true);
+  document.addEventListener('click', onComposerClick, true);
   ctx?.onCleanup?.(dispose);
 })(typeof ctx !== "undefined" ? ctx : undefined);
 
@@ -5691,7 +6432,7 @@ const agTurnActivityModel = (() => {
     const isBytes = v => Boolean(v && ArrayBuffer.isView(v) && v.byteLength > 0);
 
     const tryPushItem = (item, inMediaList) => {
-      if (!item || typeof item !== 'object' || Array.isArray(item) || out.length >= 20) return false;
+      if (!item || typeof item !== 'object' || Array.isArray(item) || ArrayBuffer.isView(item) || out.length >= 20) return false;
       const mime = item.mimeType || item.mime_type || item.inlineData?.mimeType || item.inline_data?.mime_type || '';
       const rawBytes = isBytes(item.inlineData) ? item.inlineData
         : isBytes(item.inline_data) ? item.inline_data
@@ -5703,7 +6444,7 @@ const agTurnActivityModel = (() => {
         : typeof item.inline_data?.data === 'string' ? item.inline_data.data
         : typeof item.inlineData === 'string' ? item.inlineData
         : typeof item.data === 'string' ? item.data
-        : rawBytes ? bytesToBase64(rawBytes) : '';
+        : rawBytes && isImageMime(mime) ? bytesToBase64(rawBytes) : '';
       let rawUrl = '';
       let rawUrlKey = '';
       for (const k of IMAGE_URL_KEYS) {
@@ -5756,12 +6497,23 @@ const agTurnActivityModel = (() => {
 
   function pickArgString(step, keys) {
     const value = step?.step?.value ?? step?.codeAction;
-    const args = [
+    const candidates = [
       parseArgs(step?.metadata?.toolCall?.argumentsJson),
       parseArgs(step?.metadata?.toolCall?.originalArgumentsJson),
       parseArgs(value?.args),
+      value,
+      value?.viewFile,
+      value?.readFile,
+      value?.editFile,
+      value?.createFile,
+      value?.runCommand,
+      value?.grepSearch,
+      value?.findByName,
+      value?.searchWeb,
+      step?.metadata?.toolCall,
     ];
-    for (const obj of args) {
+    for (const obj of candidates) {
+      if (!obj || typeof obj !== 'object') continue;
       for (const key of keys) {
         const v = field(obj, key);
         if (typeof v === 'string' && v.trim()) return v.trim().replace(/\s+/g, ' ');
@@ -5787,6 +6539,39 @@ const agTurnActivityModel = (() => {
 
   function toolSummaryOf(step) {
     return pickArgString(step, ['toolSummary', 'ToolSummary', 'Description', 'description', 'Role']).slice(0, 80);
+  }
+
+  function basenameOf(rawPath) {
+    if (typeof rawPath !== 'string') return '';
+    let s = rawPath.trim().replace(/[?#].*$/, '');
+    if (!s) return '';
+    s = s.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!s) return '';
+    const idx = s.lastIndexOf('/');
+    return (idx >= 0 ? s.slice(idx + 1) : s).slice(0, 60);
+  }
+
+  function extractTarget(step, kind, editKey) {
+    if (kind === 'read' || kind === 'edit') {
+      const raw = pickArgString(step, [
+        'Path', 'path', 'AbsolutePath', 'absolutePath', 'filePath', 'file_path',
+        'TargetFile', 'target_file', 'DirectoryPath', 'dir', 'uri', 'absoluteUri', 'fileUri', 'targetUri',
+      ]) || (kind === 'edit' ? (editKey || '') : '');
+      return basenameOf(raw);
+    }
+    if (kind === 'search') {
+      const q = pickArgString(step, ['Query', 'query', 'Pattern', 'pattern', 'SearchQuery', 'search_query']);
+      return q ? q.slice(0, 28) : '';
+    }
+    if (kind === 'command') {
+      const summary = toolSummaryOf(step);
+      if (summary) return summary.slice(0, 36);
+      const cmd = pickArgString(step, ['CommandLine', 'commandLine', 'Command', 'command', 'Cmd', 'cmd']);
+      if (!cmd) return '';
+      const first = cmd.split(/[;\n|&]/)[0].trim();
+      return first.slice(0, 36);
+    }
+    return '';
   }
 
   function describeTurn(props) {
@@ -5817,6 +6602,10 @@ const agTurnActivityModel = (() => {
     const files = new Set();
     const mcps = new Set();
     const skills = new Set();
+    const readFiles = new Set();
+    const editFiles = new Set();
+    const searchTerms = new Set();
+    const commands = new Set();
     let unknownEdits = 0, successfulEdits = 0, patchCount = 0, added = 0, removed = 0, current = null, latest = null, phase = null;
     const seenCalls = new Set();
     const images = [];
@@ -5845,10 +6634,12 @@ const agTurnActivityModel = (() => {
       if (!item) continue;
       const isConcrete = item.kind !== 'process' && item.kind !== 'thinking';
       const summary = isConcrete ? toolSummaryOf(step) : '';
+      const editInfo = item.kind === 'edit' ? findEdit(step) : null;
+      const target = isConcrete ? extractTarget(step, item.kind, editInfo?.key) : '';
       if (ACTIVE.has(item.state) && isConcrete) {
-        current = { ...item, summary };
+        current = { ...item, summary, target };
       }
-      if (isConcrete) latest = { ...item, summary };
+      if (isConcrete) latest = { ...item, summary, target };
       if (!isConcrete) continue;
       const id = step.metadata?.toolCall?.id || (index == null ? null : index);
       if (id != null && seenCalls.has(id)) continue;
@@ -5857,6 +6648,9 @@ const agTurnActivityModel = (() => {
       if (item.state === 'error' || item.state === 'invalid' || step.error) { counts.failed++; continue; }
       if (item.state !== 'done') continue;
       counts[item.kind]++;
+      if (item.kind === 'read' && target) readFiles.add(target);
+      if (item.kind === 'search' && target) searchTerms.add(target);
+      if (item.kind === 'command' && target) commands.add(target);
       if (item.kind === 'mcp') {
         const label = item.server || item.tool || item.name;
         if (label) mcps.add(label);
@@ -5868,13 +6662,15 @@ const agTurnActivityModel = (() => {
       }
       if (item.kind !== 'edit') continue;
       successfulEdits++;
-      const { key, patch } = findEdit(step);
+      const { key, patch } = editInfo;
+      if (target) editFiles.add(target);
       if (key) files.add(key); else unknownEdits++;
       if (patch) { patchCount++; added += patch.added; removed += patch.removed; }
     }
     return {
       identity, startIndex, lastIndex, answerIndex, activity, stepMeta, toolSteps, counts, current, latest,
       mcps: [...mcps], skills: [...skills],
+      readFiles: [...readFiles], editFiles: [...editFiles], searchTerms: [...searchTerms], commands: [...commands],
       phase: running && !waiting ? phase : null,
       running, waiting, hasAnswer, sentAt, images,
       files: files.size, unknownEdits,
@@ -5902,26 +6698,33 @@ const agTurnActivityModel = (() => {
   const CONTROL = '[data-testid="step-plan"], [data-testid="step-plan-chip"], [data-testid="running-items-panel"], [data-testid="interaction-takeover-card"], [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid*="artifact"], [data-testid*="mcp-app"], [data-testid*="preview"], [data-testid*="widget"], [role="alert"], [role="alertdialog"], [role="dialog"], iframe, video, audio, canvas, form, input, textarea, select';
   const TAKEOVER = '[data-testid="interaction-takeover-card"]';
   const ATTENTION = `${TAKEOVER}, [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"]`;
-  const UI = '[data-ag-turn-activity-bar], [data-ag-turn-activity-spotlights], [data-ag-turn-activity-ui], [data-ag-turn-activity-lightbox]';
+  const UI = '[data-ag-turn-activity-bar], [data-ag-turn-activity-spotlights], [data-ag-turn-activity-ui], [data-ag-turn-activity-lightbox], [data-ag-turn-activity-output-toggle]';
   const ROW = 'data-ag-turn-activity-row';
   const FOLD = 'data-ag-turn-activity-fold';
   const CONTAINER = 'data-ag-turn-activity-container';
+  const TIMELINE = 'data-ag-turn-activity-timeline';
   const USED = 'data-ag-turn-activity-managed';
   const LIST_SCROLL = 'data-ag-turn-activity-list-scroll';
   const PREVIEW_SCROLL = 'data-ag-turn-activity-preview-scroll';
+  const OVERFLOW = 'data-ag-turn-activity-overflow';
+  const SCROLLED_END = 'data-ag-turn-activity-scrolled-end';
+  const OUTPUT_EXPANDED = 'data-ag-turn-activity-output-expanded';
+  const OUTPUT_TOGGLE = 'data-ag-turn-activity-output-toggle';
   const NATIVE_SCROLLBAR = 'data-native-scrollbar';
   const TERMINAL_PROMPT = '[class~="group/terminal-card"] > .font-mono > span.whitespace-pre-wrap.break-all';
   const summaries = new Map();
   const preferences = new Map();
   const viewKeys = new WeakMap();
+  const expandedOutputs = new WeakSet();
   let nextView = 0;
-  let touched = new Map();
+  const runningResponses = new Set();
+  const dirtyResponses = new Set();
+  let fullScan = false;
+  let attentionNodes = null;
   let disposed = false;
   let timer = null;
   let timerIsRaf = false;
-  let runningVisible = false;
   let lightbox = null;
-  const resizeObservers = new Map();
   const resolvedImages = new Map();
   const pendingImages = new Map();
   const resolvedTurnMedia = new Map();
@@ -5934,7 +6737,9 @@ const agTurnActivityModel = (() => {
     pendingImages.delete(id);
     resolvedImages.set(uri, typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? dataUrl : '');
     if (resolvedImages.size > 60) resolvedImages.delete(resolvedImages.keys().next().value);
-    schedule();
+    for (const [response, entry] of summaries) {
+      if (entry.pendingFiles?.has(uri)) schedule(response);
+    }
   };
 
   window.__ag_on_turn_images = (id, items) => {
@@ -5943,15 +6748,23 @@ const agTurnActivityModel = (() => {
     pendingTurnMedia.delete(id);
     resolvedTurnMedia.set(cacheKey, Array.isArray(items) ? items : []);
     if (resolvedTurnMedia.size > 80) resolvedTurnMedia.delete(resolvedTurnMedia.keys().next().value);
-    schedule();
+    for (const [response, entry] of summaries) {
+      if (entry.mediaKey !== cacheKey) continue;
+      // Preserve this result through the next frame even when >80 turns resolve at once.
+      entry.mediaResult = resolvedTurnMedia.get(cacheKey);
+      if (entry.mediaResult.length) schedule(response);
+    }
   };
 
-  function resolveTurnStepMedia(view, turn) {
+  function resolveTurnStepMedia(view, turn, entry) {
     if (typeof window.__agResolveTurnImages !== 'function' || !turn?.toolSteps?.size) return [];
     const cascadeId = view?.getAttribute?.('data-cascade-id');
     if (!cascadeId) return [];
     const indices = [...turn.toolSteps].sort((a, b) => a - b);
     const cacheKey = `${cascadeId}:${indices.join(',')}`;
+    if (entry.mediaKey === cacheKey && entry.mediaResult) return entry.mediaResult;
+    entry.mediaKey = cacheKey;
+    entry.mediaResult = null;
     if (resolvedTurnMedia.has(cacheKey)) return resolvedTurnMedia.get(cacheKey);
     if (![...pendingTurnMedia.values()].includes(cacheKey)) {
       const id = `tm-${++nextImageReq}`;
@@ -6039,8 +6852,8 @@ const agTurnActivityModel = (() => {
     return { button, shell, body, standalone, partial, visible };
   }
 
-  function rowsFor(response, turn) {
-    return ownSteps(response, 'div[data-step-index]').filter(row => {
+  function rowsFor(steps, turn) {
+    return steps.filter(row => {
       const index = Number(row.getAttribute('data-step-index'));
       if (!row.getAttribute('data-step-index')?.trim() || !turn.activity.has(index) || hasControl(row) || row.querySelector(DISCLOSURES)) return false;
       const ancestor = row.parentElement?.closest('div[data-step-index]');
@@ -6138,9 +6951,9 @@ const agTurnActivityModel = (() => {
     };
   }
 
-  function toolStepElements(response, turn) {
+  function toolStepElements(steps, turn) {
     if (!turn?.toolSteps?.size) return [];
-    return ownSteps(response, 'div[data-step-index]').filter(el => {
+    return steps.filter(el => {
       const raw = el.getAttribute('data-step-index')?.trim();
       if (!raw) return false;
       const idx = Number(raw);
@@ -6162,7 +6975,8 @@ const agTurnActivityModel = (() => {
     return false;
   }
 
-  function collectImages(response, view, turn) {
+  function collectImages(toolSteps, view, turn, entry) {
+    entry.pendingFiles?.clear();
     const out = [];
     const seen = new Set();
     const push = (src, alt = '', meta = {}) => {
@@ -6183,13 +6997,14 @@ const agTurnActivityModel = (() => {
       for (const item of turn.images) {
         const resolved = resolveImageSrc(item.src);
         if (resolved) push(resolved, item.alt, item);
+        else if (!resolvedImages.has(item.src)) (entry.pendingFiles ??= new Set()).add(item.src);
       }
     }
-    for (const item of resolveTurnStepMedia(view, turn)) {
+    for (const item of resolveTurnStepMedia(view, turn, entry)) {
       push(item.src, item.alt, { turnId: turn.identity, stepIndex: item.stepIndex, order: item.order });
     }
     // DOM fallback strictly scoped to verified tool steps of this turn (never user input or final prose).
-    for (const stepEl of toolStepElements(response, turn)) {
+    for (const stepEl of toolSteps) {
       const stepIndex = Number(stepEl.getAttribute('data-step-index'));
       let order = 0;
       for (const img of stepEl.querySelectorAll('img')) {
@@ -6202,9 +7017,9 @@ const agTurnActivityModel = (() => {
     return out;
   }
 
-  function visibleToolImageSrcs(response, turn) {
+  function visibleToolImageSrcs(toolSteps) {
     const visible = new Set();
-    for (const stepEl of toolStepElements(response, turn)) {
+    for (const stepEl of toolSteps) {
       if (stepEl.closest(`[${FOLD}]`)) continue;
       for (const img of stepEl.querySelectorAll('img')) {
         if (img.closest(UI) || img.closest(AUX) || img.closest(`[${FOLD}]`)) continue;
@@ -6268,11 +7083,11 @@ const agTurnActivityModel = (() => {
 
   function syncThumbs(record, images, { english, visibleSrcs }) {
     const eligible = visibleSrcs?.size ? images.filter(item => !visibleSrcs.has(item.src)) : images;
-    const width = Number(record.bar.clientWidth) || 0;
+    const width = eligible.length ? Number(record.bar.clientWidth) || 0 : 0;
     const maxVisible = width > 0 && width < 420 ? 1 : 3;
     const shown = eligible.slice(-maxVisible);
     const hiddenCount = eligible.length - shown.length;
-    const sig = `${maxVisible}|${hiddenCount}|${shown.map(item => item.src).join('\n')}`;
+    const sig = `${english}|${maxVisible}|${hiddenCount}|${shown.map(item => item.src).join('\n')}`;
     record.images = images;
     if (record.thumbSig === sig) return;
     record.thumbSig = sig;
@@ -6305,65 +7120,13 @@ const agTurnActivityModel = (() => {
     return english ? 'Visual preview' : '界面验证预览';
   }
 
-  function syncSpotlights(record, turn, images, { open, english }) {
-    const spotlitSrcs = new Set();
-    if (open) {
-      if (record.spotlightSig !== '' || !record.spotlights.hidden) {
-        record.spotlightSig = '';
-        while (record.spotlights.firstElementChild) record.spotlights.firstElementChild.remove();
-        record.spotlights.hidden = true;
-      }
-      return spotlitSrcs;
+  function syncSpotlights(record) {
+    if (record.spotlightSig !== '' || !record.spotlights.hidden) {
+      record.spotlightSig = '';
+      while (record.spotlights.firstElementChild) record.spotlights.firstElementChild.remove();
+      record.spotlights.hidden = true;
     }
-    const byStep = new Map();
-    for (const item of images) {
-      if (item.stepIndex == null) continue;
-      let list = byStep.get(item.stepIndex);
-      if (!list) byStep.set(item.stepIndex, list = []);
-      list.push(item);
-    }
-    const groups = [...byStep.entries()].slice(-4);
-    if (!groups.length) {
-      if (record.spotlightSig !== '' || !record.spotlights.hidden) {
-        record.spotlightSig = '';
-        while (record.spotlights.firstElementChild) record.spotlights.firstElementChild.remove();
-        record.spotlights.hidden = true;
-      }
-      return spotlitSrcs;
-    }
-    const width = Number(record.bar.clientWidth) || 0;
-    const maxVisible = width > 0 && width < 420 ? 1 : 3;
-    for (const [, list] of groups) {
-      for (const item of list) spotlitSrcs.add(item.src);
-    }
-    const sig = `${maxVisible}|${groups.map(([stepIdx, list]) => {
-      const label = spotlightLabel(stepIdx, list, turn, english);
-      return `${stepIdx}:${label}:${list.map(i => i.src).join(',')}`;
-    }).join('|')}`;
-    record.images = images;
-    if (record.spotlightSig === sig) return spotlitSrcs;
-    record.spotlightSig = sig;
-    while (record.spotlights.firstElementChild) record.spotlights.firstElementChild.remove();
-    record.spotlights.hidden = false;
-    for (const [stepIdx, list] of groups) {
-      const row = document.createElement('div');
-      row.className = 'ag-turn-activity-spotlight';
-      const labelBtn = document.createElement('button');
-      labelBtn.type = 'button';
-      labelBtn.className = 'ag-turn-activity-spotlight-label';
-      labelBtn.textContent = spotlightLabel(stepIdx, list, turn, english);
-      labelBtn.addEventListener('click', () => record.button.click());
-      const thumbs = document.createElement('div');
-      thumbs.className = 'ag-turn-activity-thumbs';
-      renderThumbButtons(thumbs, list, images, {
-        maxVisible,
-        english,
-        onRestoreFocus: () => labelBtn.focus?.({ preventScroll: true }),
-      });
-      row.append(labelBtn, thumbs);
-      record.spotlights.append(row);
-    }
-    return spotlitSrcs;
+    return new Set();
   }
 
   function genericActionLabel(kind, english) {
@@ -6381,7 +7144,54 @@ const agTurnActivityModel = (() => {
       const target = item.server && item.tool ? `${item.server} · ${item.tool}` : (item.server || item.tool);
       if (target) return english ? `Calling ${target}` : `正在调用 ${target}`;
     }
+    if (item?.target) {
+      if (item.kind === 'read') return english ? `Reading ${item.target}` : `正在读取 ${item.target}`;
+      if (item.kind === 'edit') return english ? `Editing ${item.target}` : `正在编辑 ${item.target}`;
+      if (item.kind === 'search') return english ? `Searching ${item.target}` : `正在搜索 ${item.target}`;
+      if (item.kind === 'command') return english ? `Running ${item.target}` : `正在运行 ${item.target}`;
+    }
     return genericActionLabel(item?.kind, english);
+  }
+
+  function domConcreteStepCaption(response, english) {
+    if (!response?.querySelectorAll) return '';
+    const nodes = response.querySelectorAll('button, [data-testid*="step"], [class*="step"], .truncate');
+    let best = '';
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const el = nodes[i];
+      if (!el || el.closest?.('[data-ag-turn-activity-bar], [data-ag-turn-activity-ui], [data-ag-turn-activity-spotlights]')) continue;
+      const raw = String(el.getAttribute?.('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!raw || raw.length > 140) continue;
+      if (/^(?:thinking|thought|正在思考|已思考|思考|正在处理|working)/i.test(raw)) continue;
+      if (/^(?:已工作|worked for|正在读取文件|正在运行命令|正在编辑文件|正在搜索|reading files|running a command|editing files|searching)/i.test(raw)) continue;
+      const cleaned = raw
+        .replace(/\s*[·•]\s*(?:退出码|exit code)\s*-?\d+.*$/i, '')
+        .replace(/\s*[›>]\s*$/, '')
+        .trim();
+      if (!cleaned) continue;
+      if (/^(?:正在|running|reading|editing|searching|calling|using)/i.test(cleaned)) {
+        best = cleaned;
+        break;
+      }
+      const zhMatch = cleaned.match(/^(?:已运行|运行了|运行)\s+(.+)$/);
+      if (zhMatch?.[1]) { best = english ? `Running ${zhMatch[1]}` : `正在运行 ${zhMatch[1]}`; break; }
+      const zhAnalyze = cleaned.match(/^(?:已分析|已读取|读取了|分析|读取)\s+(.+)$/);
+      if (zhAnalyze?.[1]) { best = english ? `Reading ${zhAnalyze[1]}` : `正在读取 ${zhAnalyze[1]}`; break; }
+      const zhEdit = cleaned.match(/^(?:已编辑|编辑了|已修改|修改了)\s+(.+)$/);
+      if (zhEdit?.[1]) { best = english ? `Editing ${zhEdit[1]}` : `正在编辑 ${zhEdit[1]}`; break; }
+      const zhSearch = cleaned.match(/^(?:已搜索|搜索了)\s+(.+)$/);
+      if (zhSearch?.[1]) { best = english ? `Searching ${zhSearch[1]}` : `正在搜索 ${zhSearch[1]}`; break; }
+      const enMatch = cleaned.match(/^(?:Ran|Read|Analyzed|Edited|Searched)\s+(.+)$/i);
+      if (enMatch?.[1]) {
+        const verb = /^Ran/i.test(cleaned) ? (english ? 'Running' : '正在运行')
+          : /^(?:Read|Analyzed)/i.test(cleaned) ? (english ? 'Reading' : '正在读取')
+          : /^Edited/i.test(cleaned) ? (english ? 'Editing' : '正在编辑')
+          : (english ? 'Searching' : '正在搜索');
+        best = `${verb} ${enMatch[1]}`;
+        break;
+      }
+    }
+    return best;
   }
 
   function liveCaption(response, turn, english) {
@@ -6389,21 +7199,31 @@ const agTurnActivityModel = (() => {
     // 1. Confirmed phase phrase scoped to this turn and current phase.
     if (turn.phase?.text) {
       caption = turn.phase.text;
-    // 2. Active concrete tool summary or action label.
+    // 2. Active concrete tool summary or targeted action label.
     } else if (turn.current?.summary) {
       caption = turn.current.summary;
-    } else if (turn.current?.kind) {
+    } else if (turn.current?.target || (turn.current?.kind === 'mcp' && (turn.current.server || turn.current.tool)) || (turn.current?.kind === 'skill' && turn.current.skill)) {
       caption = actionLabel(turn.current, english);
-    // 3. During thinking gaps, keep showing the latest concrete task summary/label instead of "Thinking".
+    // 3. During thinking gaps, keep showing the latest concrete task summary/target instead of "Thinking".
     } else if (turn.latest?.summary) {
       caption = turn.latest.summary;
-    } else if (turn.latest?.kind) {
+    } else if (turn.latest?.target || (turn.latest?.kind === 'mcp' && (turn.latest.server || turn.latest.tool)) || (turn.latest?.kind === 'skill' && turn.latest.skill)) {
       caption = actionLabel(turn.latest, english);
     } else {
-      const active = ownSteps(response, TOOL_BUTTON).find(button => nativeProps(button, p => Array.isArray(p.steps) && p.isRunning === true));
-      const nativeLabel = active?.getAttribute('aria-label')?.trim() || '';
-      const filteredNative = /^(?:thinking|thought|正在思考|已思考|思考)/i.test(nativeLabel) ? '' : nativeLabel;
-      caption = filteredNative || (english ? 'Working' : '正在处理');
+      // 4. DOM fallback: extract the latest concrete step row text before falling back to generic verbs.
+      const domStep = domConcreteStepCaption(response, english);
+      if (domStep) {
+        caption = domStep;
+      } else if (turn.current?.kind) {
+        caption = actionLabel(turn.current, english);
+      } else if (turn.latest?.kind) {
+        caption = actionLabel(turn.latest, english);
+      } else {
+        const active = ownSteps(response, TOOL_BUTTON).find(button => nativeProps(button, p => Array.isArray(p.steps) && p.isRunning === true));
+        const nativeLabel = active?.getAttribute('aria-label')?.trim() || '';
+        const filteredNative = /^(?:thinking|thought|正在思考|已思考|思考)/i.test(nativeLabel) ? '' : nativeLabel;
+        caption = filteredNative || (english ? 'Working' : '正在处理');
+      }
     }
     return caption.replace(/\s+/g, ' ').slice(0, 140);
   }
@@ -6436,19 +7256,25 @@ const agTurnActivityModel = (() => {
   }
 
   function finishedCaption(turn, en, nativeDiff) {
-    const { counts: n, files, unknownEdits, mcps, skills } = turn;
+    const { counts: n, files, unknownEdits, mcps, skills, readFiles, editFiles, searchTerms, commands } = turn;
     const count = nativeDiff?.files ?? (unknownEdits ? null : files);
-    const edits = n.edit || nativeDiff ? [n.edit || count, en ? count == null ? `${n.edit} ${n.edit === 1 ? 'edit' : 'edits'}` : `Edited ${count} ${count === 1 ? 'file' : 'files'}` :
-      count == null ? `进行了 ${n.edit} 次编辑` : `已编辑 ${count} 个文件`] : null;
+    const singleEdit = count === 1 && editFiles?.length === 1 ? editFiles[0] : '';
+    const edits = n.edit || nativeDiff ? [n.edit || count, en
+      ? (singleEdit ? `Edited ${singleEdit}` : (count == null ? `${n.edit} ${n.edit === 1 ? 'edit' : 'edits'}` : `Edited ${count} ${count === 1 ? 'file' : 'files'}`))
+      : (singleEdit ? `已编辑 ${singleEdit}` : (count == null ? `进行了 ${n.edit} 次编辑` : `已编辑 ${count} 个文件`))] : null;
     const skillPart = n.skill ? [n.skill, en
       ? (skills?.length ? `Used skill ${formatNameList(skills, true)}` : `Used ${n.skill} ${n.skill === 1 ? 'skill' : 'skills'}`)
       : (skills?.length ? `已使用技能 ${formatNameList(skills, false)}` : `已使用 ${n.skill} 个技能`)] : null;
     const mcpPart = n.mcp ? [n.mcp, en
       ? (mcps?.length ? `Called ${formatNameList(mcps, true)}` : `Called ${n.mcp} MCP`)
       : (mcps?.length ? `已调用 ${formatNameList(mcps, false)}` : `已调用 ${n.mcp} 次 MCP`)] : null;
-    const listed = [edits, skillPart, mcpPart, n.search ? [n.search, en ? 'Searched' : '已搜索'] : null,
-      n.command ? [n.command, en ? `Ran ${n.command} ${n.command === 1 ? 'command' : 'commands'}` : `已运行 ${n.command} 条命令`] : null,
-      n.read ? [n.read, en ? `${n.read} ${n.read === 1 ? 'read' : 'reads'}` : `读取 ${n.read} 次`] : null].filter(Boolean);
+    const singleSearch = searchTerms?.length === 1 ? searchTerms[0] : '';
+    const singleCmd = n.command === 1 && commands?.length === 1 ? commands[0] : '';
+    const singleRead = n.read === 1 && readFiles?.length === 1 ? readFiles[0] : '';
+    const listed = [edits, skillPart, mcpPart,
+      n.search ? [n.search, en ? (singleSearch ? `Searched ${singleSearch}` : 'Searched') : (singleSearch ? `已搜索 ${singleSearch}` : '已搜索')] : null,
+      n.command ? [n.command, en ? (singleCmd ? `Ran ${singleCmd}` : `Ran ${n.command} ${n.command === 1 ? 'command' : 'commands'}`) : (singleCmd ? `已运行 ${singleCmd}` : `已运行 ${n.command} 条命令`)] : null,
+      n.read ? [n.read, en ? (singleRead ? `Read ${singleRead}` : `${n.read} ${n.read === 1 ? 'read' : 'reads'}`) : (singleRead ? `读取 ${singleRead}` : `读取 ${n.read} 次`)] : null].filter(Boolean);
     const parts = listed.slice(0, 4).map(([, label]) => label);
     const extra = listed.slice(4).reduce((sum, [c]) => sum + c, 0) + n.other;
     if (extra) parts.push(en ? `${parts.length ? 'and ' : ''}${extra} ${extra === 1 ? 'action' : 'actions'}` : `${parts.length ? '另有 ' : ''}${extra} 项操作`);
@@ -6464,7 +7290,7 @@ const agTurnActivityModel = (() => {
   function field(el, text) {
     const value = text || '';
     if (el.textContent !== value) el.textContent = value;
-    el.hidden = !value;
+    if (el.hidden !== !value) el.hidden = !value;
   }
 
   function placeSummary(response, bar, spotlights, groups) {
@@ -6503,8 +7329,7 @@ const agTurnActivityModel = (() => {
       placeSummary(response, record.bar, record.spotlights, groups);
       return record;
     }
-    record?.bar.remove();
-    record?.spotlights?.remove();
+    if (record) removeSummary(response, record);
     const bar = document.createElement('div');
     bar.setAttribute('data-ag-turn-activity-bar', '');
     const button = document.createElement('button');
@@ -6516,46 +7341,66 @@ const agTurnActivityModel = (() => {
       return el;
     };
     const caption = make('span', 'caption');
+    caption.setAttribute('data-ag-turn-caption', '');
     const age = make('span', 'age');
     const added = make('span', 'added');
     const removed = make('span', 'removed');
     const icon = make('span', 'chevron');
     icon.setAttribute('aria-hidden', 'true');
-    button.append(caption, age, added, removed, icon);
+    const status = make('span', 'status');
+    status.setAttribute('aria-hidden', 'true');
+    status.append(make('span', 'dot'));
+    if (typeof document.createElementNS === 'function') {
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('class', 'ag-turn-activity-resolve-icon');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('width', '14');
+      svg.setAttribute('height', '14');
+      const box = document.createElementNS(svgNS, 'rect');
+      box.setAttribute('class', 'ag-turn-activity-resolve-box');
+      box.setAttribute('x', '2');
+      box.setAttribute('y', '2');
+      box.setAttribute('width', '12');
+      box.setAttribute('height', '12');
+      box.setAttribute('rx', '3.5');
+      const check = document.createElementNS(svgNS, 'path');
+      check.setAttribute('class', 'ag-turn-activity-resolve-check');
+      check.setAttribute('d', 'M4.5 8.3l2.3 2.3 4.7-5');
+      svg.append(box, check);
+      status.append(svg);
+    }
+    button.append(caption, age, added, removed, icon, status);
     const thumbs = make('div', 'thumbs');
     thumbs.hidden = true;
     bar.append(button, thumbs);
     const spotlights = document.createElement('div');
     spotlights.setAttribute('data-ag-turn-activity-spotlights', '');
     spotlights.hidden = true;
-    record = { key, bar, spotlights, button, thumbs, caption, age, added, removed, images: [], thumbSig: '', spotlightSig: '', attempted: new WeakSet() };
+    record = { key, bar, spotlights, button, thumbs, caption, age, added, removed, images: [], thumbSig: '', spotlightSig: '', attempted: new WeakSet(),
+      marks: new Map(), outputToggles: new Map(), scrollListeners: new Map(), resize: null };
     // The native checklist sometimes sits inside the detail body. Preserve it rather than moving React nodes.
     placeSummary(response, bar, spotlights, groups);
     summaries.set(response, record);
-    if (typeof ResizeObserver === 'function') {
-      resizeObservers.get(response)?.disconnect();
-      const ro = new ResizeObserver(() => schedule());
-      ro.observe(bar);
-      resizeObservers.set(response, ro);
-    }
     button.addEventListener('click', () => {
       const open = !preferences.get(key);
       preferences.set(key, open);
       if (preferences.size > 180) preferences.delete(preferences.keys().next().value);
       record.attempted = new WeakSet();
-      render();
+      render([response]);
     });
     return record;
   }
 
-  function applyMarks(next) {
+  function applyMarks(entry, next) {
+    const touched = entry.marks;
     for (const [el, attrs] of touched) {
       for (const attr of attrs) if (!next.get(el)?.has(attr)) el.removeAttribute(attr);
     }
     for (const [el, attrs] of next) {
       for (const attr of attrs) if (!touched.get(el)?.has(attr) || !el.hasAttribute(attr)) el.setAttribute(attr, '');
     }
-    touched = next;
+    entry.marks = next;
   }
 
   function isVerticalScrollViewport(el) {
@@ -6576,13 +7421,13 @@ const agTurnActivityModel = (() => {
     return false;
   }
 
-  function markNativeScrollbar(el, mark) {
+  function markNativeScrollbar(el, mark, touched) {
     if (!el.hasAttribute(NATIVE_SCROLLBAR) || touched.get(el)?.has(NATIVE_SCROLLBAR)) {
       mark(el, NATIVE_SCROLLBAR);
     }
   }
 
-  function markPreviewScrolls(scope, mark, skipSet) {
+  function markPreviewScrolls(scope, mark, skipSet, touched) {
     if (!scope || scope.nodeType !== 1) return;
     const candidates = [...scope.querySelectorAll('pre, div, code, section')].filter(el =>
       !skipSet.has(el) && isVerticalScrollViewport(el));
@@ -6590,139 +7435,314 @@ const agTurnActivityModel = (() => {
     const selected = candidates.filter(el => !candidates.some(other => other !== el && el.contains(other)));
     for (const el of selected) {
       mark(el, PREVIEW_SCROLL);
-      markNativeScrollbar(el, mark);
+      markNativeScrollbar(el, mark, touched);
     }
   }
 
-  function render() {
-    if (disposed || document.hidden) return;
+  function isOutputOverflowing(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const sh = Number(el.scrollHeight) || 0;
+    const ch = Number(el.clientHeight) || 0;
+    if (ch > 0 && sh > ch + 2) return true;
+    return sh > 560;
+  }
+
+  function syncScrolledEnd(el) {
+    const sh = Number(el.scrollHeight) || 0;
+    const ch = Number(el.clientHeight) || 0;
+    const st = Number(el.scrollTop) || 0;
+    const atEnd = ch > 0 && st + ch >= sh - 2;
+    const hasEnd = typeof el.hasAttribute === 'function' ? el.hasAttribute(SCROLLED_END) : false;
+    if (atEnd !== hasEnd) {
+      if (atEnd) el.setAttribute(SCROLLED_END, '');
+      else el.removeAttribute(SCROLLED_END);
+    }
+  }
+
+  function findOutputTargets(row, desired) {
+    const candidates = [...row.querySelectorAll(`[${PREVIEW_SCROLL}], [class~="group/terminal-card"] pre, pre`)];
+    if (desired) {
+      for (const [el, flags] of desired) {
+        if (flags.has(PREVIEW_SCROLL) && row.contains(el) && !candidates.includes(el)) candidates.push(el);
+      }
+    }
+    const filtered = candidates.filter(el => !el.closest(UI) && !el.closest(AUX));
+    return filtered.filter(el => !filtered.some(other => other !== el && el.contains(other)));
+  }
+
+  function syncRowOutputs(row, mark, desired, english, activeToggleRows, activeOverflowEls, entry) {
+    const { outputToggles, scrollListeners } = entry;
+    const targets = findOutputTargets(row, desired);
+    const expanded = expandedOutputs.has(row);
+    const overflowing = targets.filter(isOutputOverflowing);
+    if (expanded) mark(row, OUTPUT_EXPANDED);
+    for (const el of overflowing) {
+      mark(el, OVERFLOW);
+      activeOverflowEls.add(el);
+      syncScrolledEnd(el);
+      if (!scrollListeners.has(el)) {
+        let scrollRaf = 0;
+        const onScroll = () => {
+          if (typeof window.requestAnimationFrame === 'function') {
+            if (scrollRaf) return;
+            scrollRaf = window.requestAnimationFrame(() => {
+              scrollRaf = 0;
+              if (el.isConnected) syncScrolledEnd(el);
+            });
+          } else {
+            syncScrolledEnd(el);
+          }
+        };
+        el.addEventListener?.('scroll', onScroll, { passive: true });
+        scrollListeners.set(el, onScroll);
+      }
+    }
+    if (!overflowing.length && !expanded) return;
+    activeToggleRows.add(row);
+    let toggle = outputToggles.get(row);
+    if (!toggle) {
+      toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'ag-turn-activity-output-toggle';
+      toggle.setAttribute(OUTPUT_TOGGLE, '');
+      toggle.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (expandedOutputs.has(row)) expandedOutputs.delete(row);
+        else expandedOutputs.add(row);
+        render([row.closest(RESPONSE)]);
+      });
+      outputToggles.set(row, toggle);
+    }
+    const label = expanded ? (english ? 'Collapse' : '收起') : (english ? 'Expand all' : '展开全部');
+    if (toggle.textContent !== label) toggle.textContent = label;
+    setAttr(toggle, 'aria-expanded', String(expanded));
+    const anchor = overflowing[overflowing.length - 1] || targets[targets.length - 1];
+    if (anchor && anchor.parentElement === row) {
+      if (anchor.nextElementSibling !== toggle) anchor.after(toggle);
+    } else if (toggle.parentElement !== row) {
+      row.append(toggle);
+    }
+  }
+
+  function pruneOutputs({ outputToggles, scrollListeners }, activeToggleRows, activeOverflowEls) {
+    for (const [row, toggle] of outputToggles) {
+      if (!activeToggleRows?.has(row)) {
+        toggle.remove();
+        outputToggles.delete(row);
+      }
+    }
+    for (const [el, handler] of scrollListeners) {
+      if (!activeOverflowEls?.has(el)) {
+        el.removeEventListener?.('scroll', handler);
+        el.removeAttribute(SCROLLED_END);
+        scrollListeners.delete(el);
+      }
+    }
+  }
+
+  function removeSummary(response, entry) {
+    runningResponses.delete(response);
+    entry.resize?.disconnect();
+    pruneOutputs(entry);
+    applyMarks(entry, new Map());
+    entry.bar.remove();
+    entry.spotlights.remove();
+    summaries.delete(response);
+  }
+
+  // A response owns its marks and listeners. Updating one turn must never clear a sibling.
+  function renderResponse(response, view, english, hasBlockingAttention) {
+    const props = nativeProps(response, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
+    const turn = model.describeTurn(props);
+    if (!turn || turn.waiting || !turn.activity.size || (turn.running ? hasBlockingAttention(view) : !turn.hasAnswer) || response.querySelector(TAKEOVER)) return;
+    const key = turnKey(view, turn);
+    const open = preferences.get(key) === true;
+    const groups = ownSteps(response, DISCLOSURES).map(button => groupFor(button, turn)).filter(Boolean);
+    const steps = ownSteps(response, 'div[data-step-index]');
+    const rows = rowsFor(steps, turn);
+    const thinking = ownSteps(response, '[data-testid="thinking-block"]').filter(row => !hasControl(row) && !row.closest('div[data-step-index]'));
+    if (!groups.length && !rows.length && !thinking.length) return;
+    const nativeDiff = turn.running ? null : nativeDiffFor(response, view, turn);
+    const patch = nativeDiff?.patch ?? turn.patch;
+    const caption = turn.running ? liveCaption(response, turn, english) : finishedCaption(turn, english, nativeDiff);
+    if (!caption) return;
+    const entry = ensureSummary(response, key, groups);
     const desired = new Map();
-    const seen = new Set();
     const nativeToOpen = [];
+    const activeToggleRows = new Set();
+    const activeOverflowEls = new Set();
     const mark = (el, flag) => {
       let flags = desired.get(el);
       if (!flags) desired.set(el, flags = new Set());
       flags.add(flag);
     };
-    runningVisible = false;
-    const english = isEnglish();
-    const visibleAttention = [...document.querySelectorAll(ATTENTION)].filter(el => !el.closest(AUX) && el.getClientRects().length > 0);
-    const hasBlockingAttention = view => visibleAttention.some(el => {
-      const ownerView = el.closest(VIEW);
-      if (ownerView && view && ownerView !== view) return false;
-      return el.matches(TAKEOVER) || !el.closest(RESPONSE);
-    });
-    for (const response of document.querySelectorAll(`${VIEW} ${RESPONSE}`)) {
-      if (response.closest(AUX) || response.parentElement?.closest(RESPONSE)) continue;
-      const view = response.closest(VIEW);
-      const props = nativeProps(response, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
-      const turn = model.describeTurn(props);
-      if (!turn || turn.waiting || !turn.activity.size || (turn.running ? hasBlockingAttention(view) : !turn.hasAnswer) || response.querySelector(TAKEOVER)) continue;
-      const key = turnKey(view, turn);
-      const open = preferences.get(key) === true;
-      const groups = ownSteps(response, DISCLOSURES).map(button => groupFor(button, turn)).filter(Boolean);
-      const rows = rowsFor(response, turn);
-      const thinking = ownSteps(response, '[data-testid="thinking-block"]').filter(row => !hasControl(row) && !row.closest('div[data-step-index]'));
-      if (!groups.length && !rows.length && !thinking.length) continue;
-      const nativeDiff = turn.running ? null : nativeDiffFor(response, view, turn);
-      const patch = nativeDiff?.patch ?? turn.patch;
-      const caption = turn.running ? liveCaption(response, turn, english) : finishedCaption(turn, english, nativeDiff);
-      if (!caption) continue;
-      const entry = ensureSummary(response, key, groups);
-      seen.add(response);
-      setAttr(entry.button, 'aria-expanded', String(open));
-      setAttr(entry.button, 'data-ag-turn-running', turn.running ? '1' : '0');
-      field(entry.caption, caption);
-      field(entry.age, turn.running && Number.isFinite(turn.sentAt) ? elapsed(Date.now() - turn.sentAt) : '');
-      field(entry.added, !turn.running && patch ? `+${patch.added}` : '');
-      field(entry.removed, !turn.running && patch ? `−${patch.removed}` : '');
-      const images = collectImages(response, view, turn);
-      const spotlitSrcs = syncSpotlights(entry, turn, images, { open, english });
-      const visibleSrcs = open ? visibleToolImageSrcs(response, turn) : spotlitSrcs;
-      syncThumbs(entry, images, { english, visibleSrcs });
-      runningVisible ||= turn.running && Number.isFinite(turn.sentAt);
-      if (turn.running) {
-        for (const native of ownSteps(response, NATIVE_STATUS)) if (!hasControl(native)) mark(native, FOLD);
-      }
-      for (const { button, shell, body, standalone, partial, visible } of groups) {
-        if (!open) {
-          if (standalone) mark(shell, FOLD);
-          else {
-            mark(button, USED);
-            if (body && !partial) mark(body, FOLD);
-          }
-          continue;
-        }
-        if (button.getAttribute('aria-expanded') === 'true') {
+    setAttr(entry.button, 'aria-expanded', String(open));
+    setAttr(entry.button, 'data-ag-turn-running', turn.running ? '1' : '0');
+    field(entry.caption, caption);
+    field(entry.age, turn.running && Number.isFinite(turn.sentAt) ? elapsed(Date.now() - turn.sentAt) : '');
+    field(entry.added, !turn.running && patch ? `+${patch.added}` : '');
+    field(entry.removed, !turn.running && patch ? `−${patch.removed}` : '');
+    const toolSteps = toolStepElements(steps, turn);
+    const images = collectImages(toolSteps, view, turn, entry);
+    if (images.length && !entry.resize && typeof ResizeObserver === 'function') {
+      entry.resize = new ResizeObserver(() => schedule(response));
+      entry.resize.observe(entry.bar);
+    } else if (!images.length && entry.resize) {
+      entry.resize.disconnect();
+      entry.resize = null;
+    }
+    const spotlitSrcs = syncSpotlights(entry, turn, images, { open, english });
+    const visibleSrcs = open && images.length ? visibleToolImageSrcs(toolSteps) : spotlitSrcs;
+    syncThumbs(entry, images, { english, visibleSrcs });
+    if (turn.running) {
+      runningResponses.add(response);
+      for (const native of ownSteps(response, NATIVE_STATUS)) if (!hasControl(native)) mark(native, FOLD);
+    } else runningResponses.delete(response);
+    for (const { button, shell, body, standalone, partial, visible } of groups) {
+      if (!open) {
+        if (standalone) mark(shell, FOLD);
+        else {
           mark(button, USED);
-          if (body) mark(body, CONTAINER);
-          entry.attempted.delete(button);
-        } else if (visible && !entry.attempted.has(button)) {
-          entry.attempted.add(button);
-          nativeToOpen.push(button);
+          if (body && !partial) mark(body, FOLD);
         }
+        continue;
       }
-      for (const row of [...rows, ...thinking]) mark(row, open ? ROW : FOLD);
-      if (open) {
-        const listScopes = new Set();
-        for (const { button, body } of groups) {
-          if (body && button.getAttribute('aria-expanded') === 'true') listScopes.add(body);
-        }
-        for (const parent of new Set(rows.map(row => row.parentElement))) {
-          if (parent.children.length > 1 && [...parent.children].every(child => desired.get(child)?.has(ROW))) {
-            mark(parent, CONTAINER);
-            listScopes.add(parent);
-          }
-        }
-        const skipPreview = new Set();
-        for (const scope of listScopes) {
-          if (isVerticalScrollViewport(scope)) {
-            mark(scope, LIST_SCROLL);
-            markNativeScrollbar(scope, mark);
-            skipPreview.add(scope);
-          }
-        }
-        for (const row of [...rows, ...thinking]) markPreviewScrolls(row, mark, skipPreview);
-        for (const scope of listScopes) markPreviewScrolls(scope, mark, skipPreview);
-      } else if (response.contains(document.activeElement) && [...desired.entries()].some(([el, flags]) => flags.has(FOLD) && el.contains(document.activeElement))) {
-        entry.button.focus({ preventScroll: true });
+      if (button.getAttribute('aria-expanded') === 'true') {
+        mark(button, USED);
+        if (body) mark(body, CONTAINER);
+        entry.attempted.delete(button);
+      } else if (visible && !entry.attempted.has(button)) {
+        entry.attempted.add(button);
+        nativeToOpen.push(button);
       }
     }
-    for (const [response, entry] of summaries) {
-      if (!seen.has(response)) {
-        resizeObservers.get(response)?.disconnect();
-        resizeObservers.delete(response);
-        entry.bar.remove();
-        entry.spotlights?.remove();
-        summaries.delete(response);
+    const detailRows = rows.concat(thinking);
+    for (const row of detailRows) mark(row, open ? ROW : FOLD);
+    if (open) {
+      const listScopes = new Set();
+      for (const { button, body } of groups) {
+        if (body && button.getAttribute('aria-expanded') === 'true') listScopes.add(body);
       }
+      for (const parent of new Set(rows.map(row => row.parentElement))) {
+        if (parent.children.length > 1 && [...parent.children].every(child => desired.get(child)?.has(ROW))) {
+          mark(parent, CONTAINER);
+          listScopes.add(parent);
+        }
+      }
+      const skipPreview = new Set();
+      for (const scope of listScopes) {
+        if (isVerticalScrollViewport(scope)) {
+          mark(scope, LIST_SCROLL);
+          markNativeScrollbar(scope, mark, entry.marks);
+          skipPreview.add(scope);
+        }
+      }
+      // A nested row is already covered by its enclosing list.
+      for (const row of detailRows) {
+        let parent = row.parentElement;
+        while (parent && parent !== response && !listScopes.has(parent)) parent = parent.parentElement;
+        if (!listScopes.has(parent)) markPreviewScrolls(row, mark, skipPreview, entry.marks);
+      }
+      for (const scope of listScopes) markPreviewScrolls(scope, mark, skipPreview, entry.marks);
+      for (const row of detailRows) syncRowOutputs(row, mark, desired, english, activeToggleRows, activeOverflowEls, entry);
+    } else if (response.contains(document.activeElement) && [...desired.entries()].some(([el, flags]) => flags.has(FOLD) && el.contains(document.activeElement))) {
+      entry.button.focus({ preventScroll: true });
     }
-    applyMarks(desired);
+    pruneOutputs(entry, activeToggleRows, activeOverflowEls);
+    const containers = [];
+    for (const [el, flags] of desired) {
+      if (flags.has(CONTAINER)) containers.push(el);
+    }
+    for (const el of containers) {
+      const hasNestedContainer = containers.some(other => other !== el && typeof el.contains === 'function' && el.contains(other));
+      if (!hasNestedContainer) mark(el, TIMELINE);
+    }
+    applyMarks(entry, desired);
     // Only the verified parent disclosures are opened, and only after the user expands this turn.
     for (const button of nativeToOpen) {
       if (button.isConnected && button.getAttribute('aria-expanded') === 'false') button.click();
     }
+    return true;
   }
 
-  function schedule() {
-    if (disposed || document.hidden || timer != null) return;
-    if (typeof window.requestAnimationFrame === 'function') {
-      timerIsRaf = true;
-      timer = window.requestAnimationFrame(() => { timer = null; timerIsRaf = false; render(); });
-    } else {
-      timerIsRaf = false;
-      timer = window.setTimeout(() => { timer = null; render(); }, 16);
+  function render(targets) {
+    if (disposed || document.hidden) return;
+    const english = isEnglish();
+    // Cache membership only. Visibility and ownership may change between frames.
+    function hasBlockingAttention(view) {
+      attentionNodes ??= [...document.querySelectorAll(ATTENTION)];
+      return attentionNodes.some(el => {
+        if (!el.isConnected || el.closest(AUX) || (!el.matches(TAKEOVER) && el.closest(RESPONSE))) return false;
+        const owner = el.closest(VIEW);
+        return (!owner || owner === view) && el.getClientRects().length > 0;
+      });
+    }
+    if (!targets) {
+      attentionNodes = null;
+      targets = new Set(document.querySelectorAll(`${VIEW} ${RESPONSE}`));
+      for (const [response, entry] of summaries) {
+        if (!targets.has(response)) removeSummary(response, entry);
+      }
+    }
+    for (const response of targets) {
+      if (!response) continue;
+      const view = response.isConnected && response.closest(VIEW);
+      if (view && !response.closest(AUX) && !response.parentElement?.closest(RESPONSE) &&
+          renderResponse(response, view, english, hasBlockingAttention)) continue;
+      const entry = summaries.get(response);
+      if (entry) removeSummary(response, entry);
     }
   }
 
-  function relevant(record) {
-    const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
-    if (target?.closest(UI)) return false;
-    if (record.type === 'attributes') return record.attributeName === 'data-ag-lang' || Boolean(target?.closest(VIEW) || target?.matches(ATTENTION));
-    const changes = [...record.addedNodes, ...record.removedNodes];
-    return changes.some(node => node.nodeType === 1 && !node.matches(UI) &&
-      (target?.closest(VIEW) || node.matches(`${VIEW}, ${ATTENTION}`) || node.querySelector(`${VIEW}, ${ATTENTION}`)));
+  function flush() {
+    timer = null;
+    timerIsRaf = false;
+    const targets = fullScan ? null : [...dirtyResponses];
+    dirtyResponses.clear();
+    fullScan = false;
+    render(targets);
   }
+
+  function schedule(response) {
+    if (disposed || document.hidden) return;
+    if (!response) fullScan = true;
+    else if (!fullScan) dirtyResponses.add(response);
+    if (timer != null) return;
+    timerIsRaf = typeof window.requestAnimationFrame === 'function';
+    timer = timerIsRaf ? window.requestAnimationFrame(flush) : window.setTimeout(flush, 16);
+  }
+
+  function onMutations(records) {
+    if (disposed || document.hidden || fullScan) return;
+    for (const record of records) {
+      const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+      if (!target || target.closest(UI)) continue;
+      if (target.closest(AUX)) continue;
+      const view = target.closest(VIEW);
+      const response = view && target.closest(RESPONSE);
+      // Only ordinary step content can reuse the previous attention index.
+      if (response && !target.closest('div[data-step-index], [data-markdown-root]')) attentionNodes = null;
+      if (record.type === 'attributes') {
+        if (record.attributeName === 'data-ag-lang' || record.attributeName === 'data-cascade-id' || target.matches(ATTENTION)) return schedule();
+        if (!view) continue;
+      } else {
+        const structural = view ? ATTENTION : `${VIEW}, ${ATTENTION}`;
+        let changed = false;
+        for (const nodes of [record.addedNodes, record.removedNodes]) {
+          for (const node of nodes) {
+            if (node.nodeType !== 1 || node.matches(UI)) continue;
+            if (node.matches(structural) || (node.firstElementChild && node.querySelector(structural))) return schedule();
+            changed = true;
+          }
+        }
+        if (!changed || !view) continue;
+      }
+      if (!response) return schedule();
+      schedule(response);
+    }
+  }
+
+  function onVisibilityChange() { schedule(); }
 
   function resetRowScrollTop(row) {
     if (!row || !row.isConnected) return;
@@ -6787,12 +7807,16 @@ const agTurnActivityModel = (() => {
     }
   }
 
-  const observer = new MutationObserver(records => { if (records.some(relevant)) schedule(); });
+  const observer = new MutationObserver(onMutations);
   observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true,
     attributeFilter: ['aria-expanded', 'data-status', 'data-cascade-id', 'data-ag-lang'] });
-  document.addEventListener('visibilitychange', schedule);
+  document.addEventListener('visibilitychange', onVisibilityChange);
   document.addEventListener('click', onRowDisclosureClick, true);
-  const tick = window.setInterval(() => { if (runningVisible) schedule(); }, 1000);
+  // Recheck live React state even if completion did not add a DOM node.
+  const tick = window.setInterval(() => {
+    if (runningResponses.size) attentionNodes = null;
+    for (const response of runningResponses) schedule(response);
+  }, 1000);
   ctx?.onCleanup?.(() => {
     disposed = true;
     observer.disconnect();
@@ -6803,25 +7827,714 @@ const agTurnActivityModel = (() => {
     }
     clearRevealTimers();
     window.clearInterval(tick);
-    document.removeEventListener('visibilitychange', schedule);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     document.removeEventListener('click', onRowDisclosureClick, true);
     closeLightbox();
-    for (const ro of resizeObservers.values()) ro.disconnect();
-    resizeObservers.clear();
+    dirtyResponses.clear();
+    attentionNodes = null;
     resolvedImages.clear();
     pendingImages.clear();
     resolvedTurnMedia.clear();
     pendingTurnMedia.clear();
     delete window.__ag_on_turn_image;
     delete window.__ag_on_turn_images;
-    for (const { bar, spotlights } of summaries.values()) { bar.remove(); spotlights?.remove(); }
-    summaries.clear();
+    for (const [response, entry] of summaries) removeSummary(response, entry);
     preferences.clear();
-    applyMarks(new Map());
   });
   render();
 })(typeof ctx !== 'undefined' ? ctx : undefined, typeof agTurnActivityModel !== 'undefined' ? agTurnActivityModel : null);
 /* __AG_PLUGIN_TURN_ACTIVITY_END__ */
+
+/* __AG_PLUGIN_CLAUDE_MOTION_START__ */
+((ctx) => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (window.top !== window || window.location?.protocol === 'plugin:') return;
+  if (ctx?.config?.enabled === false) return;
+
+  if (typeof window.__ag_teardown_claude_motion_fn === 'function') {
+    try { window.__ag_teardown_claude_motion_fn(); } catch {}
+  }
+  if (ctx?.modules?.claudeMotion === false || ctx?.config?.userModules?.claudeMotion === false) return;
+
+  const VIEW_SELECTOR = '[data-testid="conversation-view"], [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
+  const MAIN_VIEW_SELECTOR = '[data-testid="conversation-view"]';
+  const COMPOSER_SELECTOR = '[data-testid="agent-input-box"], .surface-composer, [id="antigravity.agentSidePanelInputBox"]';
+  const STATUS_SELECTOR = '[data-testid="ephemeral-tool-status"], [data-testid="thinking-indicator"]';
+  const STRUCTURE = `${VIEW_SELECTOR}, ${COMPOSER_SELECTOR}, ${STATUS_SELECTOR}, [data-ag-turn-activity-bar]`;
+  const JUMP_THRESHOLD_PX = 140;
+
+  const enhancedStatusNodes = new Set();
+
+  let activeMainView = null;
+  let mainScrollEl = null;
+  let mainScrollHandler = null;
+  let activeComposerEl = null;
+  let composerRo = null;
+  let cachedComposerRect = null;
+  let lastPillLeft = '';
+  let lastPillTop = '';
+
+  let jumpPill = null;
+  let rafId = 0;
+  let scrollRafId = 0;
+  let scanTimer = 0;
+
+  function isEnglish() {
+    const lang = window.__ag_runtime_ui_lang || ctx?.config?.installedLocale || document.documentElement?.lang || 'zh';
+    return String(lang).toLowerCase().startsWith('en') || ctx?.modules?.i18n === false;
+  }
+
+  function prefersReducedMotion() {
+    return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  }
+
+  function isVisible(el) {
+    if (!el || !el.isConnected || el.hidden) return false;
+    return typeof el.getClientRects !== 'function' || el.getClientRects().length > 0;
+  }
+
+  function isScrollableElement(el) {
+    if (!el || !el.isConnected || typeof window.getComputedStyle !== 'function') return false;
+    if (el.scrollHeight <= el.clientHeight + 8) return false;
+    const cs = window.getComputedStyle(el);
+    return cs.overflowY === 'auto' || cs.overflowY === 'scroll' || cs.overflowY === 'overlay';
+  }
+
+  function findMainConversationView() {
+    const views = document.querySelectorAll(MAIN_VIEW_SELECTOR);
+    for (const v of views) {
+      if (!v.closest('[data-testid="subagent-tab-conversation"]') && isVisible(v)) return v;
+    }
+    return null;
+  }
+
+  function findChatScrollContainer(view) {
+    if (!view) return null;
+    if (isScrollableElement(view)) return view;
+    let cur = view.parentElement;
+    for (let depth = 0; cur && cur !== document.body && depth < 12; depth++, cur = cur.parentElement) {
+      if (isScrollableElement(cur)) return cur;
+    }
+    return view.scrollHeight > view.clientHeight + 8 ? view : null;
+  }
+
+  function findActiveComposer() {
+    const candidates = document.querySelectorAll(COMPOSER_SELECTOR);
+    for (const el of candidates) {
+      if (!el.closest('[data-testid="subagent-tab-conversation"]') && isVisible(el)) return el;
+    }
+    return null;
+  }
+
+  function isConversationRunning(composer) {
+    if (!composer) return false;
+    const btns = composer.querySelectorAll('button[aria-label], button[title], button[data-testid]');
+    for (const btn of btns) {
+      const tid = String(btn.getAttribute('data-testid') || '').toLowerCase();
+      const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''}`;
+      if (tid.includes('stop') || tid.includes('cancel') || /\b(stop|cancel|abort)\b|停止|取消|中断/i.test(label)) {
+        if (isVisible(btn)) return true;
+      }
+    }
+    return false;
+  }
+
+  function clearStatusEnhancements() {
+    for (const el of enhancedStatusNodes) {
+      if (el.isConnected) el.classList.remove('cds-shimmer-text-shine');
+    }
+    enhancedStatusNodes.clear();
+  }
+
+  function findTextTarget(root) {
+    if (!root || !isVisible(root)) return null;
+    if (root.matches('span, div, p') && root.children.length === 0 && root.textContent?.trim()) {
+      return root;
+    }
+    const leaves = root.querySelectorAll('span, div, p');
+    for (const el of leaves) {
+      if (el.children.length > 0 || el.closest('button, input, textarea, pre, code')) continue;
+      if (el.textContent?.trim() && isVisible(el)) return el;
+    }
+    return null;
+  }
+
+  function syncActiveStatusIndicators() {
+    const activeNodes = new Set();
+    const running = isConversationRunning(activeComposerEl);
+
+    document.querySelectorAll(VIEW_SELECTOR).forEach((view) => {
+      if (!isVisible(view)) return;
+      view.querySelectorAll(STATUS_SELECTOR).forEach((node) => {
+        if (!isVisible(node) || node.closest('[data-ag-turn-activity-fold]')) return;
+        const textTarget = findTextTarget(node);
+        if (!textTarget) return;
+        activeNodes.add(textTarget);
+        if (!textTarget.classList.contains('cds-shimmer-text-shine')) {
+          textTarget.classList.add('cds-shimmer-text-shine');
+          enhancedStatusNodes.add(textTarget);
+        }
+      });
+
+      if (running) {
+        view.querySelectorAll('[data-ag-turn-activity-bar] [data-ag-turn-running="1"]').forEach((btn) => {
+          const caption = btn.querySelector('[data-ag-turn-caption]') || findTextTarget(btn);
+          if (caption && isVisible(caption)) {
+            activeNodes.add(caption);
+            if (!caption.classList.contains('cds-shimmer-text-shine')) {
+              caption.classList.add('cds-shimmer-text-shine');
+              enhancedStatusNodes.add(caption);
+            }
+          }
+        });
+      }
+    });
+
+    for (const el of enhancedStatusNodes) {
+      if (!el.isConnected || !activeNodes.has(el)) {
+        el.classList.remove('cds-shimmer-text-shine');
+        enhancedStatusNodes.delete(el);
+      }
+    }
+  }
+
+  function ensureJumpPill() {
+    if (jumpPill && jumpPill.isConnected) return jumpPill;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cds-jump-bottom-pill cds-pill-pop-up';
+    btn.hidden = true;
+
+    const icon = document.createElement('span');
+    icon.className = 'cds-jump-bottom-pill__icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M8 3.25v9.5M4.25 9.25 8 13l3.75-3.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    const label = document.createElement('span');
+    label.className = 'cds-jump-bottom-pill__label';
+
+    btn.append(icon, label);
+    btn.addEventListener('click', () => {
+      const target = mainScrollEl && mainScrollEl.isConnected
+        ? mainScrollEl
+        : findChatScrollContainer(findMainConversationView());
+      if (!target) return;
+      target.scrollTo({
+        top: target.scrollHeight,
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
+    });
+
+    document.body.appendChild(btn);
+    jumpPill = btn;
+    return btn;
+  }
+
+  function applyPillPosition(pill, rect) {
+    if (!rect) return;
+    const centerX = `${Math.round(rect.left + rect.width / 2)}px`;
+    const topY = `${Math.round(Math.max(16, rect.top - 42))}px`;
+    if (lastPillLeft !== centerX) {
+      pill.style.left = centerX;
+      lastPillLeft = centerX;
+    }
+    if (lastPillTop !== topY) {
+      pill.style.top = topY;
+      lastPillTop = topY;
+    }
+  }
+
+  function syncJumpPill(forceMeasureComposer = false) {
+    const pill = ensureJumpPill();
+    const labelText = isEnglish() ? 'Jump to bottom' : '回到底部';
+    if (pill.getAttribute('aria-label') !== labelText) {
+      pill.setAttribute('aria-label', labelText);
+    }
+    const labelNode = pill.querySelector('.cds-jump-bottom-pill__label');
+    if (labelNode && labelNode.textContent !== labelText) labelNode.textContent = labelText;
+
+    const scroller = mainScrollEl && mainScrollEl.isConnected ? mainScrollEl : null;
+    const composer = activeComposerEl && activeComposerEl.isConnected ? activeComposerEl : null;
+    if (!scroller || !composer || !isVisible(scroller)) {
+      if (!pill.hidden) pill.hidden = true;
+      return;
+    }
+
+    const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    if (distanceFromBottom <= JUMP_THRESHOLD_PX) {
+      if (!pill.hidden) pill.hidden = true;
+      return;
+    }
+
+    const wasHidden = pill.hidden;
+    if (forceMeasureComposer || wasHidden || !cachedComposerRect) {
+      cachedComposerRect = composer.getBoundingClientRect();
+    }
+    applyPillPosition(pill, cachedComposerRect);
+    if (wasHidden) {
+      pill.hidden = false;
+    }
+  }
+
+  function scheduleScrollSync() {
+    if (document.hidden || rafId || scrollRafId) return;
+    scrollRafId = window.requestAnimationFrame(() => {
+      scrollRafId = 0;
+      if (!document.hidden) syncJumpPill(false);
+    });
+  }
+
+  function detachMainScroller() {
+    if (mainScrollEl && mainScrollHandler) {
+      mainScrollEl.removeEventListener('scroll', mainScrollHandler);
+    }
+    mainScrollEl = null;
+    mainScrollHandler = null;
+  }
+
+  function detachComposerObserver() {
+    if (composerRo) {
+      composerRo.disconnect();
+      composerRo = null;
+    }
+    activeComposerEl = null;
+    cachedComposerRect = null;
+  }
+
+  function syncMainScrollerAndComposer() {
+    const view = findMainConversationView();
+    if (!view) {
+      activeMainView = null;
+      detachMainScroller();
+    } else if (view !== activeMainView || !mainScrollEl || !mainScrollEl.isConnected) {
+      activeMainView = view;
+      const nextScroller = findChatScrollContainer(view);
+      if (nextScroller !== mainScrollEl) {
+        detachMainScroller();
+        if (nextScroller) {
+          mainScrollEl = nextScroller;
+          mainScrollHandler = () => scheduleScrollSync();
+          mainScrollEl.addEventListener('scroll', mainScrollHandler, { passive: true });
+        }
+      }
+    }
+
+    const nextComposer = findActiveComposer();
+    if (nextComposer !== activeComposerEl) {
+      detachComposerObserver();
+      if (nextComposer) {
+        activeComposerEl = nextComposer;
+        if (typeof ResizeObserver === 'function') {
+          composerRo = new ResizeObserver(() => {
+            cachedComposerRect = null;
+            if (!document.hidden) syncJumpPill(true);
+          });
+          composerRo.observe(activeComposerEl);
+        }
+      }
+    }
+  }
+
+  function updateMotionPauseState() {
+    document.documentElement.setAttribute('data-cds-motion-paused', document.hidden ? 'true' : 'false');
+  }
+
+  function runTick() {
+    rafId = 0;
+    if (document.hidden) return;
+    syncMainScrollerAndComposer();
+    syncJumpPill(false);
+    syncActiveStatusIndicators();
+  }
+
+  function scheduleTick(forceMeasureComposer = false) {
+    if (forceMeasureComposer) cachedComposerRect = null;
+    if (document.hidden || rafId) return;
+    rafId = window.requestAnimationFrame(runTick);
+  }
+
+  function scheduleScan() {
+    if (document.hidden || scanTimer) return;
+    scanTimer = window.setTimeout(() => {
+      scanTimer = 0;
+      scheduleTick(false);
+    }, 250);
+  }
+
+  function needsScan(record) {
+    const target = record.target;
+    if (record.type === 'attributes') return true;
+    if (target.closest?.('.cds-jump-bottom-pill, [data-ag-turn-activity-bar]')) return false;
+    if (target.closest?.(STATUS_SELECTOR)) return true;
+    const inComposer = target.closest?.(COMPOSER_SELECTOR);
+    for (const nodes of [record.addedNodes, record.removedNodes]) {
+      for (const node of nodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches(STRUCTURE) || (node.firstElementChild && node.querySelector(STRUCTURE))) return true;
+        if (inComposer &&
+            (node.matches('button') || (node.firstElementChild && node.querySelector('button')))) return true;
+      }
+    }
+    return false;
+  }
+
+  const observer = new MutationObserver((records) => {
+    if (document.hidden || scanTimer) return;
+    if (records.some(needsScan)) {
+      scheduleScan();
+    } else if (records.some(r => activeMainView?.contains(r.target) &&
+        !r.target.closest?.('[data-ag-turn-activity-bar]'))) {
+      // Content growth only needs a distance check once a scroll container exists.
+      if (mainScrollEl?.isConnected) scheduleScrollSync();
+      else scheduleScan();
+    }
+  });
+
+  const onVisibilityChange = () => {
+    updateMotionPauseState();
+    if (!document.hidden) scheduleTick(true);
+  };
+
+  const onResize = () => scheduleTick(true);
+
+  observer.observe(document.documentElement, { childList: true, subtree: true,
+    attributes: true, attributeFilter: ['data-ag-turn-running', 'data-ag-lang', 'data-cascade-id'] });
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('resize', onResize, { passive: true });
+
+  function cleanup() {
+    observer.disconnect();
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    window.removeEventListener('resize', onResize);
+    if (rafId) window.cancelAnimationFrame(rafId);
+    if (scrollRafId) window.cancelAnimationFrame(scrollRafId);
+    if (scanTimer) window.clearTimeout(scanTimer);
+    rafId = 0;
+    scrollRafId = 0;
+    scanTimer = 0;
+    clearStatusEnhancements();
+    detachMainScroller();
+    detachComposerObserver();
+    activeMainView = null;
+    lastPillLeft = '';
+    lastPillTop = '';
+    if (jumpPill) {
+      jumpPill.remove();
+      jumpPill = null;
+    }
+    document.documentElement.removeAttribute('data-cds-motion-paused');
+    if (window.__ag_teardown_claude_motion_fn === cleanup) {
+      delete window.__ag_teardown_claude_motion_fn;
+    }
+  }
+
+  window.__ag_teardown_claude_motion_fn = cleanup;
+  ctx?.onCleanup?.(cleanup);
+
+  updateMotionPauseState();
+  scheduleTick(true);
+})(typeof ctx !== 'undefined' ? ctx : undefined);
+/* __AG_PLUGIN_CLAUDE_MOTION_END__ */
+
+/* __AG_PLUGIN_COMPOSER_POLISH_START__ */
+((ctx) => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (window.top !== window || window.location?.protocol === 'plugin:') return;
+  if (ctx?.config?.enabled === false) return;
+
+  if (typeof window.__ag_teardown_composer_polish_fn === 'function') {
+    try { window.__ag_teardown_composer_polish_fn(); } catch {}
+  }
+  if (ctx?.modules?.composerPolish === false || ctx?.config?.userModules?.composerPolish === false) return;
+
+  const VIEW_SELECTOR = '[data-testid="conversation-view"], [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
+  const COMPOSER_SELECTOR = '[data-testid="agent-input-box"], .surface-composer, [id="antigravity.agentSidePanelInputBox"]';
+  const THINKING_SELECTOR = '[data-testid="thinking-block"]';
+  const RELEVANT_SELECTOR = `${VIEW_SELECTOR}, ${COMPOSER_SELECTOR}, ${THINKING_SELECTOR}`;
+  const BADGE_CLASS = 'cds-thinking-duration';
+
+  const composerCleanups = new Map();
+  const thinkingBadges = new Map();
+  const resolvedDurations = new WeakMap();
+  const observedTiming = new WeakMap();
+  let scanTimer = 0;
+
+  function isEnglish() {
+    const lang = window.__ag_runtime_ui_lang || ctx?.config?.installedLocale || document.documentElement?.lang || 'zh';
+    return String(lang).toLowerCase().startsWith('en') || ctx?.modules?.i18n === false;
+  }
+
+  function isVisible(el) {
+    if (!el || !el.isConnected || el.hidden) return false;
+    return typeof el.getClientRects !== 'function' || el.getClientRects().length > 0;
+  }
+
+  function timestampMs(value) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string') return Date.parse(value);
+    if (value instanceof Date) return value.getTime();
+    if (value?.seconds == null) return NaN;
+    return Number(value.seconds) * 1000 + Math.floor(Number(value.nanos || 0) / 1e6);
+  }
+
+  function findReactProps(element, matches) {
+    if (!element) return null;
+    const key = Object.keys(element).find((name) => name.startsWith('__reactFiber$'));
+    let fiber = key && element[key];
+    for (let depth = 0; fiber && depth < 30; depth++, fiber = fiber.return) {
+      const props = fiber.memoizedProps;
+      if (props && matches(props)) return props;
+    }
+    return null;
+  }
+
+  function formatThinkingDuration(ms, english) {
+    const totalSec = Math.max(0, Math.round(ms / 1000));
+    if (totalSec < 1) return english ? 'Thought for <1s' : '思考了 <1 秒';
+    if (totalSec < 60) return english ? `Thought for ${totalSec}s` : `思考了 ${totalSec} 秒`;
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    if (english) {
+      return secs > 0 ? `Thought for ${mins}m ${secs}s` : `Thought for ${mins}m`;
+    }
+    return secs > 0 ? `思考了 ${mins} 分 ${secs} 秒` : `思考了 ${mins} 分`;
+  }
+
+  function resolveComposerVisualTarget(composer) {
+    const card = composer.querySelector('.surface-composer-card');
+    return card && isVisible(card) ? card : composer;
+  }
+
+  function bindComposerDragGlow(composer) {
+    if (!composer || composerCleanups.has(composer)) return;
+    let dragDepth = 0;
+
+    const setDragActive = (active) => {
+      const target = resolveComposerVisualTarget(composer);
+      if (active) {
+        target.setAttribute('data-cds-drag-active', 'true');
+      } else {
+        target.removeAttribute('data-cds-drag-active');
+        composer.removeAttribute('data-cds-drag-active');
+      }
+    };
+
+    const onDragEnter = (e) => {
+      if (!e?.dataTransfer) return;
+      dragDepth += 1;
+      if (dragDepth > 0) setDragActive(true);
+    };
+
+    const onDragLeave = () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) setDragActive(false);
+    };
+
+    const onDragReset = () => {
+      dragDepth = 0;
+      setDragActive(false);
+    };
+
+    composer.addEventListener('dragenter', onDragEnter, { passive: true });
+    composer.addEventListener('dragleave', onDragLeave, { passive: true });
+    composer.addEventListener('drop', onDragReset, { passive: true });
+    composer.addEventListener('dragend', onDragReset, { passive: true });
+
+    composerCleanups.set(composer, () => {
+      composer.removeEventListener('dragenter', onDragEnter);
+      composer.removeEventListener('dragleave', onDragLeave);
+      composer.removeEventListener('drop', onDragReset);
+      composer.removeEventListener('dragend', onDragReset);
+      setDragActive(false);
+    });
+  }
+
+  function syncComposers() {
+    const active = new Set();
+    document.querySelectorAll(COMPOSER_SELECTOR).forEach((el) => {
+      if (isVisible(el)) {
+        active.add(el);
+        bindComposerDragGlow(el);
+      }
+    });
+    for (const [el, teardown] of composerCleanups) {
+      if (!el.isConnected || !active.has(el)) {
+        teardown();
+        composerCleanups.delete(el);
+      }
+    }
+  }
+
+  function findThinkingToggle(block) {
+    if (!block) return null;
+    const expandedBtn = block.querySelector('button[aria-expanded]');
+    if (expandedBtn && isVisible(expandedBtn)) return expandedBtn;
+    const anyBtn = block.querySelector('button');
+    if (anyBtn && isVisible(anyBtn)) return anyBtn;
+    return null;
+  }
+
+  function extractThinkingDurationMs(block) {
+    const stepProps = findReactProps(block, (p) => p.step || p.thinkingDurationMs != null || p.durationMs != null);
+    if (stepProps) {
+      const explicitMs = Number(stepProps.thinkingDurationMs ?? stepProps.durationMs);
+      if (Number.isFinite(explicitMs) && explicitMs >= 0) return explicitMs;
+      const meta = stepProps.step?.metadata || stepProps.metadata;
+      const start = timestampMs(meta?.createdAt);
+      const end = timestampMs(meta?.completedAt ?? meta?.finishedGeneratingAt);
+      if (Number.isFinite(start) && Number.isFinite(end) && end >= start) return end - start;
+    }
+
+    const response = block.closest('[data-testid="agent-response"]');
+    const turnProps = response && findReactProps(response, (p) => Array.isArray(p.container?.steps));
+    if (turnProps) {
+      for (const step of turnProps.container.steps) {
+        const kind = step?.step?.case || step?.type;
+        if (kind === 'plannerResponse' || kind === 15 || kind === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE') {
+          const val = step.step?.value || step.plannerResponse;
+          if (val?.thinking || val?.thought) {
+            const start = timestampMs(step.metadata?.createdAt);
+            const end = timestampMs(step.metadata?.completedAt ?? step.metadata?.finishedGeneratingAt);
+            if (Number.isFinite(start) && Number.isFinite(end) && end >= start) return end - start;
+          }
+        }
+      }
+    }
+
+    // Fallback: track live observation window if collapsed without metadata timestamps
+    const toggle = findThinkingToggle(block);
+    const isCollapsed = toggle?.getAttribute('aria-expanded') === 'false';
+    let rec = observedTiming.get(block);
+    if (!rec) {
+      rec = { startAt: Date.now(), endAt: isCollapsed ? Date.now() : NaN };
+      observedTiming.set(block, rec);
+    } else if (isCollapsed && !Number.isFinite(rec.endAt)) {
+      rec.endAt = Date.now();
+    }
+    if (Number.isFinite(rec.endAt) && rec.endAt >= rec.startAt) {
+      return rec.endAt - rec.startAt;
+    }
+    return NaN;
+  }
+
+  function nativeTextAlreadyHasDuration(toggle) {
+    if (!toggle) return false;
+    let raw = '';
+    for (const node of toggle.childNodes) {
+      if (node.nodeType === 1 && node.classList?.contains(BADGE_CLASS)) continue;
+      raw += ` ${node.textContent || ''}`;
+    }
+    return /\b\d+\s*(s|sec|seconds?|m|min|minutes?)\b|\d+\s*(秒|分)/i.test(raw);
+  }
+
+  function syncThinkingBlocks() {
+    const english = isEnglish();
+    const seen = new Set();
+
+    document.querySelectorAll(VIEW_SELECTOR).forEach((view) => {
+      if (!isVisible(view)) return;
+      view.querySelectorAll(THINKING_SELECTOR).forEach((block) => {
+        if (!isVisible(block)) return;
+        const toggle = findThinkingToggle(block);
+        if (!toggle || toggle.getAttribute('aria-expanded') !== 'false') return;
+
+        let badge = thinkingBadges.get(block);
+        let durationMs;
+        if (resolvedDurations.has(block)) {
+          durationMs = resolvedDurations.get(block);
+          if (durationMs === null) return;
+        } else {
+          if (nativeTextAlreadyHasDuration(toggle)) {
+            resolvedDurations.set(block, null);
+            return;
+          }
+          durationMs = extractThinkingDurationMs(block);
+          if (!Number.isFinite(durationMs)) return;
+          resolvedDurations.set(block, durationMs);
+        }
+
+        seen.add(block);
+        const text = formatThinkingDuration(durationMs, english);
+        if (!badge || !badge.isConnected) {
+          badge = document.createElement('span');
+          badge.className = BADGE_CLASS;
+          thinkingBadges.set(block, badge);
+        }
+        if (badge.textContent !== text) badge.textContent = text;
+        if (badge.parentElement !== toggle) toggle.appendChild(badge);
+      });
+    });
+
+    for (const [block, badge] of thinkingBadges) {
+      if (!block.isConnected || !seen.has(block)) {
+        badge.remove();
+        thinkingBadges.delete(block);
+      }
+    }
+  }
+
+  function render() {
+    if (document.hidden) return;
+    syncComposers();
+    syncThinkingBlocks();
+  }
+
+  function schedule() {
+    if (document.hidden || scanTimer) return;
+    scanTimer = window.setTimeout(() => {
+      scanTimer = 0;
+      render();
+    }, 250);
+  }
+
+  function isRelevantMutation(r) {
+    if (r.attributeName === 'data-ag-lang') return true;
+    const target = r.target;
+    if (target.closest?.('.' + BADGE_CLASS)) return false;
+    if (r.type === 'attributes') return Boolean(target.closest?.(THINKING_SELECTOR));
+    // The editor's own text and streamed Markdown do not change drag bindings.
+    for (const nodes of [r.addedNodes, r.removedNodes]) {
+      for (const node of nodes) {
+        if (node.nodeType !== 1 || node.classList?.contains(BADGE_CLASS)) continue;
+        if (target.closest?.(THINKING_SELECTOR) || node.matches(RELEVANT_SELECTOR) ||
+            (node.firstElementChild && node.querySelector(RELEVANT_SELECTOR))) return true;
+      }
+    }
+    return false;
+  }
+
+  const observer = new MutationObserver((records) => {
+    if (document.hidden) return;
+    if (!scanTimer && records.some(isRelevantMutation)) schedule();
+  });
+
+  observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'data-ag-lang'] });
+  document.addEventListener('visibilitychange', schedule);
+
+  function cleanup() {
+    observer.disconnect();
+    document.removeEventListener('visibilitychange', schedule);
+    if (scanTimer) window.clearTimeout(scanTimer);
+    scanTimer = 0;
+    for (const teardown of composerCleanups.values()) {
+      try { teardown(); } catch {}
+    }
+    composerCleanups.clear();
+    for (const badge of thinkingBadges.values()) {
+      badge.remove();
+    }
+    thinkingBadges.clear();
+    if (window.__ag_teardown_composer_polish_fn === cleanup) {
+      delete window.__ag_teardown_composer_polish_fn;
+    }
+  }
+
+  window.__ag_teardown_composer_polish_fn = cleanup;
+  ctx?.onCleanup?.(cleanup);
+
+  render();
+})(typeof ctx !== 'undefined' ? ctx : undefined);
+/* __AG_PLUGIN_COMPOSER_POLISH_END__ */
 
 /* __AG_PLUGIN_SOUND_ALERTS_START__ */
 ((ctx) => {
@@ -7690,7 +9403,11 @@ const agTurnActivityModel = (() => {
         syncSettingsRows();
         return;
       }
-      if (r.type === 'childList' && document.querySelector('.settings-modal-container')) {
+      if (r.type !== 'childList' || settingsTimer) continue;
+      // Only the settings panel can mount or replace the sound controls.
+      const modal = '.settings-modal-container';
+      if (r.target.closest?.(modal) || Array.prototype.some.call(r.addedNodes, node =>
+        node.nodeType === 1 && (node.matches(modal) || (node.firstElementChild && node.querySelector(modal))))) {
         scheduleSettingsSync();
         return;
       }

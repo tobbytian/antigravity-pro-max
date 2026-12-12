@@ -122,6 +122,9 @@
       googleFonts: true,
       composerWaxSeal: true,
       proseSerif: false,
+      serifVoice: false,
+      claudeMotion: true,
+      composerPolish: true,
       contextMenu: true,
       deadlockHealer: true,
       coldBootHealer: true,
@@ -158,6 +161,8 @@
         apple: 'Apple',
         pureWhite: '素绢浅雾',
         vintageDeep: '敦煌古壁',
+        claudeNative: 'Claude 原生',
+        claudeNativeDark: 'Claude 原生深色',
         warmDark: '暖纸深色',
         onyx: '深色'
       },
@@ -185,6 +190,8 @@
         apple: 'Apple',
         pureWhite: 'ピュアホワイト',
         vintageDeep: 'ヴィンテージ',
+        claudeNative: 'Claude ネイティブ',
+        claudeNativeDark: 'Claude ネイティブダーク',
         warmDark: '暖色ダーク',
         onyx: 'ダーク'
       },
@@ -211,6 +218,8 @@
       apple: 'Apple',
       pureWhite: 'Pure White',
       vintageDeep: 'Vintage Deep',
+      claudeNative: 'Claude Native',
+      claudeNativeDark: 'Claude Native Dark',
       warmDark: 'Warm Dark',
       onyx: 'Dark'
     },
@@ -531,6 +540,111 @@
     }
   }
 
+  const GENERIC_FONT_FAMILIES = new Set([
+    'sans-serif',
+    'serif',
+    'monospace',
+    'cursive',
+    'fantasy',
+    'system-ui',
+    'ui-sans-serif',
+    'ui-serif',
+    'ui-monospace',
+    'ui-rounded',
+    'emoji',
+    'math',
+    'fangsong',
+  ]);
+
+  function sanitizeFontInputValue(raw) {
+    if (typeof raw !== 'string') return '';
+    return raw.trim().replace(/[\u0000-\u001f\u007f;{}<>\\"]/g, '').slice(0, 160).trim();
+  }
+
+  function buildCustomFontStack(raw, kind = 'sans') {
+    const cleaned = sanitizeFontInputValue(raw);
+    if (!cleaned) return '';
+    const parts = cleaned
+      .split(',')
+      .map((s) => s.trim().replace(/^['"]|['"]$/g, '').trim())
+      .filter(Boolean);
+    if (parts.length === 0) return '';
+    const formatted = parts.map((name) => {
+      const lower = name.toLowerCase();
+      if (GENERIC_FONT_FAMILIES.has(lower)) return lower;
+      if (/^[a-zA-Z0-9_-]+$/.test(name)) return name;
+      return `'${name.replace(/'/g, '')}'`;
+    });
+    const fallback =
+      kind === 'mono'
+        ? "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        : "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', sans-serif";
+    return `${formatted.join(', ')}, ${fallback}`;
+  }
+
+  function applyCustomFontOverride(sansRaw, monoRaw) {
+    const sansStack = buildCustomFontStack(sansRaw, 'sans');
+    const monoStack = buildCustomFontStack(monoRaw, 'mono');
+    const blocks = [];
+    if (sansStack) {
+      document.documentElement.setAttribute('data-ag-custom-font-sans', '1');
+      blocks.push(
+        `html[data-ag-custom-font-sans="1"]:not(#__ag_never),\n` +
+          `html[data-ag-custom-font-sans="1"]:not(#__ag_never) body,\n` +
+          `html[data-ag-custom-font-sans="1"]:not(#__ag_never) body :where(.font-sans),\n` +
+          `html[data-ag-custom-font-sans="1"]:not(#__ag_never) .pdf-sdk-root {\n` +
+          `  --cds-font-sans: ${sansStack} !important;\n` +
+          `  --font-sans: ${sansStack} !important;\n` +
+          `  --vscode-font-family: ${sansStack} !important;\n` +
+          `  --default-font-family: ${sansStack} !important;\n` +
+          `  --font-family: ${sansStack} !important;\n` +
+          `  --sdk-font-family: ${sansStack} !important;\n` +
+          `  --sdk-comment-font-family: ${sansStack} !important;\n` +
+          `}`
+      );
+    } else {
+      document.documentElement.removeAttribute('data-ag-custom-font-sans');
+    }
+    if (monoStack) {
+      document.documentElement.setAttribute('data-ag-custom-font-mono', '1');
+      blocks.push(
+        `html[data-ag-custom-font-mono="1"]:not(#__ag_never),\n` +
+          `html[data-ag-custom-font-mono="1"]:not(#__ag_never) body,\n` +
+          `html[data-ag-custom-font-mono="1"]:not(#__ag_never) body :where(.font-mono, code, pre, kbd, samp, .code-block, .xterm, .monaco-editor),\n` +
+          `html[data-ag-custom-font-mono="1"]:not(#__ag_never) .pdf-sdk-root {\n` +
+          `  --cds-font-mono: ${monoStack} !important;\n` +
+          `  --editor-font-family: ${monoStack} !important;\n` +
+          `  --font-mono: ${monoStack} !important;\n` +
+          `  --default-mono-font-family: ${monoStack} !important;\n` +
+          `  --sdk-font-family-mono: ${monoStack} !important;\n` +
+          `}`
+      );
+    } else {
+      document.documentElement.removeAttribute('data-ag-custom-font-mono');
+    }
+    let fontStyle = document.getElementById('ag-user-custom-font-style');
+    if (blocks.length === 0) {
+      if (fontStyle) {
+        fontStyle.remove();
+        window.__ag_style_rev = (window.__ag_style_rev || 0) + 1;
+      }
+      return;
+    }
+    const head = document.head || document.getElementsByTagName('head')[0] || document.documentElement;
+    if (!fontStyle) {
+      fontStyle = document.createElement('style');
+      fontStyle.id = 'ag-user-custom-font-style';
+    }
+    if (head && fontStyle.parentNode !== head) {
+      head.appendChild(fontStyle);
+    }
+    const nextCss = blocks.join('\n');
+    if (fontStyle.textContent !== nextCss) {
+      fontStyle.textContent = nextCss;
+      window.__ag_style_rev = (window.__ag_style_rev || 0) + 1;
+    }
+  }
+
   // Antigravity 2.31.2+ BaseWindow + curtainView 底色同步与宿主内联色彩亮度解析
   function parseColorToRgb(rawColor, requireOpaque = false) {
     const s = String(rawColor || '').trim();
@@ -666,25 +780,41 @@
                     ? '#E3D9C8'
                     : curPreset === 'claude-desktop-purewhite'
                       ? '#EFECE5'
-                      : '#E8E3D9';
+                      : curPreset === 'claude-native'
+                        ? '#F9F9F7'
+                        : '#E8E3D9';
       const defaultDarkBg =
-        curPreset === 'native' ? '#18181A' : curDarkPreset === 'claude-warm' ? '#1B1A18' : '#101417';
+        curPreset === 'native'
+          ? '#18181A'
+          : curDarkPreset === 'claude-warm'
+            ? '#1B1A18'
+            : curDarkPreset === 'claude-native-dark'
+              ? '#141413'
+              : '#101417';
       const defaultLightFg =
         curPreset === 'native'
           ? '#0A0A0C'
           : curPreset === 'absolutely' || curPreset === 'claude-desktop-purewhite'
             ? '#1F1E1D'
-            : curPreset === 'cursor'
-              ? '#26251E'
-              : curPreset === 'notion'
-                ? '#31302E'
-                : curPreset === 'apple'
-                  ? '#1D1D1F'
-                  : curPreset === 'vintage-deep'
-                    ? '#26221C'
-                    : '#24221F';
+            : curPreset === 'claude-native'
+              ? '#141413'
+              : curPreset === 'cursor'
+                ? '#26251E'
+                : curPreset === 'notion'
+                  ? '#31302E'
+                  : curPreset === 'apple'
+                    ? '#1D1D1F'
+                    : curPreset === 'vintage-deep'
+                      ? '#26221C'
+                      : '#24221F';
       const defaultDarkFg =
-        curPreset === 'native' ? '#FAFAFA' : curDarkPreset === 'claude-warm' ? '#F3F0E4' : '#E4E8E9';
+        curPreset === 'native'
+          ? '#FAFAFA'
+          : curDarkPreset === 'claude-warm'
+            ? '#F3F0E4'
+            : curDarkPreset === 'claude-native-dark'
+              ? '#F0EFEA'
+              : '#E4E8E9';
       const fbBg = (customFallbacks && customFallbacks.bg) || (isDark ? defaultDarkBg : defaultLightBg);
       const fbFg = (customFallbacks && customFallbacks.fg) || (isDark ? defaultDarkFg : defaultLightFg);
       // 优先读取不参与 CSS transition 插值的自定义属性 --sidebar / --foreground，从根源避开切换瞬间 2.4%~60% 半过渡色帧（Issue #42）
@@ -816,7 +946,7 @@
         document.documentElement.removeAttribute('data-ag-cm-req');
         document.documentElement.removeAttribute('data-ag-cm-res');
       }
-      document.querySelectorAll('button[data-ag-warm-night-btn], button[data-ag-morandi-btn], button[data-ag-cursor-btn], button[data-ag-notion-btn], button[data-ag-apple-btn]').forEach((el) => el.remove());
+      document.querySelectorAll('button[data-ag-warm-night-btn], button[data-ag-morandi-btn], button[data-ag-cursor-btn], button[data-ag-notion-btn], button[data-ag-apple-btn], button[data-ag-claude-native-btn], button[data-ag-claude-native-dark-btn]').forEach((el) => el.remove());
       document.querySelectorAll('svg[data-ag-agy-logo="1"], svg[data-ag-claude-spark="1"]').forEach((el) => el.remove());
       document.querySelectorAll('button[data-ag-native-theme-slot="system"]').forEach((btn) => {
         btn.removeAttribute('data-ag-grad-id');
@@ -977,11 +1107,15 @@
     window.__ag_last_surface_sync_key = '';
     window.__ag_body_ready = false;
     applyThemeVars({}, {});
+    applyCustomFontOverride('', '');
     document.documentElement.removeAttribute('data-ag-preset');
     document.documentElement.removeAttribute('data-ag-dark-preset');
     document.documentElement.removeAttribute('data-ag-theme-mode');
     document.documentElement.removeAttribute('data-ag-page-type');
     document.documentElement.removeAttribute('data-ag-wax-seal');
+    document.documentElement.removeAttribute('data-ag-serif-voice');
+    document.documentElement.removeAttribute('data-ag-custom-font-sans');
+    document.documentElement.removeAttribute('data-ag-custom-font-mono');
     document.documentElement.removeAttribute('data-ag-suppress-native-tt');
     document.documentElement.removeAttribute('data-ag-os');
     const restoreNativeSurfaces = () => {
@@ -1177,9 +1311,11 @@
 
   document.documentElement.setAttribute('data-ag-wax-seal', MODULES.composerWaxSeal === false ? 'off' : 'on');
   document.documentElement.setAttribute('data-ag-prose-serif', MODULES.proseSerif === true ? 'on' : 'off');
+  document.documentElement.setAttribute('data-ag-serif-voice', MODULES.serifVoice === true ? 'on' : 'off');
   const detectedOs = DETECTED_OS;
   document.documentElement.setAttribute('data-ag-os', detectedOs);
   applyThemeVars(THEME_VARS, DARK_THEME_VARS);
+  applyCustomFontOverride(MODULES.customFontSans, MODULES.customFontMono);
 
   let userStyle = document.getElementById('antigravity-user-custom-style');
   if (MODULES.customCss && CUSTOM_CSS_TEXT.trim()) {
@@ -1199,7 +1335,7 @@
 
   function syncThemeStyleSheetEnabled(isNative) {
     const off = !!isNative;
-    const sheetIds = ['ag-custom-fonts', 'ag-user-theme-vars', 'antigravity-user-custom-style'];
+    const sheetIds = ['ag-custom-fonts', 'ag-user-theme-vars', 'antigravity-user-custom-style', 'ag-user-custom-font-style'];
     for (let i = 0; i < sheetIds.length; i++) {
       const el = document.getElementById(sheetIds[i]);
       if (!el) continue;
@@ -1218,10 +1354,12 @@
     if (off) {
       document.documentElement.setAttribute('data-ag-wax-seal', 'off');
       document.documentElement.setAttribute('data-ag-prose-serif', 'off');
+      document.documentElement.setAttribute('data-ag-serif-voice', 'off');
       document.documentElement.removeAttribute('data-ag-custom-font-size');
     } else {
       document.documentElement.setAttribute('data-ag-wax-seal', MODULES.composerWaxSeal === false ? 'off' : 'on');
       document.documentElement.setAttribute('data-ag-prose-serif', MODULES.proseSerif === true ? 'on' : 'off');
+      document.documentElement.setAttribute('data-ag-serif-voice', MODULES.serifVoice === true ? 'on' : 'off');
       if (THEME_VARS && THEME_VARS['--ag-chat-font-size']) {
         document.documentElement.setAttribute('data-ag-custom-font-size', 'true');
       }
@@ -1242,6 +1380,7 @@
           sib.id !== 'ag-ui-widgets' &&
           sib.id !== 'ag-user-theme-vars' &&
           sib.id !== 'antigravity-user-custom-style' &&
+          sib.id !== 'ag-user-custom-font-style' &&
           (sib.tagName === 'LINK' || sib.tagName === 'STYLE')
         ) {
           needsMove = true;
@@ -1251,7 +1390,7 @@
     }
     if (needsMove) {
       // 注意：切勿移动常驻的 #ag-font-faces，防止重建 CSSFontFace 实例
-      for (const id of ['ag-custom-fonts', 'ag-ui-widgets', 'ag-user-theme-vars', 'antigravity-user-custom-style']) {
+      for (const id of ['ag-custom-fonts', 'ag-ui-widgets', 'ag-user-theme-vars', 'antigravity-user-custom-style', 'ag-user-custom-font-style']) {
         const el = document.getElementById(id);
         if (el) h.appendChild(el);
       }
@@ -1790,6 +1929,7 @@
     NOTION: 'notion',
     APPLE: 'apple',
     ABSOLUTELY: 'absolutely',
+    CLAUDE_NATIVE: 'claude-native',
     HIGH_CONTRAST: 'high-contrast',
     CLAUDE_PUREWHITE: 'claude-desktop-purewhite',
     VINTAGE_DEEP: 'vintage-deep',
@@ -1800,7 +1940,8 @@
 
   const DARK_PRESETS = {
     ONYX: 'onyx',
-    CLAUDE_WARM: 'claude-warm'
+    CLAUDE_WARM: 'claude-warm',
+    CLAUDE_NATIVE_DARK: 'claude-native-dark'
   };
 
   const ALL_CUSTOM_PRESET_NAMES = new Set(Object.values(PRESETS));
@@ -1812,6 +1953,9 @@
     }
     if (s === PRESETS.ABSOLUTELY || s === 'claude' || s === 'claude-orange' || s === 'absolutely!' || s === 'absolutely！') {
       return PRESETS.ABSOLUTELY;
+    }
+    if (s === PRESETS.CLAUDE_NATIVE || s === 'cds' || s === 'cds-light') {
+      return PRESETS.CLAUDE_NATIVE;
     }
     if (s === PRESETS.CURSOR) {
       return PRESETS.CURSOR;
@@ -1866,7 +2010,9 @@
   }
   const effectiveBootDarkPreset =
     IS_SWARM_PLUGIN_FRAME &&
-    (window.__ag_host_dark_preset === DARK_PRESETS.CLAUDE_WARM || window.__ag_host_dark_preset === DARK_PRESETS.ONYX)
+    (window.__ag_host_dark_preset === DARK_PRESETS.CLAUDE_WARM ||
+      window.__ag_host_dark_preset === DARK_PRESETS.CLAUDE_NATIVE_DARK ||
+      window.__ag_host_dark_preset === DARK_PRESETS.ONYX)
       ? window.__ag_host_dark_preset
       : DEFAULT_DARK_PRESET;
   if (!hasPendingDarkPersist && effectiveBootDarkPreset && window.__ag_last_boot_dark_preset !== effectiveBootDarkPreset) {
@@ -1886,6 +2032,9 @@
       s === '暖炭'
     ) {
       return DARK_PRESETS.CLAUDE_WARM;
+    }
+    if (s === DARK_PRESETS.CLAUDE_NATIVE_DARK || s === 'claude-native-night' || s === 'cds-dark') {
+      return DARK_PRESETS.CLAUDE_NATIVE_DARK;
     }
     return DARK_PRESETS.ONYX;
   }
@@ -1942,6 +2091,7 @@
       const liveHostDarkPreset =
         IS_SWARM_PLUGIN_FRAME &&
         (window.__ag_host_dark_preset === DARK_PRESETS.CLAUDE_WARM ||
+          window.__ag_host_dark_preset === DARK_PRESETS.CLAUDE_NATIVE_DARK ||
           window.__ag_host_dark_preset === DARK_PRESETS.ONYX)
           ? window.__ag_host_dark_preset
           : null;
@@ -2362,30 +2512,130 @@
     const workbenchText = {
       en: {
         title: 'Enhancements', quotaBar: 'Quota bar', clawdMascot: 'Desktop pet',
+        groupWidgets: 'Widgets & alerts', groupChatInfo: 'Chat details',
+        groupTypography: 'Fonts & typography', groupAdvanced: 'Advanced visual tweaks',
         clawdMascotMotion: 'Pet animation', soundAlerts: 'Background sound cues',
+        soundAlertsDesc: 'Play alert sounds on completion or approval while unfocused',
         turnActivity: 'Turn activity summary',
-        composerWaxSeal: 'Composer accent border',
+        turnActivityDesc: 'Summarize commands and file actions per turn',
+        composerWaxSeal: 'Emphasized input border',
+        composerWaxSealDesc: 'Use a thicker 2px accent border around the input box',
         metrics: 'Live throughput pill',
+        metricsDesc: 'Show generation speed and TTFT below the input box',
         proseSerif: 'Serif message typography',
+        serifVoice: 'Serif voice (AI prose)',
+        serifMode: 'Prose serif', serifOff: 'Off', serifAi: 'AI only', serifAll: 'All',
+        serifModeDesc: 'Use serif typography for chat prose like Claude Web',
+        claudeMotion: 'Working halo & scroll fade',
+        claudeMotionDesc: 'Breathing working-dot halo and top/bottom scroll fades',
+        composerPolish: 'Drop glow & thinking timer',
+        composerPolishDesc: 'Drag-and-drop glow ring and thinking duration badge',
         turnTimingEnabled: 'Message time and turn duration', turnTimingFormat: 'Time format',
+        turnTimingEnabledDesc: 'Show timestamps and turn duration on messages',
+        customFontSans: 'Interface font', customFontMono: 'Code font',
+        fontPlaceholder: 'Theme default (search system fonts…)',
+        fontApply: 'Apply', fontReset: 'Default', fontRefresh: 'Refresh system fonts',
+        fontLoading: 'Loading system fonts…',
+        fontLoadedCount: '{n} system fonts available',
+        fontLoadFailed: 'Could not read system fonts; you can still type any font name.',
+        fontPreviewSans: 'AaBbCc 123 — Interface preview',
+        fontPreviewMono: 'const ok = true; // Mono preview',
         system: 'Follow system', gentle: 'Gentle motion', always: 'Always animate',
         save: 'Save', formatHint: 'Use YYYY/YY, MM, DD, HH/hh, mm, ss and A. Put literal text in [brackets].',
         preview: 'Preview ', saving: 'Saving…', saved: 'Saved', failed: 'Could not save the setting.',
       },
       zh: {
         title: '界面增强', quotaBar: '配额条', clawdMascot: '桌宠',
+        groupWidgets: '小组件与提醒', groupChatInfo: '对话信息',
+        groupTypography: '字体与排版', groupAdvanced: '高级视觉微调',
         clawdMascotMotion: '桌宠动画', soundAlerts: '后台提示音增强',
+        soundAlertsDesc: '窗口在后台时，完成或待确认播放提示音',
         turnActivity: '轮次活动摘要',
-        composerWaxSeal: '输入框强调边框',
+        turnActivityDesc: '折叠展示本轮已执行的命令与文件操作数',
+        composerWaxSeal: '输入框加粗边框',
+        composerWaxSealDesc: '将输入框外框从细线改为 2px 强调边框',
         metrics: '实时速率胶囊',
+        metricsDesc: '在输入框下方显示生成速度与首字延迟',
         proseSerif: '正文衬线排版',
+        serifVoice: '衬线正文（AI 回复）',
+        serifMode: '正文衬线', serifOff: '关闭', serifAi: '仅 AI', serifAll: '全文',
+        serifModeDesc: '让对话正文改用衬线体阅读，类似 Claude 网页版',
+        claudeMotion: '呼吸光晕与滚动渐隐',
+        claudeMotionDesc: '运行小圆点呼吸动效与对话区上下边缘渐隐',
+        composerPolish: '拖拽发光与思考耗时',
+        composerPolishDesc: '拖入文件时输入框橙色光环与思考块耗时',
         turnTimingEnabled: '消息时间与本轮用时', turnTimingFormat: '时间格式',
+        turnTimingEnabledDesc: '在消息旁显示发送时间与单轮耗时',
+        customFontSans: '界面字体', customFontMono: '代码字体',
+        fontPlaceholder: '主题默认（输入或选择系统字体…）',
+        fontApply: '应用', fontReset: '默认', fontRefresh: '刷新系统字体',
+        fontLoading: '正在读取系统字体…',
+        fontLoadedCount: '已读取 {n} 个系统字体',
+        fontLoadFailed: '未能读取系统字体，仍可直接输入字体名。',
+        fontPreviewSans: '简体中文 AaBbCc 123 — 界面字体预览',
+        fontPreviewMono: 'const ok = true; // 代码字体预览',
         system: '跟随系统', gentle: '轻动画', always: '始终播放',
         save: '保存', formatHint: '可用 YYYY/YY、MM、DD、HH/hh、mm、ss 和 A；用 [文字] 显示原文。',
         preview: '预览 ', saving: '正在保存…', saved: '已保存', failed: '未能保存设置。',
       },
     };
     const workbenchValues = { ...boot.workbenchPreferences };
+    const CURATED_FONT_PRESETS = {
+      sans: [
+        { value: '', zh: '主题默认（Claude 原生）', en: 'Theme default (Claude native)' },
+        { value: 'Noto Serif SC, Source Han Serif SC, serif', zh: '思源宋体（Noto Serif SC）', en: 'Source Han Serif (Noto Serif SC)' },
+        { value: 'Anthropic Serif Web Text, Noto Serif SC, Georgia, serif', zh: 'Claude 衬线（Anthropic Serif）', en: 'Claude Serif (Anthropic Serif)' },
+        { value: 'Sarasa UI SC', zh: '更纱黑体（Sarasa UI SC）', en: 'Sarasa UI SC' },
+        { value: 'Microsoft YaHei UI', zh: '微软雅黑（Microsoft YaHei UI）', en: 'Microsoft YaHei UI' },
+      ],
+      mono: [
+        { value: '', zh: '主题默认（更纱等宽）', en: 'Theme default (Sarasa Mono)' },
+        { value: 'Anthropic Mono Web', zh: 'Claude 等宽（Anthropic Mono）', en: 'Claude Mono (Anthropic Mono)' },
+        { value: 'Cascadia Code', zh: 'Cascadia Code', en: 'Cascadia Code' },
+      ],
+    };
+    let systemFontsList = [];
+    let systemFontsState = 'idle'; // 'idle' | 'loading' | 'ready' | 'error'
+    let systemFontsPending = null;
+    const isMonoFontName = (name) =>
+      /\b(mono|code|console|consolas|courier|fira|jetbrains|cascadia|hack|inconsolata|menlo|monaco|source code|sarasa mono|iosevka|meslo|victor)\b/i.test(name);
+    const requestSystemFonts = (refresh = false) => {
+      if (typeof window.__agRequestSystemFonts !== 'function') return;
+      if (systemFontsPending) clearTimeout(systemFontsPending.timer);
+      const reqId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      systemFontsState = 'loading';
+      workbenchPanel?.syncFontLists?.();
+      systemFontsPending = {
+        id: reqId,
+        timer: setTimeout(() => {
+          if (systemFontsPending?.id !== reqId) return;
+          systemFontsPending = null;
+          systemFontsState = systemFontsList.length > 0 ? 'ready' : 'error';
+          workbenchPanel?.syncFontLists?.();
+        }, 9000),
+      };
+      try {
+        window.__agRequestSystemFonts(JSON.stringify({ id: reqId, refresh: Boolean(refresh) }));
+      } catch {
+        clearTimeout(systemFontsPending.timer);
+        systemFontsPending = null;
+        systemFontsState = systemFontsList.length > 0 ? 'ready' : 'error';
+        workbenchPanel?.syncFontLists?.();
+      }
+    };
+    window.__ag_on_system_fonts = (id, ok, fonts) => {
+      if (systemFontsPending && id === systemFontsPending.id) {
+        clearTimeout(systemFontsPending.timer);
+        systemFontsPending = null;
+      }
+      if (Array.isArray(fonts) && fonts.length > 0) {
+        systemFontsList = fonts.filter((f) => typeof f === 'string' && f.trim());
+        systemFontsState = 'ready';
+      } else {
+        systemFontsState = ok ? 'ready' : 'error';
+      }
+      workbenchPanel?.syncFontLists?.();
+    };
     let workbenchPanel = null;
     let workbenchPending = null;
     let workbenchStatusTimer = null;
@@ -2403,6 +2653,7 @@
         if (label && sw.getAttribute('aria-label') !== label) sw.setAttribute('aria-label', label);
       });
       workbenchPanel?.syncTimePreview?.();
+      workbenchPanel?.syncFontOptions?.();
     }
 
     const MENU_BOOK_SVG_PATH =
@@ -2645,7 +2896,9 @@
           !ch.hasAttribute('data-ag-morandi-btn') &&
           !ch.hasAttribute('data-ag-cursor-btn') &&
           !ch.hasAttribute('data-ag-notion-btn') &&
-          !ch.hasAttribute('data-ag-apple-btn')
+          !ch.hasAttribute('data-ag-apple-btn') &&
+          !ch.hasAttribute('data-ag-claude-native-btn') &&
+          !ch.hasAttribute('data-ag-claude-native-dark-btn')
         ) {
           nativeBtns.push(ch);
         }
@@ -2729,9 +2982,15 @@
         lightName = uiStr.themeTooltips.pureWhite;
       } else if (currentPreset === PRESETS.VINTAGE_DEEP) {
         lightName = uiStr.themeTooltips.vintageDeep;
+      } else if (currentPreset === PRESETS.CLAUDE_NATIVE) {
+        lightName = uiStr.themeTooltips.claudeNative;
       }
       const darkName =
-        currentDarkPreset === DARK_PRESETS.CLAUDE_WARM ? uiStr.themeTooltips.warmDark : uiStr.themeTooltips.onyx;
+        currentDarkPreset === DARK_PRESETS.CLAUDE_WARM
+          ? uiStr.themeTooltips.warmDark
+          : currentDarkPreset === DARK_PRESETS.CLAUDE_NATIVE_DARK
+            ? uiStr.themeTooltips.claudeNativeDark
+            : uiStr.themeTooltips.onyx;
       return `${uiStr.followSystemLightPrefix}${lightName}${uiStr.followSystemPairSep}${uiStr.followSystemDarkPrefix}${darkName}`;
     }
 
@@ -2740,25 +2999,32 @@
       const currentDarkPreset = document.documentElement.getAttribute('data-ag-dark-preset') || DEFAULT_DARK_PRESET;
       const isNativePreset = currentPreset === PRESETS.NATIVE;
       const isWarmNight = currentDarkPreset === DARK_PRESETS.CLAUDE_WARM;
+      const isClaudeNativeDark = currentDarkPreset === DARK_PRESETS.CLAUDE_NATIVE_DARK;
       const isDarkNow = isCurrentThemeModeDark();
 
-      // 单一真值源：5 选 1 互斥穷举，从根源上消除双高亮或全灭
+      // 单一真值源：互斥穷举，从根源上消除双高亮或全灭
       let activeSlot = PRESETS.MORANDI;
       if (isNativePreset) {
         activeSlot = PRESETS.NATIVE;
       } else if (isDarkNow) {
-        activeSlot = isWarmNight ? DARK_PRESETS.CLAUDE_WARM : DARK_PRESETS.ONYX;
+        activeSlot = isWarmNight
+          ? DARK_PRESETS.CLAUDE_WARM
+          : isClaudeNativeDark
+            ? DARK_PRESETS.CLAUDE_NATIVE_DARK
+            : DARK_PRESETS.ONYX;
       } else {
         activeSlot =
           currentPreset === PRESETS.ABSOLUTELY
             ? PRESETS.ABSOLUTELY
-            : currentPreset === PRESETS.CURSOR
-              ? PRESETS.CURSOR
-              : currentPreset === PRESETS.NOTION
-                ? PRESETS.NOTION
-                : currentPreset === PRESETS.APPLE
-                  ? PRESETS.APPLE
-                  : PRESETS.MORANDI;
+            : currentPreset === PRESETS.CLAUDE_NATIVE
+              ? PRESETS.CLAUDE_NATIVE
+              : currentPreset === PRESETS.CURSOR
+                ? PRESETS.CURSOR
+                : currentPreset === PRESETS.NOTION
+                  ? PRESETS.NOTION
+                  : currentPreset === PRESETS.APPLE
+                    ? PRESETS.APPLE
+                    : PRESETS.MORANDI;
       }
 
       const uiStr = getSelfUiStrings();
@@ -2777,7 +3043,9 @@
         const cursorBtn = group.querySelector('button[data-ag-cursor-btn="1"]');
         const notionBtn = group.querySelector('button[data-ag-notion-btn="1"]');
         const appleBtn = group.querySelector('button[data-ag-apple-btn="1"]');
+        const claudeNativeBtn = group.querySelector('button[data-ag-claude-native-btn="1"]');
         const bookBtn = group.querySelector('button[data-ag-warm-night-btn="1"]');
+        const claudeNativeDarkBtn = group.querySelector('button[data-ag-claude-native-dark-btn="1"]');
 
         if (morandiBtn) {
           const moOn = activeSlot === PRESETS.MORANDI;
@@ -2834,6 +3102,28 @@
           }
         }
 
+        if (claudeNativeBtn) {
+          const cnOn = activeSlot === PRESETS.CLAUDE_NATIVE;
+          if (cnOn) {
+            if (!claudeNativeBtn.hasAttribute('data-pressed')) claudeNativeBtn.setAttribute('data-pressed', '');
+            if (claudeNativeBtn.getAttribute('aria-pressed') !== 'true') claudeNativeBtn.setAttribute('aria-pressed', 'true');
+          } else {
+            if (claudeNativeBtn.hasAttribute('data-pressed')) claudeNativeBtn.removeAttribute('data-pressed');
+            if (claudeNativeBtn.getAttribute('aria-pressed') !== 'false') claudeNativeBtn.setAttribute('aria-pressed', 'false');
+          }
+        }
+
+        if (claudeNativeDarkBtn) {
+          const cndOn = activeSlot === DARK_PRESETS.CLAUDE_NATIVE_DARK;
+          if (cndOn) {
+            if (!claudeNativeDarkBtn.hasAttribute('data-pressed')) claudeNativeDarkBtn.setAttribute('data-pressed', '');
+            if (claudeNativeDarkBtn.getAttribute('aria-pressed') !== 'true') claudeNativeDarkBtn.setAttribute('aria-pressed', 'true');
+          } else {
+            if (claudeNativeDarkBtn.hasAttribute('data-pressed')) claudeNativeDarkBtn.removeAttribute('data-pressed');
+            if (claudeNativeDarkBtn.getAttribute('aria-pressed') !== 'false') claudeNativeDarkBtn.setAttribute('aria-pressed', 'false');
+          }
+        }
+
         if (sysBtn) {
           const wantSysAria = uiStr.themeTooltips.native;
           if (sysBtn.getAttribute('aria-label') !== wantSysAria) {
@@ -2883,6 +3173,18 @@
           const wantBookAria = uiStr.themeTooltips.warmDark;
           if (bookBtn.getAttribute('aria-label') !== wantBookAria) {
             bookBtn.setAttribute('aria-label', wantBookAria);
+          }
+        }
+        if (claudeNativeBtn) {
+          const wantCnAria = uiStr.themeTooltips.claudeNative;
+          if (claudeNativeBtn.getAttribute('aria-label') !== wantCnAria) {
+            claudeNativeBtn.setAttribute('aria-label', wantCnAria);
+          }
+        }
+        if (claudeNativeDarkBtn) {
+          const wantCndAria = uiStr.themeTooltips.claudeNativeDark;
+          if (claudeNativeDarkBtn.getAttribute('aria-label') !== wantCndAria) {
+            claudeNativeDarkBtn.setAttribute('aria-label', wantCndAria);
           }
         }
         const darkBtn = group.querySelector('button[data-ag-native-theme-slot="dark"]');
@@ -3071,7 +3373,13 @@
       const isFollowSystem = isThemeBtnPressed(sysBtn);
       const isDarkNow = isCurrentThemeModeDark();
 
-      if (kind === PRESETS.MORANDI || kind === PRESETS.CURSOR || kind === PRESETS.NOTION || kind === PRESETS.APPLE) {
+      if (
+        kind === PRESETS.MORANDI ||
+        kind === PRESETS.CURSOR ||
+        kind === PRESETS.NOTION ||
+        kind === PRESETS.APPLE ||
+        kind === PRESETS.CLAUDE_NATIVE
+      ) {
         setRuntimeLightPreset(kind, true);
         const liveLightBtn = group.querySelector('button[data-ag-native-theme-slot="light"]');
         const sunPressed = isThemeBtnPressed(liveLightBtn);
@@ -3083,11 +3391,11 @@
             window.__ag_internal_sun_click = false;
           }
         }
-      } else if (kind === DARK_PRESETS.CLAUDE_WARM) {
+      } else if (kind === DARK_PRESETS.CLAUDE_WARM || kind === DARK_PRESETS.CLAUDE_NATIVE_DARK) {
         if (document.documentElement.getAttribute('data-ag-preset') === PRESETS.NATIVE) {
           setRuntimeLightPreset(window.__ag_last_non_native_light || PRESETS.MORANDI, true);
         }
-        setRuntimeDarkPreset(DARK_PRESETS.CLAUDE_WARM, true);
+        setRuntimeDarkPreset(kind, true);
         const liveDarkBtn = group.querySelector('button[data-ag-native-theme-slot="dark"]');
         const moonPressed = isThemeBtnPressed(liveDarkBtn);
         if (liveDarkBtn && !moonPressed && !(isFollowSystem && isDarkNow)) {
@@ -3165,8 +3473,16 @@
         ? `${nativeHeadingClass} ag-workbench-section-title`
         : 'ag-workbench-section-title';
 
-      const cardBox = document.createElement('div');
-      cardBox.className = `${card.className || 'agy-card'} ag-workbench-card`;
+      const createGroupCard = (titleKey) => {
+        const groupEl = document.createElement('div');
+        groupEl.className = 'ag-workbench-group';
+        const groupTitle = text('div', titleKey);
+        groupTitle.className = 'ag-workbench-group-title';
+        const box = document.createElement('div');
+        box.className = `${card.className || 'agy-card'} ag-workbench-card`;
+        groupEl.append(groupTitle, box);
+        return { groupEl, box };
+      };
 
       const status = document.createElement('p');
       status.className = 'ag-workbench-status';
@@ -3179,6 +3495,7 @@
 
       const switchControls = new Map();
       const segGroups = new Map();
+      const fontControls = new Map();
       let quotaSlot = null;
       let formatInput = null;
       let formatRow = null;
@@ -3186,7 +3503,8 @@
       const rowClassBase =
         themeRow?.className || 'py-2 px-3 w-full bg-transparent flex justify-between gap-4 items-center';
 
-      const appendRow = (key, rightEl, { subrow = false, labelTag = 'span', labelFor = '', descEl = null } = {}) => {
+      const appendRow = (key, rightEl, { container = null, subrow = false, labelTag = 'span', labelFor = '', descEl = null, descKey = '' } = {}) => {
+        if (!container) return null;
         const wrapper = document.createElement('div');
         wrapper.className = `${rowClassBase} ag-workbench-row${subrow ? ' ag-workbench-subrow' : ''}`;
 
@@ -3198,16 +3516,24 @@
         if (labelTag === 'label' && labelFor) label.htmlFor = labelFor;
         labelInner.appendChild(label);
         leftCol.appendChild(labelInner);
-        if (descEl) leftCol.appendChild(descEl);
+        if (descEl) {
+          leftCol.appendChild(descEl);
+        } else if (descKey) {
+          const desc = text('span', descKey);
+          desc.className = 'ag-workbench-row-desc';
+          leftCol.appendChild(desc);
+        }
 
         const rightCol = document.createElement('div');
         rightCol.className = 'shrink-0 flex items-center';
         rightCol.appendChild(rightEl);
 
         wrapper.append(leftCol, rightCol);
-        cardBox.appendChild(wrapper);
+        container.appendChild(wrapper);
         return wrapper;
       };
+
+      const getSerifMode = () => (workbenchValues.proseSerif === true ? 'all' : (workbenchValues.serifVoice === true ? 'ai' : 'off'));
 
       const renderValues = () => {
         const busy = Boolean(workbenchPending);
@@ -3216,7 +3542,7 @@
           control.disabled = busy;
         }
         for (const [key, { groupEl, rowEl, buttons }] of segGroups) {
-          const activeVal = String(workbenchValues[key] || '');
+          const activeVal = key === 'serifMode' ? getSerifMode() : String(workbenchValues[key] || '');
           groupEl.setAttribute('data-ag-active-val', activeVal);
           for (const [val, btn] of buttons) {
             btn.setAttribute('aria-pressed', String(val === activeVal));
@@ -3230,13 +3556,23 @@
           formatInput.disabled = busy;
         }
         if (formatRow) formatRow.hidden = workbenchValues.turnTimingEnabled !== true;
+        for (const [key, ctl] of fontControls) {
+          const savedVal = String(workbenchValues[key] || '');
+          ctl.ensureOption?.(savedVal);
+          if (ctl.select.value !== savedVal) ctl.select.value = savedVal;
+          ctl.select.disabled = busy;
+          ctl.syncPreview?.();
+        }
         section.setAttribute('aria-busy', String(busy));
         section.syncTimePreview?.();
       };
       section.renderWorkbenchValues = renderValues;
 
-      const save = (key, value) => {
-        if (workbenchPending || Object.is(value, workbenchValues[key])) return;
+      const save = (key, value, onDone = null) => {
+        if (workbenchPending || Object.is(value, workbenchValues[key])) {
+          if (!workbenchPending && typeof onDone === 'function') onDone();
+          return;
+        }
         if (workbenchStatusTimer) {
           clearTimeout(workbenchStatusTimer);
           workbenchStatusTimer = null;
@@ -3257,6 +3593,14 @@
           } else if (ok && key === 'proseSerif') {
             MODULES.proseSerif = confirmedValue;
             document.documentElement?.setAttribute('data-ag-prose-serif', confirmedValue ? 'on' : 'off');
+          } else if (ok && key === 'serifVoice') {
+            MODULES.serifVoice = confirmedValue;
+            document.documentElement?.setAttribute('data-ag-serif-voice', confirmedValue ? 'on' : 'off');
+          } else if (ok && (key === 'claudeMotion' || key === 'composerPolish')) {
+            MODULES[key] = confirmedValue;
+          } else if (ok && (key === 'customFontSans' || key === 'customFontMono')) {
+            MODULES[key] = confirmedValue;
+            applyCustomFontOverride(MODULES.customFontSans, MODULES.customFontMono);
           }
           renderValues();
           if (workbenchPanel !== section) workbenchPanel?.renderWorkbenchValues?.();
@@ -3268,6 +3612,7 @@
             }, 1800);
           }
           if (section.isConnected && document.activeElement === document.body && section.contains(focused)) focused.focus();
+          if (ok && typeof onDone === 'function') onDone();
         };
         workbenchPending = { id, timer: setTimeout(() => finish(false), 2600), finish };
         renderValues();
@@ -3276,7 +3621,7 @@
         catch { finish(false); }
       };
 
-      const addSwitch = (key) => {
+      const addSwitch = (key, container, { descKey = '' } = {}) => {
         const sw = document.createElement('button');
         sw.type = 'button';
         sw.id = `ag-workbench-${key}`;
@@ -3294,12 +3639,12 @@
           ev.stopPropagation();
           save(key, !(workbenchValues[key] === true));
         });
-        const rowEl = appendRow(key, sw);
+        const rowEl = appendRow(key, sw, { container, descKey });
         switchControls.set(key, { control: sw, row: rowEl });
         return rowEl;
       };
 
-      const addSegRow = (key, modes) => {
+      const addSegRow = (key, modes, container, { subrow = true, descKey = '', labelMap = null, onSelect = null } = {}) => {
         const segGroup = document.createElement('div');
         segGroup.setAttribute('data-orientation', 'horizontal');
         segGroup.setAttribute('aria-orientation', 'horizontal');
@@ -3312,43 +3657,45 @@
         const btnClass = lightBtn?.className || '';
         const buttons = new Map();
         for (const mode of modes) {
-          const btn = text('button', mode);
+          const btn = text('button', labelMap?.[mode] || mode);
           btn.type = 'button';
           btn.className = btnClass;
           btn.setAttribute('data-ag-workbench-seg-btn', mode);
-          btn.setAttribute('aria-pressed', String(workbenchValues[key] === mode));
+          btn.setAttribute('aria-pressed', String((key === 'serifMode' ? getSerifMode() : workbenchValues[key]) === mode));
           btn.addEventListener('click', (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
-            save(key, mode);
+            if (typeof onSelect === 'function') onSelect(mode);
+            else save(key, mode);
           });
           segGroup.appendChild(btn);
           buttons.set(mode, btn);
         }
-        const rowEl = appendRow(key, segGroup, { subrow: true });
+        const rowEl = appendRow(key, segGroup, { container, subrow, descKey });
         segGroups.set(key, { groupEl: segGroup, rowEl, buttons });
         return rowEl;
       };
 
+      const widgetsGroup = createGroupCard('groupWidgets');
       if (available.quotaBar) {
-        addSwitch('quotaBar');
+        addSwitch('quotaBar', widgetsGroup.box);
         quotaSlot = document.createElement('div');
         quotaSlot.setAttribute('data-ag-workbench-quota-slot', '1');
         quotaSlot.className = 'ag-workbench-subgroup';
         quotaSlot.hidden = workbenchValues.quotaBar !== true;
-        cardBox.appendChild(quotaSlot);
+        widgetsGroup.box.appendChild(quotaSlot);
       }
       if (available.clawdMascot) {
-        addSwitch('clawdMascot');
-        addSegRow('clawdMascotMotion', ['system', 'gentle', 'always']);
+        addSwitch('clawdMascot', widgetsGroup.box);
+        addSegRow('clawdMascotMotion', ['system', 'gentle', 'always'], widgetsGroup.box, { subrow: true });
       }
-      if (available.soundAlerts) addSwitch('soundAlerts');
-      if (available.turnActivity) addSwitch('turnActivity');
-      if (available.composerWaxSeal) addSwitch('composerWaxSeal');
-      if (available.metrics) addSwitch('metrics');
-      if (available.proseSerif) addSwitch('proseSerif');
+      if (available.soundAlerts) addSwitch('soundAlerts', widgetsGroup.box, { descKey: 'soundAlertsDesc' });
+
+      const chatInfoGroup = createGroupCard('groupChatInfo');
+      if (available.turnActivity) addSwitch('turnActivity', chatInfoGroup.box, { descKey: 'turnActivityDesc' });
+      if (available.metrics) addSwitch('metrics', chatInfoGroup.box, { descKey: 'metricsDesc' });
       if (available.turnTiming) {
-        addSwitch('turnTimingEnabled');
+        addSwitch('turnTimingEnabled', chatInfoGroup.box, { descKey: 'turnTimingEnabledDesc' });
         formatInput = document.createElement('input');
         formatInput.type = 'text';
         formatInput.id = 'ag-workbench-turnTimingFormat';
@@ -3359,6 +3706,7 @@
         const previewDesc = document.createElement('span');
         previewDesc.className = 'ag-workbench-row-desc';
         formatRow = appendRow('turnTimingFormat', formatInput, {
+          container: chatInfoGroup.box,
           subrow: true,
           labelTag: 'label',
           labelFor: formatInput.id,
@@ -3399,7 +3747,171 @@
         formatInput.addEventListener('blur', commitFormat);
       }
 
-      section.append(sectionTitle, cardBox, status);
+      const typographyGroup = createGroupCard('groupTypography');
+      if (available.customFonts) {
+        const addFontRow = (key, kind) => {
+          const controls = document.createElement('div');
+          controls.className = 'ag-workbench-font-controls';
+
+          const select = document.createElement('select');
+          select.id = `ag-workbench-${key}`;
+          select.className = 'ag-workbench-pill-input ag-workbench-font-select';
+          select.dataset.agWorkbenchControl = key;
+
+          const presets = CURATED_FONT_PRESETS[kind] || [];
+          const presetOptions = new Map();
+          for (const item of presets) {
+            const opt = document.createElement('option');
+            opt.value = item.value;
+            opt.textContent = isUiEnglish() ? item.en : item.zh;
+            select.appendChild(opt);
+            presetOptions.set(item.value, { opt, item });
+          }
+
+          let customOpt = null;
+          const ensureOption = (val) => {
+            const normalized = String(val || '');
+            if (!normalized || presetOptions.has(normalized)) {
+              if (customOpt && select.value !== customOpt.value) {
+                customOpt.remove();
+                customOpt = null;
+              }
+              return;
+            }
+            if (!customOpt) {
+              customOpt = document.createElement('option');
+              select.appendChild(customOpt);
+            }
+            customOpt.value = normalized;
+            customOpt.textContent = normalized;
+          };
+
+          controls.append(select);
+
+          const descEl = document.createElement('span');
+          descEl.className = 'ag-workbench-row-desc ag-workbench-font-preview';
+          const previewSample = document.createElement('span');
+          previewSample.className = 'ag-workbench-font-sample';
+          descEl.append(previewSample);
+
+          appendRow(key, controls, {
+            container: typographyGroup.box,
+            labelTag: 'label',
+            labelFor: select.id,
+            descEl,
+          });
+
+          const syncOptions = () => {
+            const en = isUiEnglish();
+            for (const { opt, item } of presetOptions.values()) {
+              const label = en ? item.en : item.zh;
+              if (opt.textContent !== label) opt.textContent = label;
+            }
+          };
+
+          const syncPreview = () => {
+            const t = getWorkbenchText();
+            if (select.getAttribute('aria-label') !== t[key]) select.setAttribute('aria-label', t[key]);
+            const val = sanitizeFontInputValue(select.value);
+            const stack = buildCustomFontStack(val, kind);
+            previewSample.style.fontFamily = stack || '';
+            const sampleText = kind === 'mono' ? t.fontPreviewMono : t.fontPreviewSans;
+            if (previewSample.textContent !== sampleText) previewSample.textContent = sampleText;
+          };
+
+          select.addEventListener('change', () => {
+            const nextVal = sanitizeFontInputValue(select.value);
+            syncPreview();
+            if (nextVal !== String(workbenchValues[key] || '')) {
+              save(key, nextVal);
+            }
+          });
+
+          fontControls.set(key, { select, ensureOption, syncOptions, syncPreview, kind });
+        };
+
+        addFontRow('customFontSans', 'sans');
+        addFontRow('customFontMono', 'mono');
+
+        section.syncFontOptions = () => {
+          for (const [, ctl] of fontControls) {
+            ctl.syncOptions?.();
+            ctl.syncPreview?.();
+          }
+        };
+      }
+      if (available.proseSerif || available.serifVoice) {
+        addSegRow('serifMode', ['off', 'ai', 'all'], typographyGroup.box, {
+          subrow: false,
+          descKey: 'serifModeDesc',
+          labelMap: { off: 'serifOff', ai: 'serifAi', all: 'serifAll' },
+          onSelect: (mode) => {
+            if (mode === getSerifMode()) return;
+            const nextProse = mode === 'all';
+            const nextVoice = mode === 'ai';
+            const steps = [];
+            if (nextProse !== (workbenchValues.proseSerif === true)) steps.push(['proseSerif', nextProse]);
+            if (nextVoice !== (workbenchValues.serifVoice === true)) steps.push(['serifVoice', nextVoice]);
+            if (steps.length === 1) {
+              save(steps[0][0], steps[0][1]);
+            } else if (steps.length === 2) {
+              save(steps[0][0], steps[0][1], () => save(steps[1][0], steps[1][1]));
+            }
+          },
+        });
+      }
+
+      const advancedGroup = document.createElement('div');
+      advancedGroup.className = 'ag-workbench-group';
+      const advCard = document.createElement('div');
+      advCard.className = `${card.className || 'agy-card'} ag-workbench-card ag-workbench-advanced-card`;
+      const advBody = document.createElement('div');
+      advBody.className = 'ag-workbench-advanced-body';
+      advBody.hidden = true;
+      if (available.claudeMotion) addSwitch('claudeMotion', advBody, { descKey: 'claudeMotionDesc' });
+      if (available.composerPolish) addSwitch('composerPolish', advBody, { descKey: 'composerPolishDesc' });
+      if (available.composerWaxSeal) addSwitch('composerWaxSeal', advBody, { descKey: 'composerWaxSealDesc' });
+      const advCount = advBody.childElementCount;
+      if (advCount > 0) {
+        const advToggle = document.createElement('button');
+        advToggle.type = 'button';
+        advToggle.className = 'ag-workbench-advanced-toggle';
+        advToggle.setAttribute('aria-expanded', 'false');
+        const advLeft = document.createElement('span');
+        advLeft.className = 'ag-workbench-advanced-label';
+        const advTitle = text('span', 'groupAdvanced');
+        const advCountBadge = document.createElement('span');
+        advCountBadge.className = 'ag-workbench-advanced-count';
+        advCountBadge.textContent = `(${advCount})`;
+        advLeft.append(advTitle, advCountBadge);
+        const advChevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        advChevron.setAttribute('viewBox', '0 0 16 16');
+        advChevron.setAttribute('fill', 'none');
+        advChevron.setAttribute('class', 'ag-workbench-advanced-chevron');
+        advChevron.setAttribute('aria-hidden', 'true');
+        const advPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        advPath.setAttribute('d', 'M4 6l4 4 4-4');
+        advPath.setAttribute('stroke', 'currentColor');
+        advPath.setAttribute('stroke-width', '1.5');
+        advPath.setAttribute('stroke-linecap', 'round');
+        advPath.setAttribute('stroke-linejoin', 'round');
+        advChevron.appendChild(advPath);
+        advToggle.append(advLeft, advChevron);
+        advToggle.addEventListener('click', () => {
+          const expanded = advToggle.getAttribute('aria-expanded') === 'true';
+          advToggle.setAttribute('aria-expanded', String(!expanded));
+          advBody.hidden = expanded;
+        });
+        advCard.append(advToggle, advBody);
+        advancedGroup.appendChild(advCard);
+      }
+
+      section.append(sectionTitle);
+      for (const grp of [widgetsGroup, chatInfoGroup, typographyGroup]) {
+        if (grp.box.childElementCount > 0) section.append(grp.groupEl);
+      }
+      if (advCount > 0) section.append(advancedGroup);
+      section.append(status);
       workbenchPanel?.remove();
       workbenchPanel = section;
       renderValues();
@@ -3412,11 +3924,14 @@
     window.__ag_cleanup_fns.push(() => {
       if (workbenchPending) clearTimeout(workbenchPending.timer);
       if (workbenchStatusTimer) clearTimeout(workbenchStatusTimer);
+      if (systemFontsPending) clearTimeout(systemFontsPending.timer);
       workbenchPending = null;
       workbenchStatusTimer = null;
+      systemFontsPending = null;
       workbenchPanel?.remove();
       workbenchPanel = null;
       delete window.__ag_on_workbench_preference;
+      delete window.__ag_on_system_fonts;
     });
 
     function mountWarmNightBtnOnGroup(group) {
@@ -3805,6 +4320,104 @@
 
         // 物理挂载在末尾（不干扰 React 前 3 个按钮的 nextSibling 链），由 CSS order 排位
         group.appendChild(bookBtn);
+      }
+
+      // Claude Native (Light CDS) button
+      let claudeNativeBtn = group.querySelector('button[data-ag-claude-native-btn="1"]');
+      if (!claudeNativeBtn) {
+        claudeNativeBtn = document.createElement('button');
+        claudeNativeBtn.type = 'button';
+        claudeNativeBtn.setAttribute('data-ag-claude-native-btn', '1');
+        claudeNativeBtn.setAttribute('aria-label', getSelfUiStrings().themeTooltips.claudeNative);
+        claudeNativeBtn.setAttribute('aria-pressed', 'false');
+        claudeNativeBtn.className = lightBtn.className;
+
+        const cnSpan = document.createElement('span');
+        cnSpan.className = 'shrink-0 flex items-center';
+        const cnSvg = document.createElementNS(svgNS, 'svg');
+        cnSvg.setAttribute('xmlns', svgNS);
+        cnSvg.setAttribute('width', '16');
+        cnSvg.setAttribute('height', '16');
+        cnSvg.setAttribute('viewBox', '0 0 24 24');
+        cnSvg.setAttribute('fill', 'none');
+        cnSvg.setAttribute('aria-hidden', 'true');
+        const cnRing = document.createElementNS(svgNS, 'circle');
+        cnRing.setAttribute('cx', '12');
+        cnRing.setAttribute('cy', '12');
+        cnRing.setAttribute('r', '7.5');
+        cnRing.setAttribute('stroke', 'currentColor');
+        cnRing.setAttribute('stroke-width', '1.8');
+        const cnDot = document.createElementNS(svgNS, 'circle');
+        cnDot.setAttribute('cx', '12');
+        cnDot.setAttribute('cy', '12');
+        cnDot.setAttribute('r', '3');
+        cnDot.setAttribute('fill', 'currentColor');
+        cnSvg.appendChild(cnRing);
+        cnSvg.appendChild(cnDot);
+        cnSpan.appendChild(cnSvg);
+        claudeNativeBtn.appendChild(cnSpan);
+
+        claudeNativeBtn.addEventListener('mouseenter', () => {
+          scheduleThemeBtnTooltip(claudeNativeBtn, getSelfUiStrings().themeTooltips.claudeNative, false);
+        });
+        claudeNativeBtn.addEventListener('mouseleave', hideThemeBtnTooltip);
+        claudeNativeBtn.addEventListener('focus', () => {
+          scheduleThemeBtnTooltip(claudeNativeBtn, getSelfUiStrings().themeTooltips.claudeNative, false);
+        });
+        claudeNativeBtn.addEventListener('blur', hideThemeBtnTooltip);
+        claudeNativeBtn.addEventListener('click', (ev) => {
+          window.__ag_handle_custom_theme_btn_click?.(ev, group, PRESETS.CLAUDE_NATIVE);
+        });
+
+        group.appendChild(claudeNativeBtn);
+      }
+
+      // Claude Native Dark (Dark CDS) button
+      let claudeNativeDarkBtn = group.querySelector('button[data-ag-claude-native-dark-btn="1"]');
+      if (!claudeNativeDarkBtn) {
+        claudeNativeDarkBtn = document.createElement('button');
+        claudeNativeDarkBtn.type = 'button';
+        claudeNativeDarkBtn.setAttribute('data-ag-claude-native-dark-btn', '1');
+        claudeNativeDarkBtn.setAttribute('aria-label', getSelfUiStrings().themeTooltips.claudeNativeDark);
+        claudeNativeDarkBtn.setAttribute('aria-pressed', 'false');
+        claudeNativeDarkBtn.className = lightBtn.className;
+
+        const cndSpan = document.createElement('span');
+        cndSpan.className = 'shrink-0 flex items-center';
+        const cndSvg = document.createElementNS(svgNS, 'svg');
+        cndSvg.setAttribute('xmlns', svgNS);
+        cndSvg.setAttribute('width', '16');
+        cndSvg.setAttribute('height', '16');
+        cndSvg.setAttribute('viewBox', '0 0 24 24');
+        cndSvg.setAttribute('fill', 'none');
+        cndSvg.setAttribute('aria-hidden', 'true');
+        const cndCircle = document.createElementNS(svgNS, 'circle');
+        cndCircle.setAttribute('cx', '12');
+        cndCircle.setAttribute('cy', '12');
+        cndCircle.setAttribute('r', '7.5');
+        cndCircle.setAttribute('stroke', 'currentColor');
+        cndCircle.setAttribute('stroke-width', '1.8');
+        const cndHalf = document.createElementNS(svgNS, 'path');
+        cndHalf.setAttribute('d', 'M12 4.5A7.5 7.5 0 0 1 12 19.5Z');
+        cndHalf.setAttribute('fill', 'currentColor');
+        cndSvg.appendChild(cndCircle);
+        cndSvg.appendChild(cndHalf);
+        cndSpan.appendChild(cndSvg);
+        claudeNativeDarkBtn.appendChild(cndSpan);
+
+        claudeNativeDarkBtn.addEventListener('mouseenter', () => {
+          scheduleThemeBtnTooltip(claudeNativeDarkBtn, getSelfUiStrings().themeTooltips.claudeNativeDark, false);
+        });
+        claudeNativeDarkBtn.addEventListener('mouseleave', hideThemeBtnTooltip);
+        claudeNativeDarkBtn.addEventListener('focus', () => {
+          scheduleThemeBtnTooltip(claudeNativeDarkBtn, getSelfUiStrings().themeTooltips.claudeNativeDark, false);
+        });
+        claudeNativeDarkBtn.addEventListener('blur', hideThemeBtnTooltip);
+        claudeNativeDarkBtn.addEventListener('click', (ev) => {
+          window.__ag_handle_custom_theme_btn_click?.(ev, group, DARK_PRESETS.CLAUDE_NATIVE_DARK);
+        });
+
+        group.appendChild(claudeNativeDarkBtn);
       }
 
       // 外观卡片独立「跟随系统 / Follow System」开关行（挂载在 .agy-card 末尾，复用预设记忆，不新增 config 字段）
@@ -5660,7 +6273,91 @@
     const RE_STEP_PLAN_CHIP =
       /^(\d+\/\d+)\s+steps?(?:\s*·\s*(\d+)\s+failed)?(?:\s*·\s*(\d+)\s+skipped)?(?:\.\s*(Show|Hide)\s+plan)?$/i;
     const RE_ARIA_BREADCRUMB_ENTITY = /^(Project|Conversation):\s*(.+)$/i;
-    const RE_TODAY_YESTERDAY_TIME = /^(Today|Yesterday)\s+(\d{1,2}:\d{2}(?:\s*[AP]M)?)$/i;
+    const RUN_DAY = { today: '今天', tomorrow: '明天', yesterday: '昨天',
+      sun: '周日', mon: '周一', tue: '周二', wed: '周三', thu: '周四', fri: '周五', sat: '周六' };
+    const RE_RUN_TIME = /^(Today|Tomorrow|Yesterday|Sun|Mon|Tue|Wed|Thu|Fri|Sat)\s+(\d{1,2}:\d{2}(?:\s*[AP]M)?)$/i;
+    const RE_PERMISSION_TEXT = /^Agents created by (.+?) run in a dedicated (project|workspace) with its own permissions, which you can change anytime in the \2 settings page\.(?: On top of those defaults, \1 requests the access below\.)?$/s;
+
+    function clockZh(s) {
+      const m = s.match(/^(0?[1-9]|1[0-2])(?::([0-5]\d))?\s*([AP]M)$/i);
+      if (!m) return /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(s) ? s : null;
+      const h = Number(m[1]) % 12 + (m[3].toUpperCase() === 'PM' ? 12 : 0);
+      return String(h).padStart(2, '0') + ':' + (m[2] || '00');
+    }
+
+    function runFrequencyZh(s) {
+      if (!s) return '';
+      if (s === 'Daily') return '每天';
+      if (/^[Ww]eekdays$/.test(s)) return '工作日';
+      if (/^[Ww]eekends$/.test(s)) return '周末';
+      const monthly = s.match(/^Monthly on the (\d{1,2})(?:st|nd|rd|th)$/);
+      if (monthly) return '每月' + monthly[1] + '日';
+      const days = s.split(/, | and /).map(day => {
+        if (!/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat|Sundays|Mondays|Tuesdays|Wednesdays|Thursdays|Fridays|Saturdays)$/.test(day)) return null;
+        return RUN_DAY[day.slice(0, 3).toLowerCase()];
+      });
+      return days.every(Boolean) ? '每' + days.join('、') : null;
+    }
+
+    // Format complete labels only. Do not adjust the schedule or time zone.
+    function scheduleZh(s) {
+      const when = s.match(RE_RUN_TIME);
+      if (when) {
+        const clock = clockZh(when[2]);
+        return clock && RUN_DAY[when[1].toLowerCase()] + ' ' + clock;
+      }
+      const next = s.match(/^Next run (today|tomorrow|on [A-Za-z]+(?: \d{1,2})?) around (\d{1,2}:\d{2}\s*[AP]M)( .+)?$/);
+      if (next) {
+        const date = next[1].replace(/^on /, '').toLowerCase();
+        const [month, day] = date.split(' ');
+        const label = day && MONTH_FULL_MAP[month] ? MONTH_FULL_MAP[month] + '月' + day + '日' : RUN_DAY[date] || RUN_DAY[date.slice(0, 3)];
+        const time = clockZh(next[2]);
+        return label && time ? '预计下次运行时间为' + label + ' ' + time + (next[3] || '') : null;
+      }
+      const every = s.match(/^Every (?:(\d+) (hours|minutes)|hour(?: at :([0-5]\d)|, (\d{1,2} [AP]M) to (\d{1,2} [AP]M))?)(?:,? on (.+))?$/);
+      if (every) {
+        const days = runFrequencyZh(every[6]);
+        if (days === null) return null;
+        if (every[1]) return days + '每 ' + every[1] + (every[2] === 'hours' ? ' 小时' : ' 分钟') + '一次';
+        if (every[4]) {
+          const start = clockZh(every[4]), end = clockZh(every[5]);
+          return start && end ? (days ? days + ' ' : '') + start + ' 至 ' + end + '，每小时一次' : null;
+        }
+        return days + (every[3] ? '每小时第 ' + Number(every[3]) + ' 分钟运行' : '每小时一次');
+      }
+      const at = s.indexOf(' at ');
+      if (at < 1) return null;
+      const frequency = runFrequencyZh(s.slice(0, at));
+      if (!frequency) return null;
+      const times = s.slice(at + 4).split(/, | and /).map(clockZh);
+      return times.every(Boolean) ? frequency + ' ' + times.join('、') : null;
+    }
+
+    function automationMessageZh(s) {
+      if (s.startsWith('Review permissions for ')) return '检查「' + s.slice('Review permissions for '.length) + '」的权限';
+      if (s.startsWith('Enabled "') && s.endsWith('".')) return '已启用「' + s.slice('Enabled "'.length, -2) + '」';
+      if (s.startsWith('Agents created by ')) {
+        const m = s.match(RE_PERMISSION_TEXT);
+        if (!m) return null;
+        const scope = m[2] === 'project' ? '项目' : '工作区';
+        return '「' + m[1] + '」创建的 Agent 在专用' + scope + '中运行，权限独立，可随时在' + scope + '设置中修改。' +
+          (s.endsWith(' requests the access below.') ? '除默认权限外，此任务还申请以下权限。' : '');
+      }
+      if (s.startsWith('Connect an account for ')) {
+        const m = s.match(/^Connect an account for (.+) so the agent can run automations while you['’]re offline\.$/);
+        if (m) return '连接 ' + m[1] + ' 账号后，即使你离线，Agent 也能运行自动化任务。';
+      }
+      if (s.startsWith('No automations match “') && s.endsWith('”.')) return '未找到与「' + s.slice('No automations match “'.length, -2) + '」匹配的自动化任务';
+      if (s.startsWith('An automation with ')) {
+        const duplicate = s.match(/^An automation with (?:the ID “(.+)”|ID (.+)) already exists\.$/);
+        if (duplicate) return '已存在 ID 为 ' + (duplicate[1] || duplicate[2]) + ' 的自动化任务。';
+      }
+      if (s.startsWith('Step ')) {
+        const step = s.match(/^Step (\d+) of (\d+)$/);
+        if (step) return '第 ' + step[1] + ' 步，共 ' + step[2] + ' 步';
+      }
+      return null;
+    }
     const RE_PAREN_SUBAGENTS = /^\((\d+)\s+subagents?\)$/i;
     const RE_ARIA_PANE_HEADER = /^(.+?)\s+header$/i;
     const RE_SHOW_EARLIER_STEPS = /^Show\s+(\d+)\s+earlier\s+steps?$/i;
@@ -5690,15 +6387,15 @@
     const RE_EPHEMERAL_SUMMARY =
       /^(Explored(?:\s+(?:\d+\s+)?(?:files?|artifacts?)(?:\s+and\s+(?:\d+\s+)?(?:files?|artifacts?))?)?|Ran\s+(?:\d+\s+)?commands?|Edited(?:\s+(?:\d+\s+)?(?:files?|artifacts?)(?:\s+and\s+(?:\d+\s+)?(?:files?|artifacts?))?)?)(?:,\s*(explored(?:\s+(?:\d+\s+)?(?:files?|artifacts?)(?:\s+and\s+(?:\d+\s+)?(?:files?|artifacts?))?)?|ran\s+(?:\d+\s+)?commands?|edited(?:\s+(?:\d+\s+)?(?:files?|artifacts?)(?:\s+and\s+(?:\d+\s+)?(?:files?|artifacts?))?)?))*$/i;
     const EPHEMERAL_CLAUSE_MAP = {
-      explored: '已探索',
-      'explored file': '已探索文件',
-      'explored files': '已探索文件',
-      'explored artifact': '已探索 Artifact',
-      'explored artifacts': '已探索 Artifact',
-      'explored file and artifact': '已探索文件与 Artifact',
-      'explored files and artifact': '已探索文件与 Artifact',
-      'explored file and artifacts': '已探索文件与 Artifact',
-      'explored files and artifacts': '已探索文件与 Artifact',
+      explored: '已查看',
+      'explored file': '已查看文件',
+      'explored files': '已查看文件',
+      'explored artifact': '已查看 Artifact',
+      'explored artifacts': '已查看 Artifact',
+      'explored file and artifact': '已查看文件与 Artifact',
+      'explored files and artifact': '已查看文件与 Artifact',
+      'explored file and artifacts': '已查看文件与 Artifact',
+      'explored files and artifacts': '已查看文件与 Artifact',
       'ran command': '已运行命令',
       'ran commands': '已运行命令',
       edited: '已编辑',
@@ -5717,7 +6414,7 @@
       if (EPHEMERAL_CLAUSE_MAP[low]) return EPHEMERAL_CLAUSE_MAP[low];
       const mCount = low.match(RE_EPHEMERAL_COUNT_CLAUSE);
       if (mCount) {
-        const vMap = { explored: '已探索', edited: '已编辑', ran: '已运行' };
+        const vMap = { explored: '已查看', edited: '已编辑', ran: '已运行' };
         const nMap = {
           file: '个文件',
           files: '个文件',
@@ -5940,6 +6637,9 @@
 
       // 1. 无原型静态词典 O(1) 精确匹配（附句尾句号自动回退；函数式 replace 防止 $&/$1 二次展开）
       let replacement = dictLookup(trimmed);
+      // The API link is a separate element between these two text nodes.
+      if (trimmed === 'Add' && raw.endsWith(' ') && contextEl?.closest?.('[data-testid="api-keys-section"]')) return '添加 ';
+      if (trimmed === 'to use Gemini models at API pricing for chats on this computer.' && replacement) return replacement;
       if (typeof replacement !== 'string' && trimmed.endsWith('.')) {
         const withoutDot = dictLookup(trimmed.slice(0, -1));
         if (typeof withoutDot === 'string') {
@@ -5960,7 +6660,7 @@
       const c0 = trimmed.charCodeAt(0);
       if (c0 >= 48 && c0 <= 57) {
         // 以数字 '0'-'9' 开头
-        if (RE_PCT_LEFT.test(trimmed)) return raw.replace(RE_PCT_LEFT, '$1% 剩余');
+        if (RE_PCT_LEFT.test(trimmed)) return raw.replace(RE_PCT_LEFT, '剩余 $1%');
         const mWinComb = trimmed.match(RE_WINDOW_LIMIT_COMBINED);
         if (mWinComb) {
           const u = UNIT_MAP_SHORT[mWinComb[2].toLowerCase()] || mWinComb[2];
@@ -6050,6 +6750,21 @@
       }
 
       const firstUpper = trimmed[0].toUpperCase();
+      if (trimmed.length < 360 && (trimmed.endsWith('M') || trimmed.endsWith('m') && trimmed.includes(':') || trimmed.startsWith('Every ') ||
+          trimmed.startsWith('Next run ') || (trimmed.includes(':') && RE_RUN_TIME.test(trimmed)))) {
+        const schedule = scheduleZh(trimmed);
+        if (schedule) return raw.replace(trimmed, () => schedule);
+      }
+      if (trimmed.length > 9 && 'ACENRS'.includes(firstUpper)) {
+        const message = automationMessageZh(trimmed);
+        if (message) return raw.replace(trimmed, () => message);
+      }
+      if (trimmed.startsWith('Changes take effect after relaunching ') && trimmed.endsWith('.'))
+        return '重启 ' + trimmed.slice('Changes take effect after relaunching '.length, -1) + ' 后生效。';
+      if (trimmed.startsWith('Failed to relaunch ') && trimmed.endsWith('. Please relaunch manually.'))
+        return '无法重启 ' + trimmed.slice('Failed to relaunch '.length, -'. Please relaunch manually.'.length) + '，请手动重启。';
+      if (trimmed.startsWith('Saved Gemini API key ending in '))
+        return '已保存的 Gemini API 密钥，末尾为 ' + trimmed.slice('Saved Gemini API key ending in '.length);
       if (IS_SWARM_PLUGIN_FRAME) {
         if (firstUpper === 'W' && RE_SWARM_WAITING_ON.test(trimmed)) {
           return raw.replace(RE_SWARM_WAITING_ON, '等待 $1');
@@ -6139,7 +6854,7 @@
         if (RE_SEE_ALL.test(trimmed)) return raw.replace(RE_SEE_ALL, '查看全部 ($1)');
         if (RE_SHOW_BREAKDOWNS.test(trimmed)) return raw.replace(RE_SHOW_BREAKDOWNS, '展开明细 ($1 项)');
         if (RE_SHOW_N_MORE.test(trimmed)) return raw.replace(RE_SHOW_N_MORE, '展开其余 $1 项');
-        if (RE_SHOW_MORE_SUBAGENTS.test(trimmed)) return raw.replace(RE_SHOW_MORE_SUBAGENTS, '显示另外 $1 个子 Agent');
+        if (RE_SHOW_MORE_SUBAGENTS.test(trimmed)) return raw.replace(RE_SHOW_MORE_SUBAGENTS, '再显示 $1 个子 Agent');
         if (RE_SHOW_EARLIER_STEPS.test(trimmed)) return raw.replace(RE_SHOW_EARLIER_STEPS, '展开前 $1 个步骤');
         if (RE_SORT_FILTER_ACTIVE.test(trimmed)) return raw.replace(RE_SORT_FILTER_ACTIVE, '排序与筛选对话（已启用 $1 项）');
         if (RE_STILL_THINKING_SEC.test(trimmed)) return raw.replace(RE_STILL_THINKING_SEC, '仍在思考（$1 秒）');
@@ -6197,10 +6912,6 @@
           return raw.replace(RE_MARKED_READ, '已将 $1 个对话标为已读');
         }
       } else if (firstUpper === 'T') {
-        const mTodayTime = trimmed.match(RE_TODAY_YESTERDAY_TIME);
-        if (mTodayTime) {
-          return raw.replace(trimmed, () => '今天 ' + mTodayTime[2]);
-        }
         if (RE_THOUGHT_FOR.test(trimmed)) return raw.replace(RE_THOUGHT_FOR, '已思考 $1');
         if (RE_THINKING_FOR.test(trimmed)) return raw.replace(RE_THINKING_FOR, '已思考 $1');
         if (RE_DELETE_RECORDINGS_CONFIRM.test(trimmed)) {
@@ -6369,10 +7080,6 @@
           return raw.replace(trimmed, () => '引用');
         }
       } else if (firstUpper === 'Y') {
-        const mYestTime = trimmed.match(RE_TODAY_YESTERDAY_TIME);
-        if (mYestTime) {
-          return raw.replace(trimmed, () => '昨天 ' + mYestTime[2]);
-        }
         const mYourPlan = trimmed.match(RE_YOUR_PLAN);
         if (mYourPlan) {
           return raw.replace(trimmed, () => '当前套餐：' + mYourPlan[1].trim());
@@ -6391,13 +7098,13 @@
             .replace(/(\d+)\s*seconds?/gi, '$1 秒')
             .replace(/,\s*/g, ' ')
             .trim();
-          return '您已消耗' + degree + type + '额度，将在 ' + timeStr + ' 后完全重置。';
+          return type + '配额' + (degree === '全部' ? '已用尽' : degree === '部分' ? '已使用一部分' : '已使用大部分') + '，' + timeStr + '后重置。';
         }
         const mNotUsed = trimmed.match(RE_NOT_USED_LIMIT);
         if (mNotUsed) {
           const typeMap = { weekly: '每周', '5-hour': '5 小时', 'five-hour': '5 小时', daily: '每日' };
           const type = typeMap[mNotUsed[1].toLowerCase()] || mNotUsed[1];
-          return '您尚未消耗任何' + type + '额度。';
+          return type + '配额尚未使用。';
         }
         if (RE_QUOTA_RESET_SWITCH.test(trimmed)) {
           return raw.replace(

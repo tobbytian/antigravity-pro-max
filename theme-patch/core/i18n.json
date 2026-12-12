@@ -2224,5 +2224,10 @@
   "Share": "分享",
   "Applies to messages sent after this turn": "对本轮之后发送的消息生效",
   "Applies to /btw and messages sent after this turn": "对支线提问 (/btw) 及本轮之后发送的消息生效",
-  "Customizations views": "自定义视图"
+  "Customizations views": "自定义视图",
+  "Claude Native": "Claude 原生",
+  "Claude Native Dark": "Claude 原生深色",
+  "Claude motion & scroll fades": "Claude 动效与滚动渐隐",
+  "Composer polish & thinking timer": "输入框润色与思考计时",
+  "Serif voice (AI prose)": "衬线正文（AI 回复）"
 }

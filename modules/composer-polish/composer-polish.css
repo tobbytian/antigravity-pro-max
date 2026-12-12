@@ -1,0 +1,89 @@
+/* __AG_PLUGIN_COMPOSER_POLISH_CSS_START__ */
+/* Claude Design System (CDS) Composer, Thinking Duration & Pill Polish */
+
+/* Drag-and-drop physical glow ring on native composer */
+[data-cds-drag-active="true"] {
+  box-shadow:
+    inset 0 0 0 2px var(--cds-clay, #d97757),
+    inset 0 0 24px color-mix(in srgb, var(--cds-clay, #d97757) 22%, transparent) !important;
+  transition: box-shadow var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1));
+}
+
+/* Subtle elapsed thinking duration badge on native collapsed thinking blocks */
+.cds-thinking-duration {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 6px;
+  font-size: 11.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--muted-foreground, currentColor);
+  opacity: 0.74;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* Polish native queued message strip */
+[data-testid="agent-input-box"] [data-testid*="queued" i],
+.surface-composer [data-testid*="queued" i],
+[data-testid="conversation-view"] [data-testid*="queued" i] {
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.16));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  transition:
+    border-color var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1)),
+    background-color var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1));
+}
+
+/* Polish bottom model/mode selector pills without altering native send/stop buttons */
+[data-testid="agent-input-box"] button[aria-haspopup="listbox"],
+[data-testid="agent-input-box"] button[aria-haspopup="menu"],
+[data-testid="agent-input-box"] [data-testid="model-selector"],
+[data-testid="agent-input-box"] [data-testid="mode-selector"],
+.surface-composer button[aria-haspopup="listbox"],
+.surface-composer button[aria-haspopup="menu"],
+.surface-composer [data-testid="model-selector"],
+.surface-composer [data-testid="mode-selector"] {
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--border, rgba(128, 128, 128, 0.22)) 75%, transparent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  opacity: 0.88;
+  transition:
+    opacity var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1)),
+    border-color var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1)),
+    background-color var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1)),
+    box-shadow var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1));
+}
+
+[data-testid="agent-input-box"] button[aria-haspopup="listbox"]:hover,
+[data-testid="agent-input-box"] button[aria-haspopup="menu"]:hover,
+[data-testid="agent-input-box"] [data-testid="model-selector"]:hover,
+[data-testid="agent-input-box"] [data-testid="mode-selector"]:hover,
+.surface-composer button[aria-haspopup="listbox"]:hover,
+.surface-composer button[aria-haspopup="menu"]:hover,
+.surface-composer [data-testid="model-selector"]:hover,
+.surface-composer [data-testid="mode-selector"]:hover {
+  opacity: 1;
+  border-color: var(--border, rgba(128, 128, 128, 0.3));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-cds-drag-active="true"],
+  [data-testid="agent-input-box"] [data-testid*="queued" i],
+  .surface-composer [data-testid*="queued" i],
+  [data-testid="conversation-view"] [data-testid*="queued" i],
+  [data-testid="agent-input-box"] button[aria-haspopup="listbox"],
+  [data-testid="agent-input-box"] button[aria-haspopup="menu"],
+  [data-testid="agent-input-box"] [data-testid="model-selector"],
+  [data-testid="agent-input-box"] [data-testid="mode-selector"],
+  .surface-composer button[aria-haspopup="listbox"],
+  .surface-composer button[aria-haspopup="menu"],
+  .surface-composer [data-testid="model-selector"],
+  .surface-composer [data-testid="mode-selector"] {
+    transition-duration: 0.01ms !important;
+  }
+}
+/* __AG_PLUGIN_COMPOSER_POLISH_CSS_END__ */

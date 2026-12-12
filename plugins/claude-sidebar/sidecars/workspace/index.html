@@ -66,6 +66,8 @@
       --env-del-bg: rgba(220, 38, 38, 0.10);
       --env-warn-fg: #B45309;
       --env-warn-bg: rgba(180, 83, 9, 0.12);
+      --cds-bg-editor-comment: rgba(245, 158, 11, 0.14);
+      --cds-border-editor-comment: rgba(217, 119, 6, 0.34);
       --env-toast-bg: rgba(31, 30, 29, 0.94);
       --env-toast-fg: #FCFCFB;
       --env-ctx-messages: var(--env-accent);
@@ -110,6 +112,42 @@
       --env-ctx-subagents: #9B777D;
       --env-ctx-plugins: #76858B;
       --env-ctx-other: #AFA89D;
+    }
+
+    /* Light alternate: Chuanban `claude-native` (cool neutral #F5F5F5 topbar + #FFFFFF content + terracotta #D97757) */
+    :root[data-env-theme="light"][data-ag-preset="claude-native"] {
+      --env-panel-bg: #FFFFFF;
+      --env-topbar-bg: #F5F5F5;
+      --env-fg: #1A1A18;
+      --env-fg-strong: #141413;
+      --env-muted: #737373;
+      --env-icon: #525252;
+      --env-divider: #E8E8E8;
+      --env-row-hover: rgba(26, 26, 24, 0.045);
+      --env-surface: #EEEEEE;
+      --env-surface-strong: #E4E4E4;
+      --env-card-bg: #FFFFFF;
+      --env-btn-bg: #FFFFFF;
+      --env-btn-hover: #EEEEEE;
+      --env-btn-fg: #1A1A18;
+      --env-btn-border: #E0E0E0;
+      --env-input-bg: #FFFFFF;
+      --env-input-border: #D8D8D8;
+      --env-pill-track: #EAEAEA;
+      --env-switch-off: #D4D4D4;
+      --env-accent: #D97757;
+      --env-accent-soft: rgba(217, 119, 87, 0.08);
+      --env-toast-bg: rgba(26, 26, 24, 0.94);
+      --env-toast-fg: #FFFFFF;
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #9E7C5C;
+      --env-ctx-system-tools: #567B8C;
+      --env-ctx-mcp-tools: #887566;
+      --env-ctx-skills: #588269;
+      --env-ctx-rules: #B38D42;
+      --env-ctx-subagents: #9B6772;
+      --env-ctx-plugins: #667E80;
+      --env-ctx-other: #A3A3A0;
     }
 
     /* Light alternate: Chuanban `claude-desktop-purewhite` (soft silk #EFECE5 + #C86D51) */
@@ -157,7 +195,7 @@
       --env-pill-track: #D6C9B6;
       --env-switch-off: #C5B7A2;
       --env-accent: #C2664A;
-      --env-accent-soft: rgba(194, 102, 74, 0.15);
+      --env-accent-soft: rgba(217, 119, 87, 0.07);
       --env-ctx-messages: var(--env-accent);
       --env-ctx-system-prompt: #986F4B;
       --env-ctx-system-tools: #53727E;
@@ -367,6 +405,8 @@
       --env-del-bg: rgba(224, 115, 92, 0.14);
       --env-warn-fg: #DFAF5F;
       --env-warn-bg: rgba(223, 175, 95, 0.15);
+      --cds-bg-editor-comment: rgba(245, 158, 11, 0.16);
+      --cds-border-editor-comment: rgba(251, 191, 36, 0.30);
       --env-toast-bg: rgba(43, 42, 38, 0.96);
       --env-toast-fg: #FFFBF2;
       --env-ctx-messages: var(--env-accent);
@@ -378,6 +418,42 @@
       --env-ctx-subagents: #CA8A94;
       --env-ctx-plugins: #82A8A4;
       --env-ctx-other: #8E887B;
+    }
+
+    /* Dark alternate: Chuanban `claude-native-dark` (warm charcoal #151515 topbar + #141413 content + #D97757) */
+    :root[data-env-theme="dark"][data-ag-dark-preset="claude-native-dark"] {
+      --env-panel-bg: #141413;
+      --env-topbar-bg: #151515;
+      --env-fg: #E5E4DE;
+      --env-fg-strong: #F5F4F0;
+      --env-muted: #9B9A94;
+      --env-icon: #9B9A94;
+      --env-divider: rgba(255, 255, 255, 0.08);
+      --env-row-hover: rgba(255, 255, 255, 0.05);
+      --env-surface: #1C1C1B;
+      --env-surface-strong: #242422;
+      --env-card-bg: #1C1C1B;
+      --env-btn-bg: #20201F;
+      --env-btn-hover: #2A2A28;
+      --env-btn-fg: #E5E4DE;
+      --env-btn-border: rgba(255, 255, 255, 0.10);
+      --env-input-bg: #141413;
+      --env-input-border: rgba(255, 255, 255, 0.14);
+      --env-pill-track: rgba(255, 255, 255, 0.12);
+      --env-switch-off: rgba(255, 255, 255, 0.20);
+      --env-accent: #D97757;
+      --env-accent-soft: rgba(217, 119, 87, 0.14);
+      --env-toast-bg: rgba(36, 36, 34, 0.96);
+      --env-toast-fg: #F5F4F0;
+      --env-ctx-messages: var(--env-accent);
+      --env-ctx-system-prompt: #C99563;
+      --env-ctx-system-tools: #7BA3B5;
+      --env-ctx-mcp-tools: #AD9179;
+      --env-ctx-skills: #89AD82;
+      --env-ctx-rules: #D9AA5A;
+      --env-ctx-subagents: #C4858F;
+      --env-ctx-plugins: #7DA39F;
+      --env-ctx-other: #8A8982;
     }
 
     /* Dark alternate: Chuanban `onyx` (deep sea slate #101417 + #6E9AA6) */
@@ -481,6 +557,7 @@
     body {
       margin: 0;
       padding: 0;
+      min-height: 100dvh;
       background: var(--env-panel-bg);
       color: var(--env-fg);
       font-family: var(--env-client-font);
@@ -499,7 +576,7 @@
       position: sticky;
       top: 0;
       z-index: 20;
-      background: var(--env-panel-bg);
+      background: var(--env-topbar-bg, var(--env-panel-bg));
       padding: 10px clamp(10px, 4vw, 14px) 0;
     }
     .topbar-head {
@@ -583,6 +660,7 @@
     #workspace-panel {
       padding: 8px clamp(10px, 4vw, 14px) 22px;
       min-height: calc(100dvh - 88px);
+      background: var(--env-panel-bg);
     }
     .tab-pane { display: none; }
     .tab-pane.active { display: block; }
@@ -770,6 +848,8 @@
       border-radius: 5px;
     }
     .swarm-row.is-current { background: var(--env-accent-soft); }
+    .swarm-row.clickable { cursor: pointer; }
+    .swarm-row.clickable:hover { background: var(--env-row-hover); }
     .swarm-left { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; }
     .swarm-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--env-muted); flex-shrink: 0; opacity: 0.6; }
     .swarm-dot.running { background: var(--env-accent); opacity: 1; }
@@ -870,6 +950,78 @@
     .goal-status { margin: 0 5px 5px 28px; color: var(--env-muted); font-size: 12px; }
     .goal-details[open] .goal-title { white-space: pre-wrap; overflow-wrap: anywhere; }
     .goal-details[open] .chevron { transform: rotate(90deg); }
+    .task-row {
+      width: 100%;
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 6px;
+      border-radius: 7px;
+      transition: background 0.12s ease;
+    }
+    .task-row.clickable { cursor: pointer; }
+    .task-row.clickable:hover { background: var(--env-row-hover); }
+    .task-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--env-muted);
+      flex-shrink: 0;
+    }
+    .task-dot.running {
+      background: var(--env-accent);
+      box-shadow: 0 0 0 0 rgba(217, 119, 87, 0.45);
+      animation: envTaskPulse 1.6s ease-in-out infinite;
+    }
+    .task-dot.completed { background: var(--env-add-fg); }
+    .task-dot.failed { background: var(--env-del-fg); }
+    .task-dot.stopped, .task-dot.idle { background: var(--env-muted); opacity: 0.7; }
+    @keyframes envTaskPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(217, 119, 87, 0.45); }
+      50% { box-shadow: 0 0 0 4px rgba(217, 119, 87, 0); }
+    }
+    .task-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+    .task-title {
+      color: var(--env-fg);
+      font-size: 12.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .task-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--env-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .task-jump {
+      width: 13px;
+      height: 13px;
+      color: var(--env-muted);
+      opacity: 0.45;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+    .task-jump svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .task-row.clickable:hover .task-jump { opacity: 1; transform: translateX(1px); }
+    .task-group-label {
+      font-size: 11px;
+      color: var(--env-muted);
+      padding: 4px 6px 2px;
+      font-weight: 500;
+    }
 
     /* File Tree & File Lists */
     .breadcrumb {
@@ -1036,7 +1188,156 @@
     .line-sig { width: 14px; flex-shrink: 0; text-align: center; user-select: none; font-weight: 600; }
     .code-line.add .line-sig { color: var(--env-add-fg); }
     .code-line.del .line-sig { color: var(--env-del-fg); }
-    .line-txt { flex: 1; min-width: 0; }
+    .line-txt { flex: 1; min-width: 0; cursor: text; }
+    .code-line.is-clickable { cursor: pointer; }
+    .code-line.is-clickable .line-no,
+    .code-line.is-clickable .line-sig { cursor: pointer; }
+    .code-line.is-clickable:hover .line-no { color: var(--env-fg-strong); opacity: 1; }
+    .code-line.is-range-selected {
+      background: var(--cds-bg-editor-comment) !important;
+      box-shadow: inset 2px 0 0 var(--env-warn-fg);
+    }
+    .code-line.has-comment {
+      background: var(--cds-bg-editor-comment) !important;
+      box-shadow: inset 2px 0 0 var(--env-warn-fg);
+    }
+    .code-line.is-commenting {
+      background: var(--cds-bg-editor-comment);
+      box-shadow: inset 2px 0 0 var(--env-warn-fg);
+    }
+    .line-comment-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--env-warn-fg);
+      flex-shrink: 0;
+      align-self: center;
+      margin-right: 4px;
+    }
+    .line-comment-inline {
+      margin: 3px 10px 6px 42px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: var(--cds-bg-editor-comment);
+      border: 1px solid var(--cds-border-editor-comment);
+      font-family: var(--env-client-font, system-ui, sans-serif);
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--env-fg);
+    }
+    .line-comment-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 5px;
+    }
+    .line-comment-range-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid var(--cds-border-editor-comment);
+      background: color-mix(in srgb, var(--env-warn-fg) 10%, transparent);
+      color: var(--env-fg-strong);
+      font-family: var(--env-mono-font);
+      font-size: 10.5px;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .line-comment-saved {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .line-comment-body {
+      flex: 1;
+      min-width: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .line-comment-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .line-comment-editor textarea {
+      width: 100%;
+      min-height: 54px;
+      resize: vertical;
+      border-radius: 6px;
+      border: 1px solid var(--cds-border-editor-comment);
+      background: var(--env-input-bg);
+      color: var(--env-fg);
+      padding: 6px 8px;
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1.4;
+      outline: none;
+    }
+    .line-comment-editor textarea:focus {
+      border-color: var(--env-warn-fg);
+    }
+    .line-comment-editor-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .review-summary-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      background: var(--cds-bg-editor-comment);
+      border-bottom: 1px solid var(--cds-border-editor-comment);
+      font-size: 11.5px;
+      color: var(--env-fg);
+      flex-shrink: 0;
+    }
+    .review-summary-bar[hidden] { display: none; }
+    .review-summary-bar.in-tab {
+      border: 1px solid var(--cds-border-editor-comment);
+      border-radius: 8px;
+      margin: 6px 0 8px;
+    }
+    .checkpoint-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-top: 8px;
+      max-height: 180px;
+      overflow: auto;
+    }
+    .checkpoint-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: var(--env-panel-bg);
+      border: 1px solid var(--env-divider);
+      font-size: 11.5px;
+    }
+    .checkpoint-info { min-width: 0; flex: 1; }
+    .checkpoint-msg {
+      color: var(--env-fg-strong);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .checkpoint-meta {
+      font-size: 10.5px;
+      color: var(--env-muted);
+      font-family: var(--env-mono-font);
+    }
 
     .empty-hint { color: var(--env-muted); padding: 6px 6px; font-size: 12px; }
     .panel-status { margin: 2px 0 6px; padding: 0 4px; color: var(--env-del-fg); font-size: 12px; overflow-wrap: anywhere; }
@@ -1333,8 +1634,33 @@
         <span class="section-title" data-i18n="gitChangesTitle">Git Working Tree</span>
         <div class="row-right">
           <span class="diff-stats" id="diff-stats"><span class="label-muted">—</span></span>
+          <button type="button" class="pill-btn sm" id="btn-checkpoint-open" hidden data-i18n-title="checkpointBtnTitle" title="Create or rewind lightweight Git checkpoints">
+            <span data-i18n="checkpointBtn">Checkpoints</span>
+          </button>
           <button class="pill-btn sm primary" id="btn-commit-open" disabled hidden data-i18n="commitBtn">Commit</button>
         </div>
+      </div>
+
+      <div class="review-summary-bar in-tab" id="changes-review-bar" hidden>
+        <span id="changes-review-count"></span>
+        <div class="row-right">
+          <button type="button" class="pill-btn sm" id="btn-changes-insert-review" data-i18n="insertReviewBtn">Insert to Input</button>
+          <button type="button" class="pill-btn sm primary" id="btn-changes-copy-review" data-i18n="sendReviewBtn">Send to Agent</button>
+          <button type="button" class="icon-btn" id="btn-changes-clear-review" data-i18n-title="clearReviewTitle" title="Clear all review comments">
+            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="inline-box" id="checkpoint-box">
+        <div style="display:flex;gap:5px;align-items:center;">
+          <input type="text" class="text-input" id="checkpoint-msg" data-i18n-placeholder="checkpointMsgPlaceholder" placeholder="Checkpoint label (optional)" style="flex:1;min-width:0;" />
+          <button type="button" class="pill-btn sm primary" id="btn-checkpoint-save" data-i18n="saveCheckpointBtn">Snapshot</button>
+          <button type="button" class="icon-btn" id="btn-checkpoint-close" data-i18n-title="cancelBtn" title="Cancel">
+            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="checkpoint-list" id="checkpoint-list"></div>
       </div>
 
       <div class="inline-box" id="commit-box">
@@ -1445,9 +1771,20 @@
       <button type="button" id="btn-mode-diff" class="active">Diff</button>
       <button type="button" id="btn-mode-code" data-i18n="codeModeBtn">Code</button>
     </div>
+    <span class="label-muted" style="font-size:11px;" data-i18n="clickLineToAnnotateHint">Click any line to annotate</span>
     <div class="row-right" id="preview-git-actions" hidden>
       <button type="button" class="pill-btn sm" id="btn-preview-stage" data-i18n="stageBtn">Stage</button>
       <button type="button" class="pill-btn sm" id="btn-preview-revert" style="color:var(--env-del-fg);" data-i18n="revertBtn">Revert</button>
+    </div>
+  </div>
+  <div class="review-summary-bar" id="preview-review-bar" hidden>
+    <span id="preview-review-count"></span>
+    <div class="row-right">
+      <button type="button" class="pill-btn sm" id="btn-preview-insert-review" data-i18n="insertReviewBtn">Insert to Input</button>
+      <button type="button" class="pill-btn sm primary" id="btn-preview-copy-review" data-i18n="sendReviewBtn">Send to Agent</button>
+      <button type="button" class="icon-btn" id="btn-preview-clear-review" data-i18n-title="clearReviewTitle" title="Clear all review comments">
+        <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
   </div>
   <div class="preview-body" id="preview-body"></div>
@@ -1557,8 +1894,8 @@
       codeModeBtn: 'Code',
       stageBtn: 'Stage',
       unstageBtn: 'Unstage',
-      revertBtn: 'Revert',
-      confirmRevertBtn: 'Confirm?',
+      revertBtn: 'Discard changes',
+      confirmRevertBtn: 'Discard changes?',
       settingsHeader: 'Workspace settings',
       setHandoffLangLabel: 'Handoff language',
       optFollowUi: 'Follow interface',
@@ -1606,7 +1943,23 @@
       connUnavailable: 'Connector state unavailable',
       connEmpty: 'No active connectors',
       tasksUnavailable: 'Background tasks unavailable',
-      tasksEmpty: 'No running background tasks',
+      tasksEmpty: 'No background tasks or subagents',
+      tasksSummaryRunning: '{n} running',
+      tasksSummaryDone: '{n} total',
+      tasksSummaryMixed: '{running} running · {total} total',
+      taskStatusRunning: 'Running',
+      taskStatusCompleted: 'Completed',
+      taskStatusFailed: 'Failed',
+      taskStatusStopped: 'Stopped',
+      taskStatusIdle: 'Idle',
+      taskKindSubagent: 'Subagent',
+      taskKindSwarm: 'Swarm',
+      taskKindCoordinator: 'Coordinator',
+      taskKindTask: 'Task',
+      taskJumpTitle: 'Click to open conversation',
+      taskStepsCount: '{n} steps',
+      tasksShowMore: 'Show {n} more',
+      tasksShowLess: 'Show less',
       notGitRepo: 'Not a Git repo',
       notGitRepoHint: 'Current workspace is not a Git repository',
       cleanRepo: 'Clean',
@@ -1617,7 +1970,7 @@
       previewCodeTitle: 'Quick Code preview',
       stageActionTitle: 'Stage file',
       unstageActionTitle: 'Unstage file',
-      revertActionTitle: 'Revert changes',
+      revertActionTitle: 'Discard all changes to this file, including staged changes',
       skillRunning: 'Running',
       skillUsed: 'Used',
       noBranches: 'No local branches found',
@@ -1680,73 +2033,118 @@
       sideQMissing: 'Open "Side Question" from the sidebar "+" menu',
       settingsSaved: 'Settings saved',
       settingsSaveFailed: 'Failed to save settings',
+      checkpointBtn: 'Checkpoints',
+      checkpointBtnTitle: 'Create or rewind lightweight Git checkpoints',
+      checkpointMsgPlaceholder: 'Checkpoint label (optional)',
+      saveCheckpointBtn: 'Snapshot',
+      checkpointEmpty: 'No checkpoints yet — click Snapshot to save working tree state',
+      checkpointSaved: 'Saved checkpoint ({hash})',
+      checkpointSaveFailed: 'Failed to save checkpoint',
+      restoreBtn: 'Restore',
+      confirmRestoreBtn: 'Restore?',
+      checkpointRestored: 'Checkpoint restored',
+      checkpointRestoreFailed: 'Failed to restore checkpoint',
+      checkpointDeleted: 'Deleted checkpoint',
+      clickLineToAnnotateHint: 'Drag line numbers or Shift+Click for multi-line',
+      lineCommentPlaceholder: 'Add review note for {line}… (Ctrl/Cmd+Enter to save)',
+      saveCommentBtn: 'Save',
+      sendNowBtn: 'Send now',
+      deleteCommentBtn: 'Delete',
+      editCommentBtn: 'Edit',
+      reviewCountLabel: '{n} review comment(s) across {files} file(s)',
+      sendReviewBtn: 'Send to Agent',
+      insertReviewBtn: 'Insert to Input',
+      clearReviewTitle: 'Clear all review comments',
+      sentReviewDirect: 'Sent {n} review comment(s) to agent',
+      insertedReviewDirect: 'Inserted {n} review comment(s) into chat input',
+      copiedReview: 'Copied {n} review comment(s) to clipboard — paste into chat',
+      clearedReview: 'Cleared review comments',
+      linesCountTag: '{n} lines',
+      worktreeCount: '{n} worktrees',
+      detachedHead: '(detached HEAD)',
+      deleteFileTitle: 'Delete untracked file',
+      deleteFileBtn: 'Delete file',
+      confirmDeleteFile: 'Delete file?',
+      deletedToast: 'Deleted {path}',
+      deletedDone: 'File deleted',
+      deleteFailed: 'Delete failed',
+      taskOther: 'Other tasks',
+      unknownStatus: 'Unknown',
+      errScript: 'Invalid script name or workspace',
+      errStart: 'Failed to launch script',
+      errEmpty: 'Target path is empty',
+      errLocal: 'Only localhost URLs are allowed',
+      errUrl: 'Failed to open URL',
+      errPath: 'Local path does not exist',
+      errTerminal: 'Failed to open terminal',
+      errWinTerminal: 'Failed to launch Windows terminal',
     },
     'zh-CN': {
       docTitle: '工作台',
-      wsPickTitle: '点击切换工作区',
-      loadingWs: '读取工作区…',
-      sideQuestionTitle: '打开原生侧边提问输入框',
+      wsPickTitle: '切换工作区',
+      loadingWs: '加载工作区…',
+      sideQuestionTitle: '在侧边提问',
       askBtn: '提问',
-      terminalTitle: '在终端中打开工作区',
-      refreshTitle: '刷新状态',
-      switchWsTitle: '切换工作区目录',
-      wsPathPlaceholder: '粘贴本地项目路径后回车…',
+      terminalTitle: '在终端打开工作区',
+      refreshTitle: '刷新',
+      switchWsTitle: '切换工作区',
+      wsPathPlaceholder: '输入项目路径，回车确认',
       applyBtn: '确定',
-      followWsBtn: '恢复跟随当前工作区',
+      followWsBtn: '跟随当前工作区',
       tabOverview: '总览',
       tabFiles: '文件',
       tabChanges: '变更',
       tabServers: '服务',
       openFolderTitle: '在资源管理器中打开',
       manualChip: '手动',
-      branchPickTitle: '点击切换本地分支 / 查看 Worktree',
+      branchPickTitle: '切换分支或查看 Worktree',
       switchBranchTitle: '切换本地分支',
-      liveSyncLabel: '自动刷新 (4s)',
+      liveSyncLabel: '每 4 秒自动刷新',
       contextTitle: '上下文',
-      lastCacheLabel: '本轮缓存命中率',
+      lastCacheLabel: '最近一轮缓存命中率',
       cumCacheLabel: '累计缓存命中率',
-      handoffDesc: '0 Token 导出交接单',
-      handoffTitle: '生成包含目标、改动文件与分支状态的 Markdown 交接摘要并复制',
-      handoffBtn: '一键交接',
-      connectorsTitle: '连接器 & 技能',
-      skillsTitle: '本对话技能',
+      handoffDesc: '导出不消耗 Token',
+      handoffTitle: '复制 Markdown 摘要，包含目标、文件改动和分支状态',
+      handoffBtn: '复制交接摘要',
+      connectorsTitle: '连接器与技能',
+      skillsTitle: '本次对话使用的技能',
       goalsTitle: '目标',
       tasksTitle: '后台任务',
-      tasksLoading: '正在读取后台任务…',
-      fileSearchPlaceholder: '搜索项目文件（支持路径关键字）…',
+      tasksLoading: '加载后台任务…',
+      fileSearchPlaceholder: '搜索文件名或路径…',
       clearSearchTitle: '清空搜索',
-      filesPickWsHint: '选择工作区后可浏览文件树',
+      filesPickWsHint: '选择工作区以浏览文件',
       gitChangesTitle: 'Git 工作区变更',
       commitBtn: '提交',
-      commitMsgPlaceholder: '输入提交说明（回车提交）',
-      stageAllLabel: '暂存全部',
+      commitMsgPlaceholder: '输入提交说明，回车提交',
+      stageAllLabel: '全部暂存',
       cancelBtn: '取消',
       gitLoading: '正在读取 Git 状态…',
-      agentFilesTitle: '本对话 Agent 修改',
-      agentFilesEmpty: '此对话尚未修改文件',
-      reviewConversationEdits: '本会话修改文件：{n}',
+      agentFilesTitle: 'Agent 修改的文件',
+      agentFilesEmpty: 'Agent 尚未修改文件',
+      reviewConversationEdits: '本次对话修改了 {n} 个文件',
       reviewConversationAction: '查看变更',
       outputsTitle: '输出', ctxUsedLabel: '已使用 {pct}%', showMoreFiles: '显示更多（{n}）', showLessFiles: '收起',
-      diffSourceAgentEdit: '最近一次记录的 Agent 编辑',
-      diffSourceWorkingTree: 'Git 工作区变更',
-      diffSourceGitIndex: 'Git 暂存区变更',
-      serversTitle: '本地监听服务',
+      diffSourceAgentEdit: 'Agent 最近的修改',
+      diffSourceWorkingTree: 'Git 工作区',
+      diffSourceGitIndex: 'Git 暂存区',
+      serversTitle: '本地服务',
       rescanPortsTitle: '重新扫描端口',
-      serversLoadingHint: '切换到此标签时自动扫描本地开发端口…',
-      projectServersTitle: '本项目端口',
-      projectServersEmpty: '当前项目暂无运行中的端口',
-      scriptsTitle: '项目快捷脚本',
-      scriptsEmpty: '当前工作区未检测到快捷脚本',
+      serversLoadingHint: '打开此页时自动扫描本地端口',
+      projectServersTitle: '项目端口',
+      projectServersEmpty: '项目暂无监听端口',
+      scriptsTitle: '项目脚本',
+      scriptsEmpty: '未找到项目脚本',
       backTitle: '返回',
-      nativeReviewTitle: '跳转官方 fileView 阅读与添加行内评论',
-      nativeReviewBtn: '官方评论',
-      copySourceTitle: '复制文件源码',
-      openExtTitle: '用系统默认编辑器打开',
+      nativeReviewTitle: '在原生视图中添加行内批注',
+      nativeReviewBtn: '批注',
+      copySourceTitle: '复制源码',
+      openExtTitle: '用默认编辑器打开',
       codeModeBtn: '源码',
       stageBtn: '暂存',
       unstageBtn: '取消暂存',
-      revertBtn: '撤销',
-      confirmRevertBtn: '确认撤销?',
+      revertBtn: '丢弃更改',
+      confirmRevertBtn: '丢弃更改？',
       settingsHeader: '工作区设置',
       setHandoffLangLabel: '交接语言',
       optFollowUi: '跟随界面',
@@ -1758,54 +2156,70 @@
       seg_systemPrompt: '系统提示词',
       seg_skills: '技能',
       seg_rules: '规则',
-      seg_subagents: '子智能体',
+      seg_subagents: '子 Agent',
       seg_plugins: '插件',
       seg_other: '其他',
       noWsLinked: '未关联工作区',
-      clickTopWs: '点击顶部切换工作区目录',
+      clickTopWs: '从顶部切换工作区',
       noGitBranch: '无 Git 分支',
-      noRecentWs: '暂无最近工作区，可在上方粘贴路径',
+      noRecentWs: '暂无最近使用的工作区',
       healthHandoff: '建议交接',
       healthHigh: '偏高',
-      swarmBadge: '蜂群 · {n}',
-      swarmCoordTitle: '当前视角：蜂群协调者（各成员上下文窗口独立）',
-      swarmMemberTitle: '当前视角：{role}（各成员上下文窗口独立）',
+      swarmBadge: 'Swarm · {n}',
+      swarmCoordTitle: '当前为协调者，各成员的上下文独立',
+      swarmMemberTitle: '当前角色：{role}，各成员的上下文独立',
       orchBadge: '编排器',
-      orchTitle: '编排器双层协作模式（主脑规划 + 执行引擎）',
-      curWindowCoord: '当前窗口 (协调者)',
+      orchTitle: '双模型协作：规划与执行',
+      curWindowCoord: '当前窗口（协调者）',
       curWindow: '当前窗口',
       modelLabel: '模型',
       totalLabel: '总计',
       noCtxStats: '当前对话暂无上下文统计',
-      orchSplitTitle: '编排器双模型分工',
+      orchSplitTitle: '模型分工',
       orchCalls: '{n} 次调用',
-      orchPlanner: '编排主脑',
-      orchExecutor: '执行引擎',
-      swarmMembersHead: '蜂群成员 ({n})',
-      swarmIsolated: '各自独立窗口',
+      orchPlanner: '规划模型',
+      orchExecutor: '执行模型',
+      swarmMembersHead: 'Swarm 成员（{n}）',
+      swarmIsolated: '上下文独立',
       unknownModel: '未知模型',
       standby: '待命',
       lastTurnPrefix: '最近一轮',
       cumPrefix: '本对话累计',
-      cacheTitle: '{prefix}：读取缓存 {read} / 输入 {input} token',
+      cacheTitle: '{prefix}：缓存读取 {read} / 总输入 {input} Token',
       noCacheTitle: '{prefix}暂无缓存统计',
       countItems: '{n} 个',
-      toolCount: '{n} 工具',
+      toolCount: '{n} 个工具',
       connUnavailable: '暂时无法读取连接状态',
-      connEmpty: '没有已连接的连接器',
+      connEmpty: '暂无已连接的连接器',
       tasksUnavailable: '暂时无法读取后台任务',
-      tasksEmpty: '当前没有运行中的后台任务',
+      tasksEmpty: '暂无后台任务或子 Agent',
+      tasksSummaryRunning: '{n} 项运行中',
+      tasksSummaryDone: '共 {n} 项',
+      tasksSummaryMixed: '{running} 项运行中 · 共 {total} 项',
+      taskStatusRunning: '进行中',
+      taskStatusCompleted: '已完成',
+      taskStatusFailed: '失败',
+      taskStatusStopped: '已停止',
+      taskStatusIdle: '空闲',
+      taskKindSubagent: '子 Agent',
+      taskKindSwarm: 'Swarm',
+      taskKindCoordinator: '协调者',
+      taskKindTask: '后台任务',
+      taskJumpTitle: '打开对应对话',
+      taskStepsCount: '{n} 步',
+      tasksShowMore: '再显示 {n} 项',
+      tasksShowLess: '收起',
       notGitRepo: '非 Git 仓库',
       notGitRepoHint: '当前工作区未初始化 Git 仓库',
       cleanRepo: '无变更',
-      cleanRepoHint: '工作区干净，暂无未提交改动',
+      cleanRepoHint: '没有未提交的更改',
       stagedChip: '已暂存',
-      openNativeTitle: '在官方视图中打开与评论：{path}',
-      previewDiffTitle: '侧栏轻量 Diff 速览',
-      previewCodeTitle: '侧栏轻量源码速览',
+      openNativeTitle: '打开并批注 {path}',
+      previewDiffTitle: '预览 Diff',
+      previewCodeTitle: '预览源码',
       stageActionTitle: '暂存此文件',
       unstageActionTitle: '取消暂存',
-      revertActionTitle: '撤销此文件修改',
+      revertActionTitle: '丢弃此文件的所有更改（含已暂存）',
       skillRunning: '调用中',
       skillUsed: '已调用',
       noBranches: '暂无可切换分支',
@@ -1820,8 +2234,8 @@
       previewUrlTitle: '在浏览器预览',
       copyUrlTitle: '复制地址',
       stopSrvTitle: '停止服务',
-      confirmStopBtn: '确认停?',
-      stoppedPid: '已停止进程 PID {pid}',
+      confirmStopBtn: '停止服务？',
+      stoppedPid: '已停止进程（PID {pid}）',
       stopFailed: '停止失败',
       runBtn: '运行',
       runCmdTitle: '在终端运行 {cmd}',
@@ -1836,12 +2250,12 @@
       stagedToast: '已暂存 {path}',
       unstagedToast: '已取消暂存 {path}',
       opFailed: '操作失败',
-      revertedToast: '已撤销 {path}',
-      revertFailed: '撤销失败',
+      revertedToast: '已丢弃 {path} 的更改',
+      revertFailed: '丢弃更改失败',
       switchedBranch: '已切换到分支 {branch}',
       switchBranchFailed: '切换分支失败',
       noStateForHandoff: '尚未读取到会话状态',
-      copiedHandoff: '已复制结构化交接摘要，可直接粘贴到新对话',
+      copiedHandoff: '已复制交接摘要，可粘贴到新对话',
       loadingPreview: '加载中…',
       loadingFileContent: '正在读取文件内容…',
       readFailed: '读取失败',
@@ -1851,7 +2265,7 @@
       copiedSource: '已复制文件源码',
       stagedDone: '已暂存',
       unstagedDone: '已取消暂存',
-      revertedDone: '已撤销修改',
+      revertedDone: '已丢弃更改',
       invalidPathPreview: '此文件路径无法预览',
       nativeOnlyHint: '原生文件视图仅在 Antigravity 内可用',
       overrideInvalid: '手动选择的目录不可用，已回退当前工作区。',
@@ -1868,6 +2282,51 @@
       sideQMissing: '请在侧栏的「＋」菜单里选择「侧边提问」',
       settingsSaved: '设置已保存',
       settingsSaveFailed: '保存设置失败',
+      checkpointBtn: '检查点',
+      checkpointBtnTitle: '保存或恢复 Git 检查点',
+      checkpointMsgPlaceholder: '检查点备注（可选）',
+      saveCheckpointBtn: '创建检查点',
+      checkpointEmpty: '暂无检查点',
+      checkpointSaved: '已创建检查点（{hash}）',
+      checkpointSaveFailed: '创建检查点失败',
+      restoreBtn: '恢复',
+      confirmRestoreBtn: '恢复检查点？',
+      checkpointRestored: '已恢复检查点',
+      checkpointRestoreFailed: '恢复检查点失败',
+      checkpointDeleted: '已删除检查点',
+      clickLineToAnnotateHint: '点击行号添加批注，拖选或按住 Shift 多选',
+      lineCommentPlaceholder: '批注 {line}（Ctrl/Cmd+Enter 保存）',
+      saveCommentBtn: '保存',
+      sendNowBtn: '直接发送',
+      deleteCommentBtn: '删除',
+      editCommentBtn: '编辑',
+      reviewCountLabel: '{files} 个文件 · {n} 条批注',
+      sendReviewBtn: '发送给 Agent',
+      insertReviewBtn: '插入输入框',
+      clearReviewTitle: '清空所有审阅批注',
+      sentReviewDirect: '已向 Agent 发送 {n} 条批注',
+      insertedReviewDirect: '已插入 {n} 条批注',
+      copiedReview: '已复制 {n} 条批注',
+      clearedReview: '已清空审阅批注',
+      linesCountTag: '{n} 行',
+      worktreeCount: '{n} 个 Worktree',
+      detachedHead: '（HEAD 分离）',
+      taskOther: '其他任务',
+      unknownStatus: '状态未知',
+      deleteFileTitle: '删除未跟踪文件',
+      deleteFileBtn: '删除文件',
+      confirmDeleteFile: '删除文件？',
+      deletedToast: '已删除 {path}',
+      deletedDone: '文件已删除',
+      deleteFailed: '删除失败',
+      errScript: '脚本名或工作区无效',
+      errStart: '脚本启动失败',
+      errEmpty: '目标路径为空',
+      errLocal: '仅支持本机地址（localhost 或 127.0.0.1）',
+      errUrl: '无法打开链接',
+      errPath: '本地路径不存在',
+      errTerminal: '无法打开终端',
+      errWinTerminal: '无法启动 Windows 终端',
     },
   };
 
@@ -1897,6 +2356,7 @@
     const lang = resolveEffectiveLang();
     document.documentElement.lang = lang;
     document.title = t('docTitle');
+    $('btn-preview-revert').dataset.confirm = '';
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const k = el.getAttribute('data-i18n');
       if (k) el.textContent = t(k);
@@ -1967,6 +2427,7 @@
   let state = null;
   let snapshotIsFresh = false;
   let outputsExpanded = false;
+  let tasksExpanded = false;
   let renderedGoals = null;
   let workspaceOverride = (() => { try { return localStorage.getItem('claudeSidebar.ws') || ''; } catch { return ''; } })();
   let activeTab = (() => { try { return localStorage.getItem('claudeSidebar.tab') || 'overview'; } catch { return 'overview'; } })();
@@ -1989,6 +2450,15 @@
   let previewData = null;
   let previewMode = 'diff';
   let previewGitMeta = null;
+
+  // Line-level & multi-line review annotations across files
+  const reviewComments = new Map();
+  let activeCommentRange = null; // { filePath, mode, startIdx, endIdx, editKey }
+  let lastAnchorIdx = null;
+  let previewRenderedRows = [];
+  let dragSelect = null;
+  let suppressNextClick = false;
+  let checkpointsCache = [];
 
   const $ = (id) => document.getElementById(id);
 
@@ -2036,6 +2506,18 @@
     }
   }
 
+  // Localize fixed sidecar messages only. Leave tool diagnostics untouched.
+  const errorLabels = new Map(Object.entries({
+  "Invalid script name or workspace": "errScript",
+  "Failed to launch script": "errStart",
+  "Target path is empty": "errEmpty",
+  "Only localhost URLs are allowed": "errLocal",
+  "Failed to open URL": "errUrl",
+  "Local path does not exist": "errPath",
+  "Failed to open terminal": "errTerminal",
+  "Failed to launch Windows terminal": "errWinTerminal"
+}));
+
   async function apiPost(url, payload = {}) {
     const opts = {
       method: 'POST',
@@ -2045,7 +2527,10 @@
     const res = typeof window.sidecar?.fetch === 'function'
       ? await window.sidecar.fetch(url, opts)
       : await fetch(url, opts);
-    return res.json();
+    const result = await res.json();
+    const key = result?.ok === false && errorLabels.get(result.error);
+    if (key) result.error = t(key);
+    return result;
   }
 
   function localFileUri(filePath) {
@@ -2072,6 +2557,16 @@
     if (!uri) return showToast(t('invalidPathPreview'));
     if (!window.sidecar?.ui?.toggleAuxPane) return showToast(t('nativeOnlyHint'));
     window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri });
+  }
+
+  function openConversationTab(targetConversationId) {
+    const cid = String(targetConversationId || '').trim();
+    if (!cid) return;
+    if (typeof window.sidecar?.ui?.toggleConversation === 'function') {
+      window.sidecar.ui.toggleConversation(cid);
+      return;
+    }
+    showToast(t('nativeOnlyHint'));
   }
 
   // ==================== TABS ====================
@@ -2141,7 +2636,7 @@
     const wtEl = $('branch-wt');
     const wtCount = Array.isArray(ch.worktrees) ? ch.worktrees.length : 0;
     if (wtCount > 1) {
-      wtEl.textContent = `${wtCount} worktrees`;
+      wtEl.textContent = t('worktreeCount', { n: wtCount });
       wtEl.hidden = false;
     } else {
       wtEl.hidden = true;
@@ -2238,7 +2733,8 @@
       swarmBox.innerHTML = `<div class="ctx-subbox-head"><span>${escapeHtml(t('swarmMembersHead', { n: sw.totalMembers }))}</span><span>${escapeHtml(t('swarmIsolated'))}</span></div>` +
         sw.members.map(m => {
           const mpct = Math.max(0, Math.min(100, Math.round(Number(m.usedPct) || 0)));
-          return `<div class="swarm-row${m.isCurrent ? ' is-current' : ''}" title="${escapeHtml(m.role)} · ${escapeHtml(m.modelName || t('unknownModel'))} (${fmtTokens(m.usedTokens)}/${fmtTokens(m.maxTokens)})">
+          const canJump = !m.isCurrent && Boolean(m.id);
+          return `<div class="swarm-row${m.isCurrent ? ' is-current' : ''}${canJump ? ' clickable' : ''}"${canJump ? ` data-open-conversation="${escapeHtml(m.id)}" role="button" tabindex="0"` : ''} title="${escapeHtml(m.role)} · ${escapeHtml(m.modelName || t('unknownModel'))} (${fmtTokens(m.usedTokens)}/${fmtTokens(m.maxTokens)})${canJump ? ' · ' + escapeHtml(t('taskJumpTitle')) : ''}">
             <span class="swarm-left">
               <span class="swarm-dot${m.running ? ' running' : ''}"></span>
               <span class="swarm-role">${escapeHtml(m.role)}</span>
@@ -2270,13 +2766,80 @@
     // Goals & Tasks
     renderGoals(matchesConversation && Array.isArray(data.goals) ? data.goals : []);
     const tasks = Array.isArray(data.backgroundTasks) ? data.backgroundTasks : [];
-    $('task-count').textContent = tasks.length ? String(tasks.length) : '';
+    const runningTasks = tasks.filter(tk => tk.status === 'running');
+    const finishedTasks = tasks.filter(tk => tk.status !== 'running');
+    if (tasks.length === 0) {
+      $('task-count').textContent = '';
+    } else if (runningTasks.length > 0 && finishedTasks.length > 0) {
+      $('task-count').textContent = t('tasksSummaryMixed', { running: runningTasks.length, total: tasks.length });
+    } else if (runningTasks.length > 0) {
+      $('task-count').textContent = t('tasksSummaryRunning', { n: runningTasks.length });
+    } else {
+      $('task-count').textContent = t('tasksSummaryDone', { n: finishedTasks.length });
+    }
     $('task-empty').hidden = tasks.length > 0;
     $('task-empty').textContent = data.backgroundTasks === null ? t('tasksUnavailable') : t('tasksEmpty');
-    $('task-list').innerHTML = tasks.map(tk => `<li class="row overview-item">
-      <span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg></span>
-      <span class="row-left"><span class="label-text" title="${escapeHtml(tk.title)}">${escapeHtml(tk.title)}</span>${tk.conversationTitle ? `<span class="label-muted">${escapeHtml(tk.conversationTitle)}</span>` : ''}</span>
-    </li>`).join('');
+
+    const statusLabelMap = {
+      running: t('taskStatusRunning'),
+      completed: t('taskStatusCompleted'),
+      failed: t('taskStatusFailed'),
+      stopped: t('taskStatusStopped'),
+      idle: t('taskStatusIdle'),
+    };
+    const renderTaskItem = (tk) => {
+      const status = tk.status || 'unknown';
+      const isAgent = tk.kind === 'subagent' || tk.kind === 'swarm';
+      const kindLabel = tk.isCoordinator
+        ? t('taskKindCoordinator')
+        : tk.kind === 'swarm'
+          ? t('taskKindSwarm')
+          : tk.kind === 'subagent'
+            ? t('taskKindSubagent')
+            : t('taskKindTask');
+      const statusLabel = statusLabelMap[status] || t('unknownStatus');
+      const metaParts = [kindLabel, statusLabel];
+      if (tk.stepCount > 0) metaParts.push(t('taskStepsCount', { n: tk.stepCount }));
+      else if (tk.conversationTitle) metaParts.push(tk.conversationTitle);
+      const iconSvg = isAgent
+        ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.5"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg>'
+        : '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>';
+      const clickable = Boolean(tk.canOpen && tk.conversationId);
+      const tag = clickable ? 'button' : 'div';
+      const attrs = clickable
+        ? `type="button" class="task-row clickable" data-open-conversation="${escapeHtml(tk.conversationId)}" title="${escapeHtml(t('taskJumpTitle'))}"`
+        : `class="task-row" title="${escapeHtml(tk.title)}"`;
+      const jumpChevron = clickable
+        ? '<span class="task-jump"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>'
+        : '';
+      return `<li><${tag} ${attrs}>
+        <span class="task-dot ${escapeHtml(status)}"></span>
+        <span class="ico">${iconSvg}</span>
+        <span class="task-body">
+          <span class="task-title">${escapeHtml(tk.title)}</span>
+          <span class="task-meta">${escapeHtml(metaParts.join(' · '))}</span>
+        </span>
+        ${jumpChevron}
+      </${tag}></li>`;
+    };
+
+    const visibleFinished = tasksExpanded ? finishedTasks : finishedTasks.slice(0, 5);
+    const taskHtml = [];
+    if (runningTasks.length > 0 && finishedTasks.length > 0) {
+      taskHtml.push(`<li class="task-group-label">${escapeHtml(t('taskStatusRunning'))}</li>`);
+    }
+    taskHtml.push(...runningTasks.map(renderTaskItem));
+    if (runningTasks.length > 0 && visibleFinished.length > 0) {
+      taskHtml.push(`<li class="task-group-label">${escapeHtml(t(finishedTasks.every(tk => tk.status === 'completed') ? 'taskStatusCompleted' : 'taskOther'))}</li>`);
+    }
+    taskHtml.push(...visibleFinished.map(renderTaskItem));
+    if (finishedTasks.length > 5) {
+      const moreLabel = tasksExpanded
+        ? t('tasksShowLess')
+        : t('tasksShowMore', { n: finishedTasks.length - 5 });
+      taskHtml.push(`<li><button type="button" class="output-more-btn" data-tasks-toggle="1">${escapeHtml(moreLabel)}</button></li>`);
+    }
+    $('task-list').innerHTML = taskHtml.join('');
 
     // Changes Tab
     const afList = matchesConversation && Array.isArray(data.agentFiles) ? data.agentFiles : [];
@@ -2304,6 +2867,13 @@
     const commitBtn = $('btn-commit-open');
     commitBtn.hidden = !ch.isRepo || !ch.fileCount;
     commitBtn.disabled = commitBtn.hidden;
+    const cpBtn = $('btn-checkpoint-open');
+    cpBtn.hidden = !ch.isRepo;
+    if (!ch.isRepo) {
+      $('checkpoint-box').classList.remove('open');
+    } else if ($('checkpoint-box').classList.contains('open')) {
+      void loadCheckpoints();
+    }
     if (!ch.isRepo) {
       $('diff-stats').innerHTML = `<span class="label-muted">${escapeHtml(t('notGitRepo'))}</span>`;
       $('changes-files').innerHTML = `<div class="empty-hint">${escapeHtml(t('notGitRepoHint'))}</div>`;
@@ -2330,7 +2900,7 @@
             <button type="button" class="icon-btn" data-action="stage" title="${escapeHtml(f.staged ? t('unstageActionTitle') : t('stageActionTitle'))}">
               <svg viewBox="0 0 24 24">${f.staged ? '<line x1="5" y1="12" x2="19" y2="12"/>' : '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>'}</svg>
             </button>
-            <button type="button" class="icon-btn danger" data-action="revert" title="${escapeHtml(t('revertActionTitle'))}">
+            <button type="button" class="icon-btn danger" data-action="revert" title="${escapeHtml(t(f.status === 'U' ? 'deleteFileTitle' : 'revertActionTitle'))}">
               <svg viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
             </button>
           </span>
@@ -2391,7 +2961,7 @@
     $('wt-section').hidden = wts.length <= 1;
     if (wts.length > 1) {
       $('wt-list').innerHTML = wts.map(w => `<button type="button" class="ws-option" data-ws-path="${escapeHtml(w.path)}" title="${escapeHtml(w.path)}">
-        <span>${escapeHtml(w.branch || '(detached)')}</span>
+        <span>${escapeHtml(w.branch || t('detachedHead'))}</span>
         <span class="label-muted">${escapeHtml(w.path)}</span>
       </button>`).join('');
     }
@@ -2680,7 +3250,7 @@
     } else if (action === 'revert') {
       if (!actionBtn.classList.contains('confirm')) {
         actionBtn.classList.add('confirm');
-        actionBtn.textContent = t('confirmRevertBtn');
+        actionBtn.textContent = t(untracked ? 'confirmDeleteFile' : 'confirmRevertBtn');
         setTimeout(() => {
           if (actionBtn.isConnected && actionBtn.classList.contains('confirm')) {
             actionBtn.classList.remove('confirm');
@@ -2690,7 +3260,7 @@
         return;
       }
       const res = await apiPost('/api/git/revert', { workspacePath: state?.environment?.fullPath || '', filePath: fullPath, untracked });
-      showToast(res?.ok ? t('revertedToast', { path: relPath }) : (res?.error || t('revertFailed')));
+      showToast(res?.ok ? t(untracked ? 'deletedToast' : 'revertedToast', { path: relPath }) : (res?.error || t(untracked ? 'deleteFailed' : 'revertFailed')));
       void refresh(false);
     } else {
       openInNativeTab(fullPath);
@@ -2760,7 +3330,7 @@
 
     const lines = isZh
       ? [
-          `# 会话交接摘要 (Smart Handoff)`,
+          `# 对话交接摘要`,
           `- **原对话主题**: ${snapshot.conversationTitle || '未命名会话'}`,
           `- **工作区**: \`${env.fullPath || '未关联'}\`${env.branch ? ` (分支: \`${env.branch}\`)` : ''}`,
           ctx.available ? `- **原上下文占用**: ${Math.round(ctx.usedPct || 0)}% (${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens)})` : '',
@@ -2817,6 +3387,14 @@
   // ==================== SLIDE-OVER LIGHTWEIGHT DIFF / CODE DRAWER ====================
   async function openPreviewDrawer(filePath, gitMeta = null, preferMode = 'diff') {
     previewGitMeta = gitMeta;
+    const discard = $('btn-preview-revert');
+    discard.dataset.confirm = '';
+    discard.dataset.i18n = gitMeta?.untracked ? 'deleteFileBtn' : 'revertBtn';
+    discard.textContent = t(discard.dataset.i18n);
+    $('preview-git-actions').hidden = true;
+    activeCommentRange = null;
+    lastAnchorIdx = null;
+    dragSelect = null;
     $('preview-name').textContent = t('loadingPreview');
     $('preview-dir').textContent = filePath;
     $('preview-body').innerHTML = `<div class="empty-hint" style="padding:14px;">${escapeHtml(t('loadingFileContent'))}</div>`;
@@ -2849,6 +3427,188 @@
     renderPreviewBody();
   }
 
+  function getReviewStats() {
+    const files = new Set();
+    for (const item of reviewComments.values()) files.add(item.filePath);
+    return { count: reviewComments.size, fileCount: files.size };
+  }
+
+  function syncReviewStageToHost() {
+    if (!window.parent || window.parent === window) return;
+    const { count, fileCount } = getReviewStats();
+    if (count === 0) {
+      window.parent.postMessage({ type: 'claude-sidebar:sync-review-stage', count: 0, fileCount: 0, markdown: '', summary: '' }, '*');
+      return;
+    }
+    const summaryParts = [];
+    for (const item of reviewComments.values()) {
+      const name = item.relPath || item.filePath || '';
+      const tag = formatLineRangeTag(item.startLineNo, item.endLineNo, item.sig, item.lines?.length || 1);
+      summaryParts.push(`${name}:${tag}`);
+      if (summaryParts.length >= 6) break;
+    }
+    window.parent.postMessage({
+      type: 'claude-sidebar:sync-review-stage',
+      count,
+      fileCount,
+      markdown: buildReviewSummaryMarkdown(),
+      summary: summaryParts.join(', '),
+    }, '*');
+  }
+
+  function syncReviewBars(skipStageSync = false) {
+    const { count, fileCount } = getReviewStats();
+    const label = count > 0 ? t('reviewCountLabel', { n: count, files: fileCount }) : '';
+    const previewBar = $('preview-review-bar');
+    const changesBar = $('changes-review-bar');
+    if (previewBar) {
+      previewBar.hidden = count === 0;
+      $('preview-review-count').textContent = label;
+    }
+    if (changesBar) {
+      changesBar.hidden = count === 0;
+      $('changes-review-count').textContent = label;
+    }
+    if (!skipStageSync) syncReviewStageToHost();
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent || event.data?.type !== 'claude-sidebar:clear-staged-review') return;
+    if (reviewComments.size === 0 && !activeCommentRange) return;
+    reviewComments.clear();
+    activeCommentRange = null;
+    lastAnchorIdx = null;
+    syncReviewBars(true);
+    if (previewData) renderPreviewBody();
+  });
+
+  function formatLineRangeTag(startLineNo, endLineNo, sig, lineCount = 1) {
+    const s = String(startLineNo || '');
+    const e = String(endLineNo || '');
+    if (lineCount <= 1 || !e) {
+      return sig === '-' ? `L${s} (-)` : `L${s}`;
+    }
+    return s && e && s !== e ? `L${s}–L${e}` : `L${s}`;
+  }
+
+  function rangeKey(filePath, mode, startIdx, endIdx) {
+    return `${filePath}::${mode}::${startIdx}-${endIdx}`;
+  }
+
+  function getRangeSummary(startIdx, endIdx) {
+    const lo = Math.min(startIdx, endIdx);
+    const hi = Math.max(startIdx, endIdx);
+    const rows = previewRenderedRows.filter(r => r.idx >= lo && r.idx <= hi && r.type !== 'sep');
+    if (rows.length === 0) return null;
+    const first = rows[0];
+    const last = rows[rows.length - 1];
+    return {
+      startIdx: first.idx,
+      endIdx: last.idx,
+      startLineNo: first.num,
+      endLineNo: last.num,
+      sig: rows.length === 1 ? first.sig : '',
+      lines: rows.map(r => ({ num: r.num, sig: r.sig, text: r.text })),
+    };
+  }
+
+  function buildReviewSummaryMarkdown(itemsOverride = null) {
+    const list = Array.isArray(itemsOverride) ? itemsOverride : [...reviewComments.values()];
+    if (list.length === 0) return '';
+    const byFile = new Map();
+    const fileSet = new Set();
+    for (const item of list) {
+      fileSet.add(item.filePath);
+      const key = item.relPath || item.filePath;
+      if (!byFile.has(key)) byFile.set(key, []);
+      byFile.get(key).push(item);
+    }
+    const count = list.length;
+    const fileCount = fileSet.size;
+    const isZh = resolveEffectiveLang() === 'zh-CN';
+    const out = [
+      isZh
+        ? `## 代码审阅批注（共 ${fileCount} 个文件，${count} 条）`
+        : `## Code Review Annotations (${count} comment(s) across ${fileCount} file(s))`,
+      '',
+    ];
+    for (const [fileLabel, items] of byFile.entries()) {
+      out.push(`### \`${fileLabel}\``);
+      items.sort((a, b) => (a.startIdx ?? 0) - (b.startIdx ?? 0) || Number(a.startLineNo || 0) - Number(b.startLineNo || 0));
+      for (const it of items) {
+        const lines = Array.isArray(it.lines) && it.lines.length ? it.lines : [{ num: it.startLineNo, sig: it.sig, text: it.lineTxt || '' }];
+        const tag = formatLineRangeTag(it.startLineNo, it.endLineNo, it.sig, lines.length);
+        if (lines.length === 1) {
+          const snippet = String(lines[0].text || '').trim().slice(0, 80);
+          out.push(`- **${tag}**${snippet ? ` (\`${snippet}\`)` : ''}:`);
+        } else {
+          out.push(`- **${tag}** (${t('linesCountTag', { n: lines.length })}):`);
+          const previewSlice = lines.slice(0, 8).map(l => `${l.sig && l.sig !== ' ' ? l.sig : ''}${l.text || ''}`);
+          if (lines.length > 8) previewSlice.push(`... (+${lines.length - 8} more lines)`);
+          const fence = previewSlice.some(s => s.includes('```')) ? '````' : '```';
+          out.push(`  ${fence}`);
+          for (const codeLine of previewSlice) out.push(`  ${codeLine}`);
+          out.push(`  ${fence}`);
+        }
+        for (const cLine of String(it.comment || '').split(/\r?\n/)) {
+          out.push(`  > ${cLine}`);
+        }
+      }
+      out.push('');
+    }
+    return out.join('\n').trim();
+  }
+
+  async function deliverReviewToAgent({ submit = true, singleItem = null } = {}) {
+    const items = singleItem ? [singleItem] : null;
+    const md = buildReviewSummaryMarkdown(items);
+    if (!md) return;
+    const count = items ? items.length : reviewComments.size;
+
+    const sendViaBridge = () => new Promise((resolve) => {
+      if (!window.parent || window.parent === window) return resolve({ ok: false, submitted: false });
+      const requestId = crypto.randomUUID();
+      let timer = 0;
+      const done = (res) => {
+        window.removeEventListener('message', onResult);
+        clearTimeout(timer);
+        resolve(res);
+      };
+      const onResult = (event) => {
+        if (event.source !== window.parent || event.data?.type !== 'claude-sidebar:send-review-result' || event.data.requestId !== requestId) return;
+        done({ ok: Boolean(event.data.ok), submitted: Boolean(event.data.submitted) });
+      };
+      window.addEventListener('message', onResult);
+      timer = setTimeout(() => done({ ok: false, submitted: false }), 1800);
+      window.parent.postMessage({ type: 'claude-sidebar:send-review', requestId, text: md, submit }, '*');
+    });
+
+    const res = await sendViaBridge();
+    if (res.ok) {
+      if (res.submitted) {
+        if (singleItem) reviewComments.delete(singleItem.key);
+        else reviewComments.clear();
+        activeCommentRange = null;
+        syncReviewBars();
+        if (previewData) renderPreviewBody();
+        showToast(t('sentReviewDirect', { n: count }));
+      } else {
+        showToast(t('insertedReviewDirect', { n: count }));
+      }
+      return;
+    }
+    void copyText(md, t('copiedReview', { n: count }));
+  }
+
+  function clearAllReviews() {
+    reviewComments.clear();
+    activeCommentRange = null;
+    lastAnchorIdx = null;
+    syncReviewBars();
+    if (previewData) renderPreviewBody();
+    showToast(t('clearedReview'));
+  }
+
   function renderPreviewBody() {
     if (!previewData) return;
     $('btn-mode-diff').classList.toggle('active', previewMode === 'diff');
@@ -2861,29 +3621,136 @@
     const diffLabel = previewMode === 'diff' && diffLabelKey ? t(diffLabelKey) : '';
     $('preview-dir').textContent = [diffLabel, previewData.dir].filter(Boolean).join(' · ');
     const body = $('preview-body');
+    previewRenderedRows = [];
     if (previewData.binary) {
       body.innerHTML = `<div class="empty-hint" style="padding:14px;">${escapeHtml(t('binaryPreviewHint'))}</div>`;
       return;
     }
+
+    const filePath = previewData.path || '';
+    const relPath = previewGitMeta?.relPath || previewData.name || filePath;
+    const fileComments = [];
+    for (const item of reviewComments.values()) {
+      if (item.filePath === filePath && item.mode === previewMode) fileComments.push(item);
+    }
+
     if (previewMode === 'diff' && previewData.diffLines?.length) {
-      body.innerHTML = previewData.diffLines.map((ln, i) => {
+      let curNewLine = 1;
+      let curOldLine = 1;
+      previewData.diffLines.forEach((ln, i) => {
         if (ln.type === 'sep') {
-          return `<div class="code-line sep"><span class="line-no"></span><span class="line-sig"></span><span class="line-txt">${escapeHtml(ln.text)}</span></div>`;
+          const m = String(ln.text || '').match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
+          if (m) {
+            curOldLine = parseInt(m[1], 10) || 1;
+            curNewLine = parseInt(m[2], 10) || 1;
+          }
+          previewRenderedRows.push({ idx: i, num: '', sig: '', text: ln.text, type: 'sep' });
+        } else {
+          const sig = ln.type === 'add' ? '+' : ln.type === 'del' ? '-' : ' ';
+          const num = ln.lineNo || (ln.type === 'del' ? curOldLine++ : (ln.type === 'add' ? curNewLine++ : (curOldLine++, curNewLine++)));
+          previewRenderedRows.push({ idx: i, num, sig, text: ln.text, type: ln.type || '' });
         }
-        const sig = ln.type === 'add' ? '+' : ln.type === 'del' ? '-' : ' ';
-        const num = ln.lineNo || (i + 1);
-        return `<div class="code-line ${ln.type}" data-line-no="${num}" data-line-txt="${escapeHtml(ln.text)}"><span class="line-no">${num}</span><span class="line-sig">${sig}</span><span class="line-txt">${escapeHtml(ln.text)}</span></div>`;
-      }).join('');
+      });
     } else {
       const lines = (previewData.content || '').split(/\r?\n/);
-      body.innerHTML = lines.slice(0, 1200).map((txt, i) =>
-        `<div class="code-line" data-line-no="${i + 1}" data-line-txt="${escapeHtml(txt)}"><span class="line-no">${i + 1}</span><span class="line-sig"> </span><span class="line-txt">${escapeHtml(txt)}</span></div>`
-      ).join('') + (lines.length > 1200 ? `<div class="code-line sep"><span class="line-txt">${escapeHtml(t('linesTruncated', { n: lines.length }))}</span></div>` : '');
+      lines.slice(0, 1200).forEach((txt, i) => {
+        previewRenderedRows.push({ idx: i, num: i + 1, sig: ' ', text: txt, type: '' });
+      });
+      if (lines.length > 1200) {
+        previewRenderedRows.push({ idx: -1, num: '', sig: '', text: t('linesTruncated', { n: lines.length }), type: 'truncated' });
+      }
+    }
+
+    const activeMatch = activeCommentRange && activeCommentRange.filePath === filePath && activeCommentRange.mode === previewMode
+      ? activeCommentRange
+      : null;
+
+    body.innerHTML = previewRenderedRows.map((row) => {
+      if (row.type === 'sep' || row.type === 'truncated') {
+        return `<div class="code-line sep"><span class="line-no"></span><span class="line-sig"></span><span class="line-txt">${escapeHtml(row.text)}</span></div>`;
+      }
+      const i = row.idx;
+      const coveringSaved = fileComments.filter(c => i >= c.startIdx && i <= c.endIdx);
+      const isInActive = Boolean(activeMatch && i >= activeMatch.startIdx && i <= activeMatch.endIdx);
+      const hasDot = coveringSaved.some(c => c.startIdx === i);
+      const lineCls = ['code-line', row.type, 'is-clickable', coveringSaved.length ? 'has-comment' : '', isInActive ? 'is-commenting' : ''].filter(Boolean).join(' ');
+
+      let html = `<div class="${lineCls}" data-row-idx="${i}" data-line-no="${escapeHtml(String(row.num))}" data-line-sig="${escapeHtml(row.sig)}" data-rel-path="${escapeHtml(relPath)}"><span class="line-no">${escapeHtml(String(row.num))}</span><span class="line-sig">${escapeHtml(row.sig)}</span>${hasDot ? '<span class="line-comment-dot" title="Annotated"></span>' : ''}<span class="line-txt">${escapeHtml(row.text)}</span></div>`;
+
+      for (const saved of coveringSaved) {
+        if (saved.endIdx !== i) continue;
+        if (activeMatch && activeMatch.editKey === saved.key) continue;
+        const count = saved.lines?.length || 1;
+        const tag = formatLineRangeTag(saved.startLineNo, saved.endLineNo, saved.sig, count);
+        const badgeLabel = count > 1 ? `${tag} · ${t('linesCountTag', { n: count })}` : tag;
+        html += `
+          <div class="line-comment-inline line-comment-saved" data-saved-key="${escapeHtml(saved.key)}">
+            <div style="flex:1;min-width:0;">
+              <div class="line-comment-head">
+                <span class="line-comment-range-tag">${escapeHtml(badgeLabel)}</span>
+                <div class="line-comment-actions">
+                  <button type="button" class="pill-btn sm" data-comment-action="edit" data-key="${escapeHtml(saved.key)}">${escapeHtml(t('editCommentBtn'))}</button>
+                  <button type="button" class="pill-btn sm" data-comment-action="delete" data-key="${escapeHtml(saved.key)}" style="color:var(--env-del-fg);">${escapeHtml(t('deleteCommentBtn'))}</button>
+                </div>
+              </div>
+              <div class="line-comment-body">${escapeHtml(saved.comment)}</div>
+            </div>
+          </div>`;
+      }
+
+      if (activeMatch && i === activeMatch.endIdx) {
+        const summary = getRangeSummary(activeMatch.startIdx, activeMatch.endIdx);
+        const existingItem = activeMatch.editKey ? reviewComments.get(activeMatch.editKey) : null;
+        const editorKey = activeMatch.editKey || rangeKey(filePath, previewMode, activeMatch.startIdx, activeMatch.endIdx);
+        const lineCount = summary?.lines.length || 1;
+        const tag = formatLineRangeTag(summary?.startLineNo ?? row.num, summary?.endLineNo ?? row.num, summary?.sig ?? row.sig, lineCount);
+        const badgeLabel = lineCount > 1 ? `${tag} · ${t('linesCountTag', { n: lineCount })}` : tag;
+        const draft = existingItem ? existingItem.comment : '';
+        html += `
+          <div class="line-comment-inline line-comment-editor" data-editor-key="${escapeHtml(editorKey)}">
+            <div class="line-comment-head">
+              <span class="line-comment-range-tag">${escapeHtml(badgeLabel)}</span>
+            </div>
+            <textarea placeholder="${escapeHtml(t('lineCommentPlaceholder', { line: tag }))}">${escapeHtml(draft)}</textarea>
+            <div class="line-comment-editor-foot">
+              <div>
+                ${existingItem ? `<button type="button" class="pill-btn sm" data-comment-action="delete" data-key="${escapeHtml(existingItem.key)}" style="color:var(--env-del-fg);">${escapeHtml(t('deleteCommentBtn'))}</button>` : ''}
+              </div>
+              <div style="display:flex;gap:5px;">
+                <button type="button" class="pill-btn sm" data-comment-action="cancel">${escapeHtml(t('cancelBtn'))}</button>
+                <button type="button" class="pill-btn sm" data-comment-action="save" data-key="${escapeHtml(editorKey)}">${escapeHtml(t('saveCommentBtn'))}</button>
+                <button type="button" class="pill-btn sm primary" data-comment-action="send-now" data-key="${escapeHtml(editorKey)}">${escapeHtml(t('sendNowBtn'))}</button>
+              </div>
+            </div>
+          </div>`;
+      }
+      return html;
+    }).join('');
+
+    syncReviewBars();
+    if (activeMatch) {
+      const ta = body.querySelector('.line-comment-editor textarea');
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
     }
   }
 
-  $('btn-mode-diff').addEventListener('click', () => { previewMode = 'diff'; renderPreviewBody(); });
-  $('btn-mode-code').addEventListener('click', () => { previewMode = 'code'; renderPreviewBody(); });
+  $('btn-mode-diff').addEventListener('click', () => {
+    previewMode = 'diff';
+    activeCommentRange = null;
+    lastAnchorIdx = null;
+    dragSelect = null;
+    renderPreviewBody();
+  });
+  $('btn-mode-code').addEventListener('click', () => {
+    previewMode = 'code';
+    activeCommentRange = null;
+    lastAnchorIdx = null;
+    dragSelect = null;
+    renderPreviewBody();
+  });
   $('btn-preview-back').addEventListener('click', () => {
     $('preview-drawer').classList.remove('open');
     $('preview-drawer').setAttribute('aria-hidden', 'true');
@@ -2909,20 +3776,326 @@
   $('btn-preview-revert').addEventListener('click', async () => {
     if (!previewData?.path || !previewGitMeta) return;
     const btn = $('btn-preview-revert');
+    const { untracked } = previewGitMeta;
     if (btn.dataset.confirm !== '1') {
       btn.dataset.confirm = '1';
-      btn.textContent = t('confirmRevertBtn');
-      setTimeout(() => { if (btn.dataset.confirm === '1') { btn.dataset.confirm = ''; btn.textContent = t('revertBtn'); } }, 3000);
+      btn.textContent = t(untracked ? 'confirmDeleteFile' : 'confirmRevertBtn');
+      setTimeout(() => { if (btn.dataset.confirm === '1') { btn.dataset.confirm = ''; btn.textContent = t(btn.dataset.i18n); } }, 3000);
       return;
     }
     btn.dataset.confirm = '';
-    btn.textContent = t('revertBtn');
+    btn.textContent = t(btn.dataset.i18n);
     const res = await apiPost('/api/git/revert', { workspacePath: state?.environment?.fullPath || '', filePath: previewData.path, untracked: previewGitMeta.untracked });
     if (res?.ok) {
-      showToast(t('revertedDone'));
+      showToast(t(untracked ? 'deletedDone' : 'revertedDone'));
       $('preview-drawer').classList.remove('open');
       void refresh(false);
-    } else showToast(res?.error || t('revertFailed'));
+    } else showToast(res?.error || t(untracked ? 'deleteFailed' : 'revertFailed'));
+  });
+
+  // Inline single & multi-line review annotations interactions
+  function openRangeComment(startIdx, endIdx) {
+    if (!previewData?.path) return;
+    const summary = getRangeSummary(startIdx, endIdx);
+    if (!summary) return;
+    const filePath = previewData.path;
+    const key = rangeKey(filePath, previewMode, summary.startIdx, summary.endIdx);
+    const existing = reviewComments.get(key);
+    activeCommentRange = {
+      filePath,
+      mode: previewMode,
+      startIdx: summary.startIdx,
+      endIdx: summary.endIdx,
+      editKey: existing ? existing.key : null,
+    };
+    renderPreviewBody();
+  }
+
+  function saveInlineComment(key, textarea, { skipRender = false } = {}) {
+    const text = String(textarea?.value || '').trim();
+    if (!text) {
+      reviewComments.delete(key);
+      activeCommentRange = null;
+      if (!skipRender) renderPreviewBody();
+      return null;
+    }
+    const existing = reviewComments.get(key);
+    const startIdx = activeCommentRange?.startIdx ?? existing?.startIdx ?? 0;
+    const endIdx = activeCommentRange?.endIdx ?? existing?.endIdx ?? startIdx;
+    const summary = getRangeSummary(startIdx, endIdx);
+    const filePath = previewData?.path || existing?.filePath || '';
+    const relPath = previewGitMeta?.relPath || previewData?.name || existing?.relPath || filePath;
+    const item = {
+      key,
+      filePath,
+      relPath,
+      mode: previewMode,
+      startIdx: summary?.startIdx ?? startIdx,
+      endIdx: summary?.endIdx ?? endIdx,
+      startLineNo: summary?.startLineNo ?? existing?.startLineNo ?? '',
+      endLineNo: summary?.endLineNo ?? existing?.endLineNo ?? '',
+      sig: summary?.sig ?? existing?.sig ?? '',
+      lines: summary?.lines ?? existing?.lines ?? [],
+      comment: text,
+    };
+    reviewComments.set(key, item);
+    activeCommentRange = null;
+    if (!skipRender) renderPreviewBody();
+    return item;
+  }
+
+  function updateDragVisual(startIdx, endIdx) {
+    const lo = Math.min(startIdx, endIdx);
+    const hi = Math.max(startIdx, endIdx);
+    $('preview-body').querySelectorAll('.code-line.is-clickable').forEach((el) => {
+      const idx = parseInt(el.getAttribute('data-row-idx') || '-1', 10);
+      el.classList.toggle('is-range-selected', idx >= lo && idx <= hi);
+    });
+  }
+
+  function clearDragVisual() {
+    $('preview-body').querySelectorAll('.code-line.is-range-selected').forEach((el) => {
+      el.classList.remove('is-range-selected');
+    });
+  }
+
+  $('preview-body').addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('.line-comment-inline')) return;
+    if (!e.target.closest('.line-no, .line-sig')) return;
+    const lineEl = e.target.closest('.code-line.is-clickable');
+    if (!lineEl) return;
+    const idx = parseInt(lineEl.getAttribute('data-row-idx') || '-1', 10);
+    if (idx < 0) return;
+    e.preventDefault();
+
+    if (e.shiftKey && lastAnchorIdx !== null) {
+      suppressNextClick = true;
+      setTimeout(() => { suppressNextClick = false; }, 0);
+      openRangeComment(lastAnchorIdx, idx);
+      return;
+    }
+
+    dragSelect = { anchorIdx: idx, currentIdx: idx, pointerId: e.pointerId, moved: false };
+    updateDragVisual(idx, idx);
+  });
+
+  document.addEventListener('pointermove', (e) => {
+    if (!dragSelect || e.pointerId !== dragSelect.pointerId) return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.code-line.is-clickable');
+    if (!hit) return;
+    const idx = parseInt(hit.getAttribute('data-row-idx') || '-1', 10);
+    if (idx < 0 || idx === dragSelect.currentIdx) return;
+    dragSelect.currentIdx = idx;
+    dragSelect.moved = true;
+    updateDragVisual(dragSelect.anchorIdx, idx);
+  });
+
+  function finishDragSelect(e) {
+    if (!dragSelect || e.pointerId !== dragSelect.pointerId) return;
+    const { anchorIdx, currentIdx, moved } = dragSelect;
+    dragSelect = null;
+    clearDragVisual();
+    suppressNextClick = true;
+    setTimeout(() => { suppressNextClick = false; }, 0);
+    if (!moved && activeCommentRange && !activeCommentRange.editKey &&
+        activeCommentRange.startIdx === anchorIdx && activeCommentRange.endIdx === anchorIdx) {
+      activeCommentRange = null;
+      renderPreviewBody();
+      return;
+    }
+    lastAnchorIdx = anchorIdx;
+    openRangeComment(anchorIdx, currentIdx);
+  }
+  document.addEventListener('pointerup', finishDragSelect);
+  document.addEventListener('pointercancel', finishDragSelect);
+
+  $('preview-body').addEventListener('click', (e) => {
+    const actionBtn = e.target.closest('[data-comment-action]');
+    if (actionBtn) {
+      const action = actionBtn.getAttribute('data-comment-action');
+      const editor = actionBtn.closest('.line-comment-editor');
+      const key = actionBtn.getAttribute('data-key') || editor?.getAttribute('data-editor-key') || activeCommentRange?.editKey;
+      if (action === 'cancel') {
+        activeCommentRange = null;
+        renderPreviewBody();
+      } else if (action === 'edit' && key) {
+        const item = reviewComments.get(key);
+        if (item) {
+          activeCommentRange = {
+            filePath: item.filePath,
+            mode: item.mode || previewMode,
+            startIdx: item.startIdx,
+            endIdx: item.endIdx,
+            editKey: item.key,
+          };
+          renderPreviewBody();
+        }
+      } else if (action === 'delete' && key) {
+        reviewComments.delete(key);
+        if (activeCommentRange?.editKey === key) activeCommentRange = null;
+        renderPreviewBody();
+      } else if (action === 'save' && key) {
+        saveInlineComment(key, editor?.querySelector('textarea'));
+      } else if (action === 'send-now' && key) {
+        const savedItem = saveInlineComment(key, editor?.querySelector('textarea'), { skipRender: true });
+        if (savedItem) {
+          renderPreviewBody();
+          void deliverReviewToAgent({ submit: true, singleItem: savedItem });
+        } else {
+          renderPreviewBody();
+        }
+      }
+      return;
+    }
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
+    if (e.target.closest('.line-comment-inline')) return;
+    if (window.getSelection?.()?.toString()?.trim()) return;
+    const lineEl = e.target.closest('.code-line.is-clickable');
+    if (!lineEl) return;
+    const idx = parseInt(lineEl.getAttribute('data-row-idx') || '-1', 10);
+    if (idx < 0) return;
+
+    if (e.shiftKey && lastAnchorIdx !== null) {
+      openRangeComment(lastAnchorIdx, idx);
+      return;
+    }
+    lastAnchorIdx = idx;
+    if (activeCommentRange && !activeCommentRange.editKey &&
+        activeCommentRange.startIdx === idx && activeCommentRange.endIdx === idx) {
+      activeCommentRange = null;
+      renderPreviewBody();
+      return;
+    }
+    openRangeComment(idx, idx);
+  });
+
+  $('preview-body').addEventListener('keydown', (e) => {
+    const ta = e.target.closest('.line-comment-editor textarea');
+    if (!ta) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      activeCommentRange = null;
+      renderPreviewBody();
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      const editor = ta.closest('.line-comment-editor');
+      const key = editor?.getAttribute('data-editor-key');
+      if (key) saveInlineComment(key, ta);
+    }
+  });
+
+  $('btn-preview-copy-review').addEventListener('click', () => void deliverReviewToAgent({ submit: true }));
+  $('btn-changes-copy-review').addEventListener('click', () => void deliverReviewToAgent({ submit: true }));
+  $('btn-preview-insert-review').addEventListener('click', () => void deliverReviewToAgent({ submit: false }));
+  $('btn-changes-insert-review').addEventListener('click', () => void deliverReviewToAgent({ submit: false }));
+  $('btn-preview-clear-review').addEventListener('click', clearAllReviews);
+  $('btn-changes-clear-review').addEventListener('click', clearAllReviews);
+
+  // ==================== LIGHTWEIGHT GIT CHECKPOINT & REWIND ====================
+  function renderCheckpoints(list) {
+    checkpointsCache = Array.isArray(list) ? list : [];
+    const el = $('checkpoint-list');
+    if (!el) return;
+    if (checkpointsCache.length === 0) {
+      el.innerHTML = `<div class="empty-hint">${escapeHtml(t('checkpointEmpty'))}</div>`;
+      return;
+    }
+    el.innerHTML = checkpointsCache.map(cp => {
+      const ts = cp.timestamp ? new Date(cp.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+      return `
+        <div class="checkpoint-row" data-cp-ref="${escapeHtml(cp.ref)}">
+          <div class="checkpoint-info">
+            <div class="checkpoint-msg" title="${escapeHtml(cp.message)}">${escapeHtml(cp.message)}</div>
+            <div class="checkpoint-meta">${escapeHtml(cp.shortHash)}${ts ? ` · ${escapeHtml(ts)}` : ''}</div>
+          </div>
+          <div class="row-right">
+            <button type="button" class="pill-btn sm" data-cp-action="restore">${escapeHtml(t('restoreBtn'))}</button>
+            <button type="button" class="icon-btn" data-cp-action="delete" title="${escapeHtml(t('deleteCommentBtn'))}">
+              <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  async function loadCheckpoints() {
+    const ws = state?.environment?.fullPath || '';
+    if (!ws) return;
+    const res = await apiPost('/api/git/checkpoint/list', { workspacePath: ws, limit: 15 });
+    if (res?.ok) renderCheckpoints(res.checkpoints);
+  }
+
+  $('btn-checkpoint-open').addEventListener('click', () => {
+    const box = $('checkpoint-box');
+    const opening = !box.classList.contains('open');
+    box.classList.toggle('open', opening);
+    if (opening) {
+      $('commit-box').classList.remove('open');
+      void loadCheckpoints();
+    }
+  });
+  $('btn-checkpoint-close').addEventListener('click', () => {
+    $('checkpoint-box').classList.remove('open');
+  });
+  $('btn-checkpoint-save').addEventListener('click', async () => {
+    const ws = state?.environment?.fullPath || '';
+    if (!ws) return;
+    const msgEl = $('checkpoint-msg');
+    const res = await apiPost('/api/git/checkpoint/create', { workspacePath: ws, message: msgEl.value.trim() });
+    if (res?.ok) {
+      msgEl.value = '';
+      showToast(t('checkpointSaved', { hash: res.checkpoint?.shortHash || '' }));
+      await loadCheckpoints();
+    } else {
+      showToast(res?.error || t('checkpointSaveFailed'));
+    }
+  });
+  $('checkpoint-msg').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('btn-checkpoint-save').click();
+    }
+  });
+  $('checkpoint-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-cp-action]');
+    const row = e.target.closest('.checkpoint-row');
+    if (!btn || !row) return;
+    const ref = row.getAttribute('data-cp-ref') || '';
+    const action = btn.getAttribute('data-cp-action');
+    const ws = state?.environment?.fullPath || '';
+    if (!ref || !ws) return;
+    if (action === 'restore') {
+      if (btn.dataset.confirm !== '1') {
+        btn.dataset.confirm = '1';
+        btn.textContent = t('confirmRestoreBtn');
+        setTimeout(() => {
+          if (btn.isConnected && btn.dataset.confirm === '1') {
+            btn.dataset.confirm = '';
+            btn.textContent = t('restoreBtn');
+          }
+        }, 3000);
+        return;
+      }
+      btn.dataset.confirm = '';
+      btn.textContent = t('restoreBtn');
+      const res = await apiPost('/api/git/checkpoint/restore', { workspacePath: ws, ref });
+      if (res?.ok) {
+        showToast(t('checkpointRestored'));
+        await loadCheckpoints();
+        void refresh(true);
+      } else {
+        showToast(res?.error || t('checkpointRestoreFailed'));
+      }
+    } else if (action === 'delete') {
+      const res = await apiPost('/api/git/checkpoint/delete', { workspacePath: ws, ref });
+      if (res?.ok) {
+        showToast(t('checkpointDeleted'));
+        await loadCheckpoints();
+      }
+    }
   });
 
   // ==================== WORKSPACE SETTINGS ====================
@@ -3122,7 +4295,10 @@
   $('btn-commit-open').addEventListener('click', () => {
     const box = $('commit-box');
     box.classList.toggle('open');
-    if (box.classList.contains('open')) $('commit-msg').focus();
+    if (box.classList.contains('open')) {
+      $('checkpoint-box')?.classList.remove('open');
+      $('commit-msg').focus();
+    }
   });
   $('btn-commit-cancel').addEventListener('click', () => $('commit-box').classList.remove('open'));
   async function doCommit() {
@@ -3152,6 +4328,23 @@
   $('commit-msg').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') void doCommit();
     if (e.key === 'Escape') $('commit-box').classList.remove('open');
+  });
+
+  $('task-list').addEventListener('click', (e) => {
+    const toggleBtn = e.target.closest('[data-tasks-toggle]');
+    if (toggleBtn) {
+      tasksExpanded = !tasksExpanded;
+      if (state) render(state);
+      return;
+    }
+    const jumpBtn = e.target.closest('[data-open-conversation]');
+    if (jumpBtn) {
+      openConversationTab(jumpBtn.dataset.openConversation);
+    }
+  });
+  $('ctx-swarm-box').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-open-conversation]');
+    if (row) openConversationTab(row.dataset.openConversation);
   });
 
   // Side question bridge

@@ -1,0 +1,182 @@
+/* __AG_PLUGIN_CLAUDE_MOTION_CSS_START__ */
+/* Claude Design System (CDS) Motion & Scroll Affordances */
+
+@keyframes cds-working-dot-halo {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.72;
+  }
+  70% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.92);
+    opacity: 0.72;
+  }
+}
+
+@keyframes cds-shimmer-text-shine {
+  0% {
+    background-position: 130% 0;
+  }
+  100% {
+    background-position: -130% 0;
+  }
+}
+
+@keyframes cds-pill-pop-up {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.cds-working-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  min-width: 7px;
+  border-radius: 9999px;
+  background-color: var(--cds-clay, #d97757);
+  vertical-align: middle;
+  margin-inline-end: 7px;
+  flex-shrink: 0;
+}
+
+.cds-working-dot-halo {
+  animation: cds-working-dot-halo 1.65s var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1)) infinite;
+  will-change: transform, opacity;
+}
+
+.cds-shimmer-text-shine {
+  background-image: linear-gradient(
+    110deg,
+    currentColor 34%,
+    color-mix(in srgb, var(--cds-clay, #d97757) 72%, #ffffff) 50%,
+    currentColor 66%
+  );
+  background-size: 230% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: cds-shimmer-text-shine 2.2s linear infinite;
+}
+
+/* Scroll-driven edge fades (CSS custom properties + JS/scroll-timeline fallback) */
+.cds-scroll-fade-container {
+  --cds-fade-top-size: 0px;
+  --cds-fade-bottom-size: 0px;
+}
+
+.cds-scroll-fade-container.cds-scroll-fade-top {
+  --cds-fade-top-size: 20px;
+}
+
+.cds-scroll-fade-container.cds-scroll-fade-bottom {
+  --cds-fade-bottom-size: 24px;
+}
+
+.cds-scroll-fade-container.cds-scroll-fade-top,
+.cds-scroll-fade-container.cds-scroll-fade-bottom {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--cds-fade-top-size),
+    #000 calc(100% - var(--cds-fade-bottom-size)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--cds-fade-top-size),
+    #000 calc(100% - var(--cds-fade-bottom-size)),
+    transparent 100%
+  );
+}
+
+/* Floating jump-to-bottom pill above composer */
+.cds-jump-bottom-pill {
+  position: fixed;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.22));
+  background: var(--popover, var(--card, #fcfcfb));
+  color: var(--foreground, inherit);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+  font-family: var(--cds-font-sans, var(--font-sans, system-ui, sans-serif));
+  font-size: 12px;
+  font-weight: 420;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  transform: translateX(-50%);
+  transition:
+    background-color var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1)),
+    border-color var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1)),
+    box-shadow var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1));
+}
+
+.cds-jump-bottom-pill:hover {
+  border-color: color-mix(in srgb, var(--cds-clay, #d97757) 48%, var(--border, rgba(128, 128, 128, 0.28)));
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.12),
+    0 0 0 1px color-mix(in srgb, var(--cds-clay, #d97757) 18%, transparent);
+}
+
+.cds-jump-bottom-pill:focus-visible {
+  outline: 2px solid var(--cds-clay, #d97757);
+  outline-offset: 2px;
+}
+
+.cds-jump-bottom-pill[hidden] {
+  display: none !important;
+}
+
+.cds-pill-pop-up {
+  animation: cds-pill-pop-up var(--cds-dur-base, 200ms) var(--cds-ease-overshoot, cubic-bezier(.34, 1.3, .64, 1)) both;
+}
+
+.cds-jump-bottom-pill__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cds-clay, #d97757);
+}
+
+/* Pause all motion when document is hidden */
+html[data-cds-motion-paused="true"] .cds-working-dot-halo,
+html[data-cds-motion-paused="true"] .cds-shimmer-text-shine,
+html[data-cds-motion-paused="true"] .cds-pill-pop-up {
+  animation-play-state: paused !important;
+}
+
+/* Respect reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .cds-working-dot-halo,
+  .cds-shimmer-text-shine,
+  .cds-pill-pop-up {
+    animation: none !important;
+  }
+
+  .cds-shimmer-text-shine {
+    -webkit-text-fill-color: currentColor;
+    background-image: none;
+  }
+
+  .cds-jump-bottom-pill {
+    transition-duration: 0.01ms !important;
+  }
+}
+/* __AG_PLUGIN_CLAUDE_MOTION_CSS_END__ */

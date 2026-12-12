@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../modules/sound-alerts/sound-alerts.js', i
 
 function mountAlerts() {
   let now = 10_000;
-  let poll;
+  let poll, observe, queries = 0, timers = 0;
   let running = false;
   let userSentAt = now;
   let userRow = null;
@@ -44,7 +44,7 @@ function mountAlerts() {
     document: {
       hidden: true,
       documentElement: {},
-      querySelector: () => null,
+      querySelector() { queries++; return null; },
       querySelectorAll(selector) {
         if (selector === '[data-testid="conversation-view"]') return [view];
         if (selector === '[data-testid="agent-input-box"]') return [composer];
@@ -52,7 +52,8 @@ function mountAlerts() {
         return [];
       },
     },
-    MutationObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class { constructor(fn) { observe = fn; } observe() {} disconnect() {} },
+    setTimeout: () => ++timers,
     AudioContext: class {
       state = 'running';
       currentTime = 0;
@@ -70,6 +71,7 @@ function mountAlerts() {
   runInNewContext(source, env);
   return {
     frequencies,
+    observe, queries: () => queries, timers: () => timers,
     start() {
       userSentAt = now;
       userRow = { ...attributes, __reactFiber$test: fiber({ userStep: userStep() }) };
@@ -100,6 +102,17 @@ function mountAlerts() {
     switchConversation() { conversationId = 'other'; },
   };
 }
+
+test('settings observer avoids document searches during streaming and detects a new modal', () => {
+  const ui = mountAlerts();
+  const before = ui.queries();
+  const event = matches => ({ type: 'childList', target: { closest: () => null }, addedNodes: [{ nodeType: 1, matches }] });
+  ui.observe(Array.from({ length: 100 }, () => event(() => false)));
+  assert.equal(ui.queries(), before);
+  assert.equal(ui.timers(), 0);
+  ui.observe([event(s => s === '.settings-modal-container')]);
+  assert.equal(ui.timers(), 1);
+});
 
 test('unused historical replies and a reply finishing late trigger no duplicates', () => {
   const alerts = mountAlerts();

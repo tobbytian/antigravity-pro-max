@@ -301,13 +301,13 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   const SLEEP_AFTER_MS = 60000;
   const EXTRA_MIN_MS = 20000;
   const EXTRA_SPAN_MS = 20000;
-  const REACTION_PRIORITY = 10;
+  const REACTION_PRIORITY = 13;
   const CRAB_EXTRAS = ['idle-look', 'idle-wave', 'idle-laptop', 'music'];
 
   const MOMENTS = {
-    error: { state: 'error', animation: 'error', priority: 9, holdMs: 4800 },
-    compacting: { state: 'compacting', animation: 'compacting', priority: 7, holdMs: 3600 },
-    attention: { state: 'attention', animation: 'happy', priority: 5, holdMs: 5200 },
+    error: { state: 'error', animation: 'error', priority: 12, holdMs: 4800 },
+    compacting: { state: 'compacting', animation: 'compacting', priority: 10, holdMs: 3600 },
+    attention: { state: 'attention', animation: 'happy', priority: 4, holdMs: 5200 },
   };
 
   function freshStage(now) {
@@ -347,14 +347,14 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
 
   function levelFromActiveInfo(info) {
     if (!info) return { state: 'idle', animation: 'idle', priority: 1 };
-    if (info.hasError) return { state: 'error', animation: 'error', priority: 9 };
-    if (info.needsAttention) return { state: 'notification', animation: 'notification', priority: 8 };
-    if (info.isCompacting) return { state: 'compacting', animation: 'compacting', priority: 7 };
-    if (info.isThinking) return { state: 'thinking', animation: 'thinking', priority: 6 };
-    if (info.isRunning) return { state: 'typing', animation: 'typing', priority: 5 };
-    if (info.isVoiceActive) return { state: 'music', animation: 'music', priority: 4 };
-    if (info.isConducting) return { state: 'conducting', animation: 'conducting', priority: 4 };
-    if (info.hasBackgroundTasks) return { state: 'building', animation: 'building', priority: 3 };
+    if (info.hasError) return { state: 'error', animation: 'error', priority: 12 };
+    if (info.needsAttention) return { state: 'notification', animation: 'notification', priority: 11 };
+    if (info.isCompacting) return { state: 'compacting', animation: 'compacting', priority: 10 };
+    if (info.isConducting) return { state: 'conducting', animation: 'conducting', priority: 9 };
+    if (info.isBuilding || info.hasBackgroundTasks) return { state: 'building', animation: 'building', priority: 8 };
+    if (info.isThinking) return { state: 'thinking', animation: 'thinking', priority: 7 };
+    if (info.isTyping || info.isRunning) return { state: 'typing', animation: 'typing', priority: 6 };
+    if (info.isVoiceActive) return { state: 'music', animation: 'music', priority: 5 };
     return { state: 'idle', animation: 'idle', priority: 1 };
   }
 
@@ -473,12 +473,15 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     strip: null,
     stage: mascotCore.freshStage(Date.now()),
     wasRunning: false,
-    wasBackground: false,
+    run: null,
     convKey: null,
+    convView: null,
     baselineReady: false,
     lastErrorSig: '',
     lastCompactCount: 0,
+    lastTurnErrorAt: 0,
     anchor: null,
+    fastSyncTimer: null,
   };
 
   function playCrabAnimation(strip, key, mode) {
@@ -664,6 +667,10 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   function unmountCrab() {
     if (crabState.stage.timer) clearTimeout(crabState.stage.timer);
     if (crabState.stage.animation) crabState.stage.animation.cancel();
+    if (crabState.fastSyncTimer) {
+      clearTimeout(crabState.fastSyncTimer);
+      crabState.fastSyncTimer = null;
+    }
     if (crabState.root && crabState.root.parentElement) crabState.root.parentElement.removeChild(crabState.root);
     if (crabState.anchor) crabState.anchor.removeAttribute('data-ag-cs-crab-anchor');
     crabState.root = null;
@@ -671,20 +678,86 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     crabState.strip = null;
     crabState.anchor = null;
     crabState.wasRunning = false;
-    crabState.wasBackground = false;
+    crabState.run = null;
     crabState.convKey = null;
+    crabState.convView = null;
     crabState.baselineReady = false;
     crabState.lastErrorSig = '';
     crabState.lastCompactCount = 0;
+    crabState.lastTurnErrorAt = 0;
     crabState.stage = mascotCore.freshStage(Date.now());
   }
+
+  const SIDE_CONVERSATION_SELECTOR = '[data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"]';
+  const COMPLETION_GRACE_MS = 2700;
+  const NUMERIC_STEP_STATUSES = new Map([
+    [1, 'pending'],
+    [2, 'running'],
+    [3, 'done'],
+    [4, 'invalid'],
+    [5, 'cleared'],
+    [6, 'canceled'],
+    [7, 'error'],
+    [8, 'generating'],
+    [9, 'waiting'],
+    [11, 'queued'],
+    [12, 'interrupted'],
+  ]);
+  const ACTIVE_STEP_STATUSES = new Set(['pending', 'running', 'generating', 'queued']);
+  const CANCELED_STEP_STATUSES = new Set(['canceled', 'cancelled', 'interrupted']);
+  const CONDUCTING_TOOLS = new Set(['invoke_subagent', 'swarm', 'run_workflow', 'manage_subagents', 'send_message', 'define_subagent']);
+  const TYPING_TOOLS = new Set([
+    'edit_file',
+    'write_file',
+    'create_file',
+    'apply_patch',
+    'apply_diff',
+    'replace_file_content',
+    'multi_replace_file_content',
+    'delete_file',
+    'code_action',
+  ]);
+  const THINKING_TOOLS = new Set([
+    'read_file',
+    'view_file',
+    'view_file_outline',
+    'read_document',
+    'view_code_item',
+    'list_directory',
+    'list_dir',
+    'grep',
+    'grep_search',
+    'search',
+    'search_code',
+    'code_search',
+    'find_by_name',
+    'find_files',
+    'glob',
+    'search_web',
+    'web_search',
+    'update_focus',
+    'update_steps',
+    'update_plan',
+    'command_status',
+    'check_command_status',
+    'wait_for_command',
+  ]);
+  const ATTENTION_TOOLS = new Set(['ask_question', 'ask_user_question', 'request_approval', 'request_user_input']);
 
   function findPrimaryCard() {
     const cards = document.querySelectorAll('.surface-composer');
     for (const c of cards) {
-      if (!c.closest('[data-testid="subagent-tab-conversation"]')) return c;
+      if (!c.closest(SIDE_CONVERSATION_SELECTOR)) return c;
     }
     return cards[0] || null;
+  }
+
+  function getMainConversationView() {
+    const views = document.querySelectorAll('[data-testid="conversation-view"]');
+    for (const v of views) {
+      if (!v.closest(SIDE_CONVERSATION_SELECTOR)) return v;
+    }
+    return null;
   }
 
   function isInsideMarkdownOrUserText(el) {
@@ -696,9 +769,188 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   }
 
   function isVisibleEl(el) {
-    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+    if (!el || el.hidden || el.isConnected === false) return false;
+    if (typeof window.getComputedStyle === 'function') {
+      try {
+        const cs = window.getComputedStyle(el);
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return false;
+      } catch {}
+    }
+    if (typeof el.getBoundingClientRect !== 'function') return false;
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
+    return r.width > 0 && (typeof r.height !== 'number' || r.height > 0);
+  }
+
+  function findNativeProps(el, matches) {
+    if (!el) return null;
+    const key = Object.keys(el).find((name) => name.startsWith('__reactFiber$'));
+    for (let fiber = key && el[key], depth = 0; fiber && depth < 30; fiber = fiber.return, depth++) {
+      if (fiber.memoizedProps && matches(fiber.memoizedProps)) return fiber.memoizedProps;
+    }
+    return null;
+  }
+
+  function parseTimestamp(value) {
+    if (typeof value === 'string') return Date.parse(value);
+    if (typeof value?.getTime === 'function') return value.getTime();
+    if (value?.seconds == null) return NaN;
+    return Number(value.seconds) * 1000 + Math.floor(Number(value.nanos || 0) / 1e6);
+  }
+
+  function stepKind(step) {
+    return step?.step?.case || step?.type;
+  }
+
+  function normalizeToolName(value) {
+    if (typeof value !== 'string') return '';
+    return value
+      .split(/[.:/]/)
+      .at(-1)
+      .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+      .replace(/-/g, '_')
+      .toLowerCase();
+  }
+
+  function stepStatus(step) {
+    const raw = step?.status ?? step?.metadata?.status;
+    if (typeof raw === 'number') return NUMERIC_STEP_STATUSES.get(raw) || '';
+    return String(raw || '').replace(/^CORTEX_STEP_STATUS_/, '').toLowerCase();
+  }
+
+  function isUserInputStep(step) {
+    const kind = stepKind(step);
+    return kind === 'userInput' || kind === 14 || kind === 'CORTEX_STEP_TYPE_USER_INPUT';
+  }
+
+  function isPlannerResponseStep(step) {
+    const kind = stepKind(step);
+    return kind === 'plannerResponse' || kind === 15 || kind === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
+  }
+
+  function classifyActiveStepPhase(step) {
+    if (!step) return 'thinking';
+    const rawKind = stepKind(step);
+    const kind = typeof rawKind === 'string'
+      ? normalizeToolName(rawKind.replace(/^CORTEX_STEP_TYPE_/, ''))
+      : '';
+    const toolName = normalizeToolName(step?.metadata?.toolCall?.name) || kind;
+    if (isPlannerResponseStep(step)) {
+      const value = step?.step?.value || step?.plannerResponse;
+      return (value?.response?.trim?.() || value?.modifiedResponse?.trim?.() || value?.media?.length)
+        ? 'typing'
+        : 'thinking';
+    }
+    if (CONDUCTING_TOOLS.has(toolName) || CONDUCTING_TOOLS.has(kind)) return 'conducting';
+    if (TYPING_TOOLS.has(toolName) || TYPING_TOOLS.has(kind)) return 'typing';
+    if (THINKING_TOOLS.has(toolName) || THINKING_TOOLS.has(kind)) return 'thinking';
+    return 'building';
+  }
+
+  function inspectNativeTurn(convView) {
+    const empty = {
+      hasNativeProps: false,
+      isRunning: false,
+      phase: null,
+      needsAttention: false,
+      latestCompletedAt: NaN,
+      hasError: false,
+      hasCanceled: false,
+    };
+    if (!convView || typeof convView.querySelectorAll !== 'function') return empty;
+    const latestInMain = (selector) => Array.from(convView.querySelectorAll(selector))
+      .reverse()
+      .find((el) => !el.closest(SIDE_CONVERSATION_SELECTOR));
+    const replyEl = latestInMain('[data-testid="agent-response"]');
+    const reply = findNativeProps(replyEl, (p) => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
+    if (!reply) return empty;
+
+    const userEl = latestInMain('[data-testid="user-input-step"]');
+    const userProps = findNativeProps(userEl, (p) => p.userStep || (p.step?.$typeName?.endsWith('UserInput') && p.metadata));
+    const sentAt = parseTimestamp((userProps?.userStep?.metadata || userProps?.metadata)?.createdAt);
+    const userValid = Number.isFinite(sentAt) && !userProps?.sendError && !(userProps?.userStep?.step?.value || userProps?.step)?.isQueuedMessage;
+
+    const steps = reply.container.steps;
+    let userIndex = -1;
+    for (let i = steps.length - 1; i >= 0; i--) {
+      if (isUserInputStep(steps[i])) {
+        userIndex = i;
+        break;
+      }
+    }
+    const replySteps = userIndex >= 0 ? steps.slice(userIndex + 1) : steps;
+    const nativeRunning = Boolean(reply.isRunning && reply.container.isLatest !== false);
+
+    let needsAttention = false;
+    for (const step of replySteps) {
+      const st = stepStatus(step);
+      const toolName = normalizeToolName(step?.metadata?.toolCall?.name) || normalizeToolName(String(stepKind(step) || '').replace(/^CORTEX_STEP_TYPE_/, ''));
+      if (st === 'waiting' || (ACTIVE_STEP_STATUSES.has(st) && ATTENTION_TOOLS.has(toolName))) {
+        needsAttention = true;
+        break;
+      }
+    }
+
+    let phase = null;
+    if (nativeRunning) {
+      for (let i = replySteps.length - 1; i >= 0; i--) {
+        if (ACTIVE_STEP_STATUSES.has(stepStatus(replySteps[i]))) {
+          phase = classifyActiveStepPhase(replySteps[i]);
+          break;
+        }
+      }
+      if (!phase) phase = 'thinking';
+    }
+
+    let hasError = false;
+    let hasCanceled = false;
+    let latestCompletedAt = NaN;
+    if (!nativeRunning && reply.container.isLatest !== false && !reply.continuesIntoNextTurn) {
+      for (const step of replySteps) {
+        const st = stepStatus(step);
+        if (step?.error || st === 'error' || st === 'failed') hasError = true;
+        if (CANCELED_STEP_STATUSES.has(st)) hasCanceled = true;
+      }
+      if (!hasError && !hasCanceled && userValid && (userIndex < 0 || parseTimestamp(steps[userIndex]?.metadata?.createdAt) === sentAt)) {
+        const final = replySteps[replySteps.length - 1];
+        if (final && isPlannerResponseStep(final) && stepStatus(final) === 'done') {
+          const answer = final.step?.value || final.plannerResponse;
+          if (answer?.response || answer?.modifiedResponse || answer?.media?.length) {
+            const completedAt = parseTimestamp(final.metadata?.completedAt ?? final.metadata?.finishedGeneratingAt);
+            if (completedAt >= sentAt) latestCompletedAt = completedAt;
+          }
+        }
+      }
+    }
+
+    return {
+      hasNativeProps: true,
+      isRunning: nativeRunning,
+      phase,
+      needsAttention,
+      latestCompletedAt,
+      hasError,
+      hasCanceled,
+    };
+  }
+
+  const STOP_TESTID_SELECTOR = '[data-testid="input-cancel-button"], [data-testid="stop-button"]';
+  const STOP_EXPLICIT_LABEL_RE = /\b(stop generating|stop response|cancel generation|cancel response|abort)\b|停止生成|停止响应|终止生成|取消生成|^(?:stop|停止)$/i;
+  const STOP_EXCLUDE_LABEL_RE = /voice|mic|record|语音|麦克风|录制|录音|attach|file|image|queue|edit|附件|排队|编辑/i;
+
+  function findStopButton(inputBox) {
+    if (!inputBox) return null;
+    const direct = inputBox.querySelectorAll(STOP_TESTID_SELECTOR);
+    for (const btn of direct) {
+      if (isVisibleEl(btn)) return btn;
+    }
+    const buttons = inputBox.querySelectorAll('button[aria-label], button[title]');
+    for (const btn of buttons) {
+      if (!isVisibleEl(btn)) continue;
+      const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''}`.trim();
+      if (!label || STOP_EXCLUDE_LABEL_RE.test(label)) continue;
+      if (STOP_EXPLICIT_LABEL_RE.test(label)) return btn;
+    }
+    return null;
   }
 
   function isRunningPanelExpanded(panel) {
@@ -739,25 +991,50 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   }
 
   function hasTakeoverNotification() {
-    const cards = document.querySelectorAll('[data-testid="interaction-takeover-card"]');
+    const cards = document.querySelectorAll('[data-testid="interaction-takeover-card"], [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"]');
     for (const card of cards) {
-      if (card.closest('[data-testid="subagent-tab-conversation"]')) continue;
+      if (card.closest(SIDE_CONVERSATION_SELECTOR)) continue;
       if (isVisibleEl(card)) return true;
     }
     return false;
   }
 
+  const VOICE_SCREEN_EXCLUDE_RE = /screen\s+recording|browser\s+recording|屏幕录制|浏览器操作录像/i;
+  const VOICE_ACTIVE_BTN_RE = /stop\s+(?:voice(?:\s+recording)?|recording)|end\s+voice(?:\s+mode)?|cancel\s+recording|停止(?:语音(?:录制)?|录制)|结束语音(?:模式)?|取消录制/i;
+  const VOICE_PRESSED_BTN_RE = /voice|mic|record|dictat|audio|语音|麦克风|录制|录音|听写/i;
+  const VOICE_MUTE_EXCLUDE_RE = /mute|speaker|静音|扬声器/i;
+  const VOICE_STATUS_TEXT_RE = /^(?:Finalizing transcription|Sending transcribed message|Voice mode in progress|正在完成语音转写|正在发送转写消息|语音模式进行中)/i;
+
   function isVoiceModeActive(inputBox) {
     const transcripts = document.querySelectorAll('[data-testid="live-transcript"]');
     for (const el of transcripts) {
-      if (el.closest('[data-testid="subagent-tab-conversation"]')) continue;
+      if (el.closest(SIDE_CONVERSATION_SELECTOR)) continue;
       if (isVisibleEl(el)) return true;
     }
     if (inputBox) {
-      const btns = inputBox.querySelectorAll('button[aria-label], button[title]');
+      const btns = inputBox.querySelectorAll('button');
       for (const btn of btns) {
-        const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''}`;
-        if (/Stop Voice|End Voice|停止语音|结束语音/i.test(label) && isVisibleEl(btn)) return true;
+        if (!isVisibleEl(btn)) continue;
+        const shortText = String(btn.textContent || '').trim();
+        const label = [
+          btn.getAttribute('aria-label') || '',
+          btn.getAttribute('title') || '',
+          btn.getAttribute('data-ag-orig-aria-label') || '',
+          btn.getAttribute('data-ag-orig-title') || '',
+          shortText.length <= 40 ? shortText : '',
+        ].join(' ').trim();
+        if (!label || VOICE_SCREEN_EXCLUDE_RE.test(label)) continue;
+        if (VOICE_ACTIVE_BTN_RE.test(label)) return true;
+        if (btn.getAttribute('aria-pressed') === 'true') {
+          const idAndLabel = `${label} ${btn.getAttribute('data-testid') || ''}`;
+          if (!VOICE_MUTE_EXCLUDE_RE.test(idAndLabel) && VOICE_PRESSED_BTN_RE.test(idAndLabel)) return true;
+        }
+      }
+      const leaves = inputBox.querySelectorAll('span, div, p');
+      for (const el of leaves) {
+        if (el.children.length > 0 || !isVisibleEl(el)) continue;
+        const t = String(el.textContent || '').trim();
+        if (t.length > 0 && t.length <= 80 && VOICE_STATUS_TEXT_RE.test(t)) return true;
       }
     }
     return false;
@@ -765,15 +1042,7 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
 
   const countedCompactNodes = new Set();
 
-  function inspectConversationSignals() {
-    const views = document.querySelectorAll('[data-testid="conversation-view"]');
-    let convView = null;
-    for (const v of views) {
-      if (!v.closest('[data-testid="subagent-tab-conversation"]')) {
-        convView = v;
-        break;
-      }
-    }
+  function inspectConversationSignals(convView) {
     if (!convView) return { isCompacting: false, compactCount: 0, errorSig: '' };
 
     const children = convView.children || [];
@@ -842,26 +1111,42 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     return { isCompacting, compactCount, errorSig };
   }
 
-  function readActiveInfo(anchorCard) {
+  function readActiveInfo(anchorCard, convView) {
     const inputBox = (anchorCard && anchorCard.closest('[data-testid="agent-input-box"]')) || document.querySelector('[data-testid="agent-input-box"]');
-    const stopBtn = inputBox ? inputBox.querySelector('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[aria-label*="停止" i], button[aria-label*="取消" i], [data-testid="stop-button"]') : null;
-    const isRunning = Boolean(ctx?.metrics?.streaming || stopBtn);
-    const isThinking = Boolean(isRunning && (document.querySelector('[data-testid="thinking-block"][data-streaming="true"], .animate-pulse') || ctx?.metrics?.ttftMs === 0));
+    const stopBtn = findStopButton(inputBox);
+    const nativeTurn = inspectNativeTurn(convView);
+    const isRunning = Boolean(ctx?.metrics?.streaming || nativeTurn.isRunning || stopBtn);
+    const hasThinkingBlock = Boolean(document.querySelector('[data-testid="thinking-block"][data-streaming="true"]'));
+    const isThinking = Boolean(
+      isRunning &&
+      (nativeTurn.hasNativeProps
+        ? (nativeTurn.phase === 'thinking' || hasThinkingBlock || ctx?.metrics?.ttftMs === 0)
+        : (hasThinkingBlock || ctx?.metrics?.ttftMs === 0))
+    );
     const runningTasks = inspectRunningTasks(anchorCard);
-    const convSignals = inspectConversationSignals();
-    const needsAttention = hasTakeoverNotification() || runningTasks.hasBlockedTask;
+    const convSignals = inspectConversationSignals(convView);
+    const needsAttention = Boolean(hasTakeoverNotification() || runningTasks.hasBlockedTask || nativeTurn.needsAttention);
     const isVoiceActive = isVoiceModeActive(inputBox);
+    const isConducting = Boolean((isRunning && nativeTurn.phase === 'conducting') || runningTasks.isConducting);
+    const isBuilding = Boolean(isRunning && nativeTurn.phase === 'building');
+    const isTyping = Boolean(isRunning && nativeTurn.phase === 'typing');
     return {
       isRunning,
       isThinking,
+      isBuilding,
+      isTyping,
       hasBackgroundTasks: runningTasks.hasBackgroundTasks,
-      isConducting: runningTasks.isConducting,
+      isConducting,
       needsAttention,
       isCompacting: convSignals.isCompacting,
       isVoiceActive,
       hasError: false,
       compactCount: convSignals.compactCount,
       errorSig: convSignals.errorSig,
+      hasNativeProps: nativeTurn.hasNativeProps,
+      latestCompletedAt: nativeTurn.latestCompletedAt,
+      nativeHasError: nativeTurn.hasError,
+      nativeHasCanceled: nativeTurn.hasCanceled,
     };
   }
 
@@ -872,15 +1157,20 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
       unmountCrab();
       return;
     }
-    const convKey = `${String(window.location.pathname || '')}|${String(window.location.hash || '')}`;
-    if (crabState.convKey !== convKey) {
+    const convView = getMainConversationView();
+    const convKey = `${String(window.location.pathname || '')}|${String(window.location.hash || '')}|${convView?.getAttribute?.('data-cascade-id') || ''}`;
+    if (crabState.convKey !== convKey || crabState.convView !== convView) {
       crabState.convKey = convKey;
+      crabState.convView = convView;
       crabState.baselineReady = false;
       crabState.wasRunning = false;
-      crabState.wasBackground = false;
+      crabState.run = null;
+      crabState.lastErrorSig = '';
+      crabState.lastCompactCount = 0;
+      crabState.lastTurnErrorAt = 0;
       countedCompactNodes.clear();
     }
-    const activeInfo = readActiveInfo(activeCard);
+    const activeInfo = readActiveInfo(activeCard, convView);
     let needsStep = false;
     if (!crabState.root) {
       const built = buildCrabNode();
@@ -905,6 +1195,7 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     } else {
       if (activeInfo.errorSig && activeInfo.errorSig !== crabState.lastErrorSig) {
         mascotCore.takeMoment(crabState.stage, 'error', now);
+        crabState.lastTurnErrorAt = now;
         needsStep = true;
       }
       crabState.lastErrorSig = activeInfo.errorSig;
@@ -916,16 +1207,43 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     }
 
     const isRunning = Boolean(activeInfo.isRunning);
-    const isBgBusy = Boolean(activeInfo.hasBackgroundTasks || activeInfo.isConducting);
-    const wasBusy = Boolean(crabState.wasRunning || crabState.wasBackground);
-    const isBusy = isRunning || isBgBusy;
-    const hasNewError = Boolean(activeInfo.errorSig && activeInfo.errorSig !== prevErrorSig);
-    if (wasBusy && !isBusy && !activeInfo.needsAttention && !hasNewError) {
-      mascotCore.takeMoment(crabState.stage, 'attention', now);
-      needsStep = true;
+    if (crabState.baselineReady && !crabState.wasRunning && isRunning) {
+      crabState.run = {
+        startedAt: now,
+        endedAt: null,
+        fromMetrics: Boolean(ctx?.metrics?.streaming),
+      };
     }
+
+    const hasNewError = Boolean(activeInfo.errorSig && activeInfo.errorSig !== prevErrorSig);
+    if (!isRunning && crabState.run) {
+      const run = crabState.run;
+      if (activeInfo.needsAttention || hasNewError || activeInfo.nativeHasError || activeInfo.nativeHasCanceled) {
+        if (activeInfo.nativeHasError && !hasNewError && now - crabState.lastTurnErrorAt > 1500) {
+          mascotCore.takeMoment(crabState.stage, 'error', now);
+          crabState.lastTurnErrorAt = now;
+          needsStep = true;
+        }
+        crabState.run = null;
+      } else if (activeInfo.hasNativeProps) {
+        run.endedAt = run.endedAt ?? now;
+        if (activeInfo.latestCompletedAt >= run.startedAt - 2000) {
+          crabState.run = null;
+          mascotCore.takeMoment(crabState.stage, 'attention', now);
+          needsStep = true;
+        } else if (now - run.endedAt > COMPLETION_GRACE_MS) {
+          crabState.run = null;
+        }
+      } else {
+        if (run.fromMetrics || now - run.startedAt >= 1000) {
+          mascotCore.takeMoment(crabState.stage, 'attention', now);
+          needsStep = true;
+        }
+        crabState.run = null;
+      }
+    }
+
     crabState.wasRunning = isRunning;
-    crabState.wasBackground = isBgBusy;
     const nextLevel = mascotCore.levelFromActiveInfo(activeInfo);
     if (!crabState.stage.level || crabState.stage.level.state !== nextLevel.state) {
       crabState.stage.level = nextLevel;
@@ -934,15 +1252,50 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     if (needsStep || !crabState.stage.current) stepCrab();
   }
 
-  const wakeFromComposer = (ev) => {
-    if (destroyed || !crabState.anchor || !crabState.stage.asleep) return;
-    const target = ev && ev.target;
-    if (!(target instanceof Node) || !crabState.anchor.contains(target)) return;
-    crabState.stage.asleep = false;
-    crabState.stage.waking = true;
-    crabState.stage.quietSince = Date.now();
-    stepCrab();
+  const scheduleFastSync = () => {
+    if (destroyed || crabState.fastSyncTimer) return;
+    crabState.fastSyncTimer = setTimeout(() => {
+      crabState.fastSyncTimer = null;
+      syncCrab();
+    }, 120);
   };
+
+  const onDocClick = (ev) => {
+    if (destroyed || !crabState.anchor) return;
+    const inputBox = (crabState.anchor.closest && crabState.anchor.closest('[data-testid="agent-input-box"]')) || document.querySelector('[data-testid="agent-input-box"]');
+    const stopBtn = findStopButton(inputBox);
+    const target = ev && ev.target;
+    if (stopBtn && target && (target === stopBtn || (typeof stopBtn.contains === 'function' && stopBtn.contains(target)))) {
+      crabState.run = null;
+    }
+    const inComposer = (inputBox && target && typeof inputBox.contains === 'function' && inputBox.contains(target)) ||
+      (target && typeof crabState.anchor.contains === 'function' && crabState.anchor.contains(target));
+    if (inComposer) scheduleFastSync();
+  };
+
+  const onDocKeydown = (ev) => {
+    if (destroyed || !ev) return;
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && String(ev.key || '').toLowerCase() === 'm') {
+      scheduleFastSync();
+    }
+  };
+
+  const wakeFromComposer = (ev) => {
+    if (destroyed || !crabState.anchor) return;
+    const target = ev && ev.target;
+    const isNode = typeof Node === 'function' ? target instanceof Node : Boolean(target);
+    if (!isNode || !crabState.anchor.contains(target)) return;
+    crabState.stage.quietSince = Date.now();
+    if (crabState.stage.asleep) {
+      crabState.stage.asleep = false;
+      crabState.stage.waking = true;
+      stepCrab();
+    } else if (crabState.stage.level?.state === 'idle') {
+      stepCrab();
+    }
+  };
+  document.addEventListener('click', onDocClick, true);
+  document.addEventListener('keydown', onDocKeydown, true);
   document.addEventListener('focusin', wakeFromComposer, true);
   document.addEventListener('input', wakeFromComposer, true);
   const onVisibilityChange = () => {
@@ -956,6 +1309,8 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
   const teardown = () => {
     destroyed = true;
     clearInterval(pollTimer);
+    document.removeEventListener('click', onDocClick, true);
+    document.removeEventListener('keydown', onDocKeydown, true);
     document.removeEventListener('focusin', wakeFromComposer, true);
     document.removeEventListener('input', wakeFromComposer, true);
     document.removeEventListener('visibilitychange', onVisibilityChange);

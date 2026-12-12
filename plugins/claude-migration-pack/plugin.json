@@ -1,0 +1,6 @@
+{
+  "name": "claude-migration-pack",
+  "displayName": "Claude Migration Pack",
+  "description": "Claude Code interaction persona rules (conclusion-first reporting, silent routine tool calls, 2-column tables, strict verification honesty) and a structured plan-review skill for Antigravity.",
+  "version": "1.0.0"
+}

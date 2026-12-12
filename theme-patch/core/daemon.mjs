@@ -583,10 +583,17 @@ const HOST_CONFIG_PATH = path.join(os.homedir(), '.gemini', 'config', 'config.js
 let cachedHostCfgFileSig = '';
 let cachedHostThemeMode = null;
 
+function isKnownDarkPreset(rawVal) {
+  return rawVal === 'claude-warm' || rawVal === 'claude-native-dark' || rawVal === 'onyx';
+}
+
 function normalizeDarkPresetValue(rawVal) {
   const s = String(rawVal || '').trim().toLowerCase();
   if (s === 'claude-warm' || s === 'warm-paper-night' || s === 'claude-night' || s === '暖炭') {
     return 'claude-warm';
+  }
+  if (s === 'claude-native-dark' || s === 'claude-native-night' || s === 'cds-dark') {
+    return 'claude-native-dark';
   }
   return 'onyx';
 }
@@ -597,6 +604,7 @@ function normalizeLightPresetValue(rawVal) {
   if (s === 'absolutely' || s === 'claude' || s === 'claude-orange' || s === 'absolutely!' || s === 'absolutely！') {
     return 'absolutely';
   }
+  if (s === 'claude-native' || s === 'cds' || s === 'cds-light') return 'claude-native';
   if (s === 'cursor') return 'cursor';
   if (s === 'notion') return 'notion';
   if (s === 'apple') return 'apple';
@@ -680,6 +688,122 @@ function persistWorkbenchPreference({ key, value }) {
   } catch (err) {
     try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
     logDaemonEvent(`persistWorkbenchPreference error: ${err?.message || err}`);
+    return false;
+  }
+}
+
+const EXTRA_MODULE_SWITCHES = new Set(['claudeMotion', 'composerPolish']);
+const EXTRA_CORE_SWITCHES = new Set(['serifVoice']);
+const EXTRA_STRING_PREFERENCES = new Set(['customFontSans', 'customFontMono']);
+
+function sanitizeCustomFontValue(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed.length > 160) return null;
+  if (/[\u0000-\u001f\u007f;{}<>\\]/.test(trimmed)) return null;
+  return trimmed;
+}
+
+const SYSTEM_FONTS_CACHE_TTL_MS = 60_000;
+let systemFontsCache = { ts: 0, fonts: [] };
+let systemFontsInFlight = null;
+
+function execFileText(cmd, args, timeout = 8000) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { windowsHide: true, timeout, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (err, stdout) => {
+      if (err) resolve(null);
+      else resolve(String(stdout || ''));
+    });
+  });
+}
+
+async function enumerateSystemFonts(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && systemFontsCache.fonts.length > 0 && now - systemFontsCache.ts < SYSTEM_FONTS_CACHE_TTL_MS) {
+    return { ok: true, fonts: systemFontsCache.fonts };
+  }
+  if (systemFontsInFlight) return systemFontsInFlight;
+  systemFontsInFlight = (async () => {
+    try {
+      const seen = new Set();
+      const pushFont = (name) => {
+        const clean = String(name || '').trim().replace(/^["']|["']$/g, '');
+        if (!clean || clean.length > 120 || /[\u0000-\u001f\u007f;{}<>\\]/.test(clean)) return;
+        seen.add(clean);
+      };
+
+      if (process.platform === 'win32') {
+        const psScript = [
+          '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+          'Add-Type -AssemblyName System.Drawing',
+          '(New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name } | Sort-Object -Unique',
+        ].join('; ');
+        const out = await execFileText('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], 8000);
+        if (typeof out === 'string' && out.trim()) {
+          for (const line of out.split(/\r?\n/)) pushFont(line);
+        }
+      } else {
+        const out = await execFileText('fc-list', [':', 'family'], 8000);
+        if (typeof out === 'string' && out.trim()) {
+          for (const line of out.split(/\r?\n/)) {
+            for (const part of line.split(',')) pushFont(part);
+          }
+        }
+      }
+
+      const fonts = Array.from(seen).sort((a, b) => a.localeCompare(b));
+      if (fonts.length > 0) {
+        systemFontsCache = { ts: Date.now(), fonts };
+        return { ok: true, fonts };
+      }
+      return { ok: false, fonts: systemFontsCache.fonts };
+    } catch {
+      return { ok: false, fonts: systemFontsCache.fonts };
+    } finally {
+      systemFontsInFlight = null;
+    }
+  })();
+  return systemFontsInFlight;
+}
+
+function parseExtraWorkbenchPreference(payload) {
+  if (typeof payload !== 'string' || payload.length > 512) return null;
+  let req;
+  try { req = JSON.parse(payload); } catch { return null; }
+  if (!req || typeof req !== 'object' || Array.isArray(req) || Object.keys(req).length !== 3 || !Object.hasOwn(req, 'value') ||
+      typeof req.id !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(req.id) || typeof req.key !== 'string') return null;
+  if (EXTRA_STRING_PREFERENCES.has(req.key)) {
+    const clean = sanitizeCustomFontValue(req.value);
+    return clean === null ? null : { id: req.id, key: req.key, value: clean };
+  }
+  if (!EXTRA_MODULE_SWITCHES.has(req.key) && !EXTRA_CORE_SWITCHES.has(req.key)) return null;
+  if (typeof req.value !== 'boolean') return null;
+  return { id: req.id, key: req.key, value: req.value };
+}
+
+function persistExtraWorkbenchPreference({ key, value }) {
+  const cfgPath = path.join(USER_DIR, 'config.json');
+  const tmpPath = `${cfgPath}.tmp-${process.pid}-ewp-${++cfgWriteSeq}`;
+  try {
+    const current = fs.existsSync(cfgPath) ? readJsonSafe(cfgPath, null) : {};
+    if (!current || typeof current !== 'object' || Array.isArray(current)) return false;
+    const nextModules = current.modules && typeof current.modules === 'object' && !Array.isArray(current.modules) ? { ...current.modules } : {};
+    nextModules[key] = value;
+    const updated = { ...current, modules: nextModules };
+    if (EXTRA_MODULE_SWITCHES.has(key)) {
+      const nextUserModules = current.userModules && typeof current.userModules === 'object' && !Array.isArray(current.userModules) ? { ...current.userModules } : {};
+      nextUserModules[key] = value;
+      updated.userModules = nextUserModules;
+    }
+    const json = JSON.stringify(updated, null, 2);
+    if (json !== JSON.stringify(current, null, 2)) {
+      fs.mkdirSync(USER_DIR, { recursive: true });
+      atomicWriteTextFileSync(tmpPath, cfgPath, `${json}\n`);
+    }
+    return true;
+  } catch (err) {
+    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
+    logDaemonEvent(`persistExtraWorkbenchPreference error: ${err?.message || err}`);
     return false;
   }
 }
@@ -1631,7 +1755,20 @@ function rebuildBundleIfNeeded(opts = {}) {
 
   const workbenchPreferences = readWorkbenchPreferences(userCfg);
   const rawModules = Object.assign({}, userCfg.features || {}, userCfg.modules || {});
+  const extraUserModules = userCfg?.userModules && typeof userCfg.userModules === 'object' ? userCfg.userModules : {};
+  workbenchPreferences.claudeMotion =
+    typeof rawModules.claudeMotion === 'boolean' ? rawModules.claudeMotion : extraUserModules.claudeMotion !== false;
+  workbenchPreferences.composerPolish =
+    typeof rawModules.composerPolish === 'boolean' ? rawModules.composerPolish : extraUserModules.composerPolish !== false;
+  workbenchPreferences.serifVoice = rawModules.serifVoice === true;
+  workbenchPreferences.customFontSans = sanitizeCustomFontValue(rawModules.customFontSans) ?? '';
+  workbenchPreferences.customFontMono = sanitizeCustomFontValue(rawModules.customFontMono) ?? '';
   for (const key of ['quotaBar', 'clawdMascot', 'soundAlerts', 'turnActivity']) rawModules[key] = workbenchPreferences[key];
+  rawModules.claudeMotion = workbenchPreferences.claudeMotion;
+  rawModules.composerPolish = workbenchPreferences.composerPolish;
+  rawModules.serifVoice = workbenchPreferences.serifVoice;
+  rawModules.customFontSans = workbenchPreferences.customFontSans;
+  rawModules.customFontMono = workbenchPreferences.customFontMono;
   rawModules.composerWaxSeal = workbenchPreferences.composerWaxSeal;
   rawModules.metrics = workbenchPreferences.metrics;
   rawModules.proseSerif = workbenchPreferences.proseSerif;
@@ -1651,6 +1788,9 @@ function rebuildBundleIfNeeded(opts = {}) {
       tokenAnalytics: true,
       composerWaxSeal: true,
       proseSerif: false,
+      serifVoice: false,
+      claudeMotion: true,
+      composerPolish: true,
       contextMenu: true,
       deadlockHealer: true,
       coldBootHealer: true,
@@ -1859,9 +1999,13 @@ function rebuildBundleIfNeeded(opts = {}) {
       soundAlerts: customJs.includes('/* __AG_PLUGIN_SOUND_ALERTS_START__ */'),
       turnTiming: customJs.includes('/* __AG_PLUGIN_TURN_TIMING_START__ */'),
       turnActivity: customJs.includes('/* __AG_PLUGIN_TURN_ACTIVITY_START__ */'),
+      claudeMotion: customJs.includes('/* __AG_PLUGIN_CLAUDE_MOTION_START__ */'),
+      composerPolish: customJs.includes('/* __AG_PLUGIN_COMPOSER_POLISH_START__ */'),
       composerWaxSeal: true,
       metrics: Boolean(DatabaseSync),
       proseSerif: true,
+      serifVoice: true,
+      customFonts: true,
     },
     config: {
       enabled,
@@ -6700,7 +6844,7 @@ function attachTarget(target, endpoint) {
         const parentDarkPreset = resolveParentDarkPreset(target, endpoint) || '';
         const parentLightPreset = resolveParentLightPreset(target, endpoint) || '';
         const modeVal = parentMode === 'dark' || parentMode === 'light' ? parentMode : null;
-        const darkVal = parentDarkPreset === 'claude-warm' || parentDarkPreset === 'onyx' ? parentDarkPreset : null;
+        const darkVal = isKnownDarkPreset(parentDarkPreset) ? parentDarkPreset : null;
         const lightVal = parentLightPreset ? normalizeLightPresetValue(parentLightPreset) : null;
         return {
           script: `window.__ag_host_theme_mode=${modeVal ? JSON.stringify(modeVal) : 'null'};\nwindow.__ag_host_dark_preset=${darkVal ? JSON.stringify(darkVal) : 'null'};\nwindow.__ag_host_light_preset=${lightVal ? JSON.stringify(lightVal) : 'null'};\nwindow.__ag_host_ui_lang=${JSON.stringify(uiLangVal)};\n${cachedIframeInjectScript}`,
@@ -7009,7 +7153,7 @@ function attachTarget(target, endpoint) {
                   syncThemeToChildIframes(target.id, checkVal.mode);
                 }
               }
-              if (checkVal.darkPreset === 'claude-warm' || checkVal.darkPreset === 'onyx') {
+              if (isKnownDarkPreset(checkVal.darkPreset)) {
                 const prevDarkPreset = targetDarkPresets.get(target.id);
                 targetDarkPresets.set(target.id, checkVal.darkPreset);
                 if (prevDarkPreset !== checkVal.darkPreset) {
@@ -7091,7 +7235,7 @@ function attachTarget(target, endpoint) {
                 syncThemeToChildIframes(target.id, state.mode);
               }
             }
-            if (state.darkPreset === 'claude-warm' || state.darkPreset === 'onyx') {
+            if (isKnownDarkPreset(state.darkPreset)) {
               const prevDarkPreset = targetDarkPresets.get(target.id);
               targetDarkPresets.set(target.id, state.darkPreset);
               if (prevDarkPreset !== state.darkPreset) {
@@ -7216,6 +7360,7 @@ function attachTarget(target, endpoint) {
               const tree = await send('Page.getFrameTree');
               workbenchRootFrameId = tree?.result?.frameTree?.frame?.id || target.id;
               await send('Runtime.addBinding', { name: '__agSetWorkbenchPreference' });
+              await send('Runtime.addBinding', { name: '__agRequestSystemFonts' });
               await send('Runtime.addBinding', { name: '__agResolveTurnImage' });
               await send('Runtime.addBinding', { name: '__agResolveTurnImages' });
             }
@@ -7576,14 +7721,33 @@ function attachTarget(target, endpoint) {
             if (SAFE_MODE || RUN_ONCE || !hostConfirmed || target.type !== 'page' || !activeConfig.enabled ||
                 !Number.isInteger(contextId) || msg.params.executionContextId !== contextId || !isAllowedOrigin(currentTargetUrl)) return;
             const request = parseWorkbenchPreference(msg.params.payload);
-            if (!request) return;
-            const ok = persistWorkbenchPreference(request);
+            const extraRequest = request ? null : parseExtraWorkbenchPreference(msg.params.payload);
+            const activeReq = request || extraRequest;
+            if (!activeReq) return;
+            const ok = request ? persistWorkbenchPreference(request) : persistExtraWorkbenchPreference(extraRequest);
             if (ok) {
               scheduleImmediateSync(30);
             }
             void send('Runtime.evaluate', {
               contextId,
-              expression: `window.__ag_on_workbench_preference?.(${JSON.stringify(request.id)}, ${ok}, ${JSON.stringify(request.value)})`,
+              expression: `window.__ag_on_workbench_preference?.(${JSON.stringify(activeReq.id)}, ${ok}, ${JSON.stringify(activeReq.value)})`,
+            });
+            return;
+          }
+          if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agRequestSystemFonts') {
+            const contextId = defaultContextByFrame.get(workbenchRootFrameId);
+            if (SAFE_MODE || RUN_ONCE || !hostConfirmed || target.type !== 'page' || !activeConfig.enabled ||
+                !Number.isInteger(contextId) || msg.params.executionContextId !== contextId || !isAllowedOrigin(currentTargetUrl)) return;
+            let req = null;
+            try { req = JSON.parse(msg.params.payload || '{}'); } catch {}
+            if (!req || typeof req !== 'object' || typeof req.id !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(req.id)) return;
+            const reqId = req.id;
+            const forceRefresh = req.refresh === true;
+            void enumerateSystemFonts(forceRefresh).then(({ ok, fonts }) => {
+              void send('Runtime.evaluate', {
+                contextId,
+                expression: `window.__ag_on_system_fonts?.(${JSON.stringify(reqId)}, ${Boolean(ok)}, ${JSON.stringify(fonts || [])})`,
+              });
             });
             return;
           }

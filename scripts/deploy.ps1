@@ -229,12 +229,15 @@ if ($Locale -eq 'auto') {
 # Resolve module flags from Preset / Interactive
 $installThemePatch = $true
 $enableI18n        = ($Locale -eq 'zh-CN')
-$enableQuotaBar    = $true
-$enableClawd       = $true
-$enableSoundAlerts = $true
-$installSidebar    = $true
-$installZhThinking = ($Locale -eq 'zh-CN')
-$installAgentRules = $true
+$enableQuotaBar       = $true
+$enableClawd          = $true
+$enableSoundAlerts    = $true
+$enableClaudeMotion   = $true
+$enableComposerPolish = $true
+$installSidebar       = $true
+$installZhThinking    = ($Locale -eq 'zh-CN')
+$installMigrationPack = $true
+$installAgentRules    = $true
 
 if ($Interactive) {
     Write-Host "`nSelect installation preset:" -ForegroundColor Yellow
@@ -259,46 +262,58 @@ if ($Interactive) {
 
 switch ($Preset) {
     'SidebarOnly' {
-        $installThemePatch = $false
-        $enableI18n        = $false
-        $enableQuotaBar    = $false
-        $enableClawd       = $false
-        $enableSoundAlerts = $false
-        $installSidebar    = $true
-        $installZhThinking = $false
-        $installAgentRules = $false
+        $installThemePatch    = $false
+        $enableI18n           = $false
+        $enableQuotaBar       = $false
+        $enableClawd          = $false
+        $enableSoundAlerts    = $false
+        $enableClaudeMotion   = $false
+        $enableComposerPolish = $false
+        $installSidebar       = $true
+        $installZhThinking    = $false
+        $installMigrationPack = $false
+        $installAgentRules    = $false
     }
     'ThemeAndQuota' {
-        $installThemePatch = $true
-        $enableI18n        = ($Locale -eq 'zh-CN')
-        $enableQuotaBar    = $true
-        $enableClawd       = $false
-        $installSidebar    = $false
-        $installZhThinking = ($Locale -eq 'zh-CN')
-        $installAgentRules = $false
+        $installThemePatch    = $true
+        $enableI18n           = ($Locale -eq 'zh-CN')
+        $enableQuotaBar       = $true
+        $enableClawd          = $false
+        $enableClaudeMotion   = $true
+        $enableComposerPolish = $true
+        $installSidebar       = $false
+        $installZhThinking    = ($Locale -eq 'zh-CN')
+        $installMigrationPack = $false
+        $installAgentRules    = $false
     }
     'Minimal' {
-        $installThemePatch = $true
-        $enableI18n        = ($Locale -eq 'zh-CN')
-        $enableQuotaBar    = $false
-        $enableClawd       = $false
-        $installSidebar    = $false
-        $installZhThinking = $false
-        $installAgentRules = $false
+        $installThemePatch    = $true
+        $enableI18n           = ($Locale -eq 'zh-CN')
+        $enableQuotaBar       = $false
+        $enableClawd          = $false
+        $enableClaudeMotion   = $false
+        $enableComposerPolish = $false
+        $installSidebar       = $false
+        $installZhThinking    = $false
+        $installMigrationPack = $false
+        $installAgentRules    = $false
     }
     'Custom' {
         $installThemePatch = Read-YesNo "Install Theme Patch (CDP styling & metrics)?" $true
         if ($installThemePatch) {
-            $enableI18n        = Read-YesNo "Enable Chinese UI dictionary (ACL)?" ($Locale -eq 'zh-CN')
-            $enableQuotaBar    = Read-YesNo "Enable Quota Bar & remote metrics?" $true
-            $enableClawd       = Read-YesNo "Enable Clawd pixel mascot?" $true
-            $enableSoundAlerts = Read-YesNo "Enable Codex-style task sound alerts?" $true
+            $enableI18n           = Read-YesNo "Enable Chinese UI dictionary (ACL)?" ($Locale -eq 'zh-CN')
+            $enableQuotaBar       = Read-YesNo "Enable Quota Bar & remote metrics?" $true
+            $enableClawd          = Read-YesNo "Enable Clawd pixel mascot?" $true
+            $enableClaudeMotion   = Read-YesNo "Enable Claude Motion (halo, shimmer, scroll fades)?" $true
+            $enableComposerPolish = Read-YesNo "Enable Composer Polish (drag glow, thinking duration)?" $true
+            $enableSoundAlerts    = Read-YesNo "Enable Codex-style task sound alerts?" $true
         } else {
-            $enableI18n = $false; $enableQuotaBar = $false; $enableClawd = $false; $enableSoundAlerts = $false
+            $enableI18n = $false; $enableQuotaBar = $false; $enableClawd = $false; $enableClaudeMotion = $false; $enableComposerPolish = $false; $enableSoundAlerts = $false
         }
-        $installSidebar    = Read-YesNo "Install Claude Sidebar native plugin?" $true
-        $installZhThinking = Read-YesNo "Install zh-thinking rule plugin?" ($Locale -eq 'zh-CN')
-        $installAgentRules = Read-YesNo "Merge Claude-style progress rules into ~/.gemini/AGENTS.md?" $true
+        $installSidebar       = Read-YesNo "Install Claude Sidebar native plugin?" $true
+        $installZhThinking    = Read-YesNo "Install zh-thinking rule plugin?" ($Locale -eq 'zh-CN')
+        $installMigrationPack = Read-YesNo "Install Claude Migration Pack plugin?" $true
+        $installAgentRules    = Read-YesNo "Merge Claude-style progress rules into ~/.gemini/AGENTS.md?" $true
     }
     default {
         $enableI18n        = ($Locale -eq 'zh-CN')
@@ -306,17 +321,19 @@ switch ($Preset) {
     }
 }
 
-Write-Host "`nPlan: Preset=$Preset, Locale=$Locale, ThemePatch=$installThemePatch, Quota=$enableQuotaBar, Clawd=$enableClawd, SoundAlerts=$enableSoundAlerts, Sidebar=$installSidebar, Rules=$installAgentRules" -ForegroundColor Cyan
+Write-Host "`nPlan: Preset=$Preset, Locale=$Locale, ThemePatch=$installThemePatch, Quota=$enableQuotaBar, Clawd=$enableClawd, Motion=$enableClaudeMotion, Composer=$enableComposerPolish, SoundAlerts=$enableSoundAlerts, Sidebar=$installSidebar, MigrationPack=$installMigrationPack, Rules=$installAgentRules" -ForegroundColor Cyan
 
 # 2. Build modular custom.{js,css} if Theme Patch is enabled
 $themeSrc = Join-Path $RepoRoot "theme-patch"
 if ($installThemePatch) {
     $selectedCustomMods = @('turn-timing', 'turn-activity')
-    if ($enableQuotaBar)    { $selectedCustomMods += 'quota-bar' }
-    if ($enableClawd)       { $selectedCustomMods += 'clawd-mascot' }
-    if ($enableI18n)        { $selectedCustomMods += 'i18n-supplement' }
-    if ($installSidebar)    { $selectedCustomMods += 'sidebar-bridge' }
-    if ($enableSoundAlerts) { $selectedCustomMods += 'sound-alerts' }
+    if ($enableQuotaBar)       { $selectedCustomMods += 'quota-bar' }
+    if ($enableClawd)          { $selectedCustomMods += 'clawd-mascot' }
+    if ($enableI18n)           { $selectedCustomMods += 'i18n-supplement' }
+    if ($installSidebar)       { $selectedCustomMods += 'sidebar-bridge' }
+    if ($enableClaudeMotion)   { $selectedCustomMods += 'claude-motion' }
+    if ($enableComposerPolish) { $selectedCustomMods += 'composer-polish' }
+    if ($enableSoundAlerts)    { $selectedCustomMods += 'sound-alerts' }
 
     $userSrc = Join-Path $themeSrc "user"
     $userDst = Join-Path $ThemeTarget "user"
@@ -382,16 +399,20 @@ if ($installThemePatch) {
         $cfgObj | Add-Member -NotePropertyName 'installedLocale' -NotePropertyValue $Locale -Force
         if (-not ($cfgObj.PSObject.Properties.Name -contains 'modules') -or $null -eq $cfgObj.modules) {
             $cfgObj | Add-Member -NotePropertyName 'modules' -NotePropertyValue ([PSCustomObject]@{
-                i18n        = [bool]$enableI18n
-                quotaBar    = [bool]$enableQuotaBar
-                clawdMascot = [bool]$enableClawd
-                soundAlerts = [bool]$enableSoundAlerts
+                i18n           = [bool]$enableI18n
+                quotaBar       = [bool]$enableQuotaBar
+                clawdMascot    = [bool]$enableClawd
+                claudeMotion   = [bool]$enableClaudeMotion
+                composerPolish = [bool]$enableComposerPolish
+                soundAlerts    = [bool]$enableSoundAlerts
             }) -Force
         } else {
             $cfgObj.modules.i18n = [bool]$enableI18n
             foreach ($entry in @(
                 @{ Name = 'quotaBar'; Value = [bool]$enableQuotaBar },
                 @{ Name = 'clawdMascot'; Value = [bool]$enableClawd },
+                @{ Name = 'claudeMotion'; Value = [bool]$enableClaudeMotion },
+                @{ Name = 'composerPolish'; Value = [bool]$enableComposerPolish },
                 @{ Name = 'soundAlerts'; Value = [bool]$enableSoundAlerts }
             )) {
                 if (-not ($cfgObj.modules.PSObject.Properties.Name -contains $entry.Name)) {
@@ -403,17 +424,25 @@ if ($installThemePatch) {
         }
         if (-not ($cfgObj.PSObject.Properties.Name -contains 'userModules') -or $null -eq $cfgObj.userModules) {
             $cfgObj | Add-Member -NotePropertyName 'userModules' -NotePropertyValue ([PSCustomObject]@{
-                quotaBar    = [bool]$enableQuotaBar
-                clawdMascot = [bool]$enableClawd
-                soundAlerts = [bool]$enableSoundAlerts
+                quotaBar       = [bool]$enableQuotaBar
+                clawdMascot    = [bool]$enableClawd
+                claudeMotion   = [bool]$enableClaudeMotion
+                composerPolish = [bool]$enableComposerPolish
+                soundAlerts    = [bool]$enableSoundAlerts
             }) -Force
         } else {
             $cfgObj.userModules.quotaBar = [bool]$enableQuotaBar
             $cfgObj.userModules.clawdMascot = [bool]$enableClawd
-            if (-not ($cfgObj.userModules.PSObject.Properties.Name -contains 'soundAlerts')) {
-                $cfgObj.userModules | Add-Member -NotePropertyName 'soundAlerts' -NotePropertyValue ([bool]$enableSoundAlerts)
-            } else {
-                $cfgObj.userModules.soundAlerts = [bool]$enableSoundAlerts
+            foreach ($entry in @(
+                @{ Name = 'claudeMotion'; Value = [bool]$enableClaudeMotion },
+                @{ Name = 'composerPolish'; Value = [bool]$enableComposerPolish },
+                @{ Name = 'soundAlerts'; Value = [bool]$enableSoundAlerts }
+            )) {
+                if (-not ($cfgObj.userModules.PSObject.Properties.Name -contains $entry.Name)) {
+                    $cfgObj.userModules | Add-Member -NotePropertyName $entry.Name -NotePropertyValue $entry.Value
+                } else {
+                    $cfgObj.userModules.($entry.Name) = $entry.Value
+                }
             }
         }
     }
@@ -431,8 +460,9 @@ if ($installThemePatch) {
 Write-Host "`n[5/6] Syncing native plugins to $PluginsTarget ..." -ForegroundColor Yellow
 New-Item -ItemType Directory -Force -Path $PluginsTarget | Out-Null
 $pluginsToDeploy = @()
-if ($installSidebar)    { $pluginsToDeploy += 'claude-sidebar' }
-if ($installZhThinking) { $pluginsToDeploy += 'zh-thinking' }
+if ($installSidebar)       { $pluginsToDeploy += 'claude-sidebar' }
+if ($installZhThinking)    { $pluginsToDeploy += 'zh-thinking' }
+if ($installMigrationPack) { $pluginsToDeploy += 'claude-migration-pack' }
 
 foreach ($pName in $pluginsToDeploy) {
     $srcPlugin = Join-Path $RepoRoot "plugins\$pName"

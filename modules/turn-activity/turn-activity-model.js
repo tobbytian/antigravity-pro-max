@@ -197,7 +197,7 @@ const agTurnActivityModel = (() => {
     const isBytes = v => Boolean(v && ArrayBuffer.isView(v) && v.byteLength > 0);
 
     const tryPushItem = (item, inMediaList) => {
-      if (!item || typeof item !== 'object' || Array.isArray(item) || out.length >= 20) return false;
+      if (!item || typeof item !== 'object' || Array.isArray(item) || ArrayBuffer.isView(item) || out.length >= 20) return false;
       const mime = item.mimeType || item.mime_type || item.inlineData?.mimeType || item.inline_data?.mime_type || '';
       const rawBytes = isBytes(item.inlineData) ? item.inlineData
         : isBytes(item.inline_data) ? item.inline_data
@@ -209,7 +209,7 @@ const agTurnActivityModel = (() => {
         : typeof item.inline_data?.data === 'string' ? item.inline_data.data
         : typeof item.inlineData === 'string' ? item.inlineData
         : typeof item.data === 'string' ? item.data
-        : rawBytes ? bytesToBase64(rawBytes) : '';
+        : rawBytes && isImageMime(mime) ? bytesToBase64(rawBytes) : '';
       let rawUrl = '';
       let rawUrlKey = '';
       for (const k of IMAGE_URL_KEYS) {
@@ -262,12 +262,23 @@ const agTurnActivityModel = (() => {
 
   function pickArgString(step, keys) {
     const value = step?.step?.value ?? step?.codeAction;
-    const args = [
+    const candidates = [
       parseArgs(step?.metadata?.toolCall?.argumentsJson),
       parseArgs(step?.metadata?.toolCall?.originalArgumentsJson),
       parseArgs(value?.args),
+      value,
+      value?.viewFile,
+      value?.readFile,
+      value?.editFile,
+      value?.createFile,
+      value?.runCommand,
+      value?.grepSearch,
+      value?.findByName,
+      value?.searchWeb,
+      step?.metadata?.toolCall,
     ];
-    for (const obj of args) {
+    for (const obj of candidates) {
+      if (!obj || typeof obj !== 'object') continue;
       for (const key of keys) {
         const v = field(obj, key);
         if (typeof v === 'string' && v.trim()) return v.trim().replace(/\s+/g, ' ');
@@ -293,6 +304,39 @@ const agTurnActivityModel = (() => {
 
   function toolSummaryOf(step) {
     return pickArgString(step, ['toolSummary', 'ToolSummary', 'Description', 'description', 'Role']).slice(0, 80);
+  }
+
+  function basenameOf(rawPath) {
+    if (typeof rawPath !== 'string') return '';
+    let s = rawPath.trim().replace(/[?#].*$/, '');
+    if (!s) return '';
+    s = s.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!s) return '';
+    const idx = s.lastIndexOf('/');
+    return (idx >= 0 ? s.slice(idx + 1) : s).slice(0, 60);
+  }
+
+  function extractTarget(step, kind, editKey) {
+    if (kind === 'read' || kind === 'edit') {
+      const raw = pickArgString(step, [
+        'Path', 'path', 'AbsolutePath', 'absolutePath', 'filePath', 'file_path',
+        'TargetFile', 'target_file', 'DirectoryPath', 'dir', 'uri', 'absoluteUri', 'fileUri', 'targetUri',
+      ]) || (kind === 'edit' ? (editKey || '') : '');
+      return basenameOf(raw);
+    }
+    if (kind === 'search') {
+      const q = pickArgString(step, ['Query', 'query', 'Pattern', 'pattern', 'SearchQuery', 'search_query']);
+      return q ? q.slice(0, 28) : '';
+    }
+    if (kind === 'command') {
+      const summary = toolSummaryOf(step);
+      if (summary) return summary.slice(0, 36);
+      const cmd = pickArgString(step, ['CommandLine', 'commandLine', 'Command', 'command', 'Cmd', 'cmd']);
+      if (!cmd) return '';
+      const first = cmd.split(/[;\n|&]/)[0].trim();
+      return first.slice(0, 36);
+    }
+    return '';
   }
 
   function describeTurn(props) {
@@ -323,6 +367,10 @@ const agTurnActivityModel = (() => {
     const files = new Set();
     const mcps = new Set();
     const skills = new Set();
+    const readFiles = new Set();
+    const editFiles = new Set();
+    const searchTerms = new Set();
+    const commands = new Set();
     let unknownEdits = 0, successfulEdits = 0, patchCount = 0, added = 0, removed = 0, current = null, latest = null, phase = null;
     const seenCalls = new Set();
     const images = [];
@@ -351,10 +399,12 @@ const agTurnActivityModel = (() => {
       if (!item) continue;
       const isConcrete = item.kind !== 'process' && item.kind !== 'thinking';
       const summary = isConcrete ? toolSummaryOf(step) : '';
+      const editInfo = item.kind === 'edit' ? findEdit(step) : null;
+      const target = isConcrete ? extractTarget(step, item.kind, editInfo?.key) : '';
       if (ACTIVE.has(item.state) && isConcrete) {
-        current = { ...item, summary };
+        current = { ...item, summary, target };
       }
-      if (isConcrete) latest = { ...item, summary };
+      if (isConcrete) latest = { ...item, summary, target };
       if (!isConcrete) continue;
       const id = step.metadata?.toolCall?.id || (index == null ? null : index);
       if (id != null && seenCalls.has(id)) continue;
@@ -363,6 +413,9 @@ const agTurnActivityModel = (() => {
       if (item.state === 'error' || item.state === 'invalid' || step.error) { counts.failed++; continue; }
       if (item.state !== 'done') continue;
       counts[item.kind]++;
+      if (item.kind === 'read' && target) readFiles.add(target);
+      if (item.kind === 'search' && target) searchTerms.add(target);
+      if (item.kind === 'command' && target) commands.add(target);
       if (item.kind === 'mcp') {
         const label = item.server || item.tool || item.name;
         if (label) mcps.add(label);
@@ -374,13 +427,15 @@ const agTurnActivityModel = (() => {
       }
       if (item.kind !== 'edit') continue;
       successfulEdits++;
-      const { key, patch } = findEdit(step);
+      const { key, patch } = editInfo;
+      if (target) editFiles.add(target);
       if (key) files.add(key); else unknownEdits++;
       if (patch) { patchCount++; added += patch.added; removed += patch.removed; }
     }
     return {
       identity, startIndex, lastIndex, answerIndex, activity, stepMeta, toolSteps, counts, current, latest,
       mcps: [...mcps], skills: [...skills],
+      readFiles: [...readFiles], editFiles: [...editFiles], searchTerms: [...searchTerms], commands: [...commands],
       phase: running && !waiting ? phase : null,
       running, waiting, hasAnswer, sentAt, images,
       files: files.size, unknownEdits,

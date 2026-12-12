@@ -702,6 +702,130 @@ async function checkoutGitBranch({ workspacePath, branch }) {
   return res.ok ? { ok: true, branch: b } : { ok: false, error: res.stderr.trim() || '切换分支失败' };
 }
 
+const CHECKPOINT_REF_PREFIX = 'refs/anti-checkpoints/';
+
+function sanitizeCheckpointRef(ref) {
+  const r = String(ref || '').trim();
+  if (!r.startsWith(CHECKPOINT_REF_PREFIX)) return '';
+  const suffix = r.slice(CHECKPOINT_REF_PREFIX.length);
+  if (!suffix || !/^[a-zA-Z0-9._/-]+$/.test(suffix) || suffix.includes('..')) return '';
+  return r;
+}
+
+async function listGitCheckpoints({ workspacePath, limit = 15 } = {}) {
+  if (!workspacePath) return { ok: false, error: '参数缺失', checkpoints: [] };
+  const rootRes = await runGit(workspacePath, ['rev-parse', '--show-toplevel']);
+  if (!rootRes.ok) return { ok: false, error: '当前目录不是 Git 仓库', isRepo: false, checkpoints: [] };
+  const repoRoot = rootRes.stdout.trim() || workspacePath;
+  const maxCount = Math.max(1, Math.min(50, Number(limit) || 15));
+  const res = await runGit(repoRoot, [
+    'for-each-ref',
+    '--sort=-committerdate',
+    `--count=${maxCount}`,
+    '--format=%(refname)%09%(objectname:short)%09%(committerdate:unix)%09%(contents:subject)',
+    'refs/anti-checkpoints',
+  ], 5000);
+  if (!res.ok) return { ok: false, error: res.stderr.trim() || '读取检查点失败', isRepo: true, checkpoints: [] };
+  const checkpoints = res.stdout
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean)
+    .map(line => {
+      const [ref = '', shortHash = '', unixStr = '', ...msgParts] = line.split('\t');
+      const unixSec = Number(unixStr) || 0;
+      const rawMsg = msgParts.join('\t').trim();
+      const message = rawMsg.replace(/^(?:On\s+[^:]+:\s*)?checkpoint:\s*/i, '').trim() || shortHash;
+      return {
+        ref,
+        id: ref.slice(CHECKPOINT_REF_PREFIX.length),
+        shortHash,
+        timestamp: unixSec > 0 ? new Date(unixSec * 1000).toISOString() : '',
+        unixSec,
+        message,
+      };
+    })
+    .filter(cp => cp.ref.startsWith(CHECKPOINT_REF_PREFIX));
+  return { ok: true, isRepo: true, checkpoints };
+}
+
+async function createGitCheckpoint({ workspacePath, message = '' } = {}) {
+  if (!workspacePath) return { ok: false, error: '参数缺失' };
+  const rootRes = await runGit(workspacePath, ['rev-parse', '--show-toplevel']);
+  if (!rootRes.ok) return { ok: false, error: '当前目录不是 Git 仓库' };
+  const repoRoot = rootRes.stdout.trim() || workspacePath;
+
+  const headRes = await runGit(repoRoot, ['rev-parse', '--verify', 'HEAD']);
+  if (!headRes.ok) return { ok: false, error: '仓库尚无提交记录，无法创建检查点' };
+
+  const cleanMsg = String(message || '').replace(/[\r\n]+/g, ' ').trim();
+  const label = cleanMsg || `Snapshot ${new Date().toISOString().replace('T', ' ').slice(0, 19)}`;
+  const stashRes = await runGit(repoRoot, ['stash', 'create', `checkpoint: ${label}`], 10000);
+  if (!stashRes.ok) return { ok: false, error: stashRes.stderr.trim() || '创建快照失败' };
+
+  let sha = stashRes.stdout.trim();
+  let fromHead = false;
+  if (!sha) {
+    sha = headRes.stdout.trim();
+    fromHead = true;
+  }
+
+  const ref = `${CHECKPOINT_REF_PREFIX}cp-${Date.now()}`;
+  const updateRes = await runGit(repoRoot, ['update-ref', ref, sha, '-m', `checkpoint: ${label}`], 5000);
+  if (!updateRes.ok) return { ok: false, error: updateRes.stderr.trim() || '保存检查点引用失败' };
+
+  return {
+    ok: true,
+    checkpoint: {
+      ref,
+      id: ref.slice(CHECKPOINT_REF_PREFIX.length),
+      shortHash: sha.slice(0, 7),
+      timestamp: new Date().toISOString(),
+      message: label,
+      fromHead,
+    },
+  };
+}
+
+async function restoreGitCheckpoint({ workspacePath, ref } = {}) {
+  if (!workspacePath || !ref) return { ok: false, error: '参数缺失' };
+  const safeRef = sanitizeCheckpointRef(ref);
+  if (!safeRef) return { ok: false, error: '无效检查点引用' };
+
+  const rootRes = await runGit(workspacePath, ['rev-parse', '--show-toplevel']);
+  if (!rootRes.ok) return { ok: false, error: '当前目录不是 Git 仓库' };
+  const repoRoot = rootRes.stdout.trim() || workspacePath;
+
+  const verifyRes = await runGit(repoRoot, ['rev-parse', '--verify', safeRef]);
+  if (!verifyRes.ok) return { ok: false, error: '检查点不存在或已删除' };
+
+  // Auto-save current tracked changes before rewinding so rewind is non-destructive
+  let backupRef = null;
+  const backupStash = await runGit(repoRoot, ['stash', 'create', 'checkpoint: auto-backup before rewind'], 10000);
+  if (backupStash.ok && backupStash.stdout.trim()) {
+    backupRef = `${CHECKPOINT_REF_PREFIX}backup-${Date.now()}`;
+    await runGit(repoRoot, ['update-ref', backupRef, backupStash.stdout.trim(), '-m', 'auto-backup before rewind'], 5000);
+  }
+
+  const checkoutRes = await runGit(repoRoot, ['checkout', safeRef, '--', '.'], 10000);
+  if (!checkoutRes.ok) {
+    return { ok: false, error: checkoutRes.stderr.trim() || '恢复检查点失败' };
+  }
+  await runGit(repoRoot, ['reset', '-q', 'HEAD'], 5000);
+
+  return { ok: true, restoredRef: safeRef, backupRef };
+}
+
+async function deleteGitCheckpoint({ workspacePath, ref } = {}) {
+  if (!workspacePath || !ref) return { ok: false, error: '参数缺失' };
+  const safeRef = sanitizeCheckpointRef(ref);
+  if (!safeRef) return { ok: false, error: '无效检查点引用' };
+  const rootRes = await runGit(workspacePath, ['rev-parse', '--show-toplevel']);
+  if (!rootRes.ok) return { ok: false, error: '当前目录不是 Git 仓库' };
+  const repoRoot = rootRes.stdout.trim() || workspacePath;
+  const res = await runGit(repoRoot, ['update-ref', '-d', safeRef], 5000);
+  return res.ok ? { ok: true, ref: safeRef } : { ok: false, error: res.stderr.trim() || '删除检查点失败' };
+}
+
 const IGNORED_TREE_DIRS = new Set([
   '.git', 'node_modules', 'dist', 'build', '.next', '.nuxt', '.cache',
   '__pycache__', '.pytest_cache', '.venv', 'venv', 'target', 'out', '.turbo',
@@ -1165,8 +1289,106 @@ function workspaceKey(uri) {
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 }
 
-function selectProjectTasks(tasks, summaries, { conversationId, workspaceUris, manualWorkspace }) {
-  const active = summaries[conversationId];
+function resolveTrajectoryLabel(cid, summary, isRoot = false) {
+  const rawName = String(
+    summary?.trajectoryMetadata?.subagentSpec?.role ||
+    summary?.trajectoryMetadata?.agentName ||
+    summary?.trajectoryMetadata?.agentScript?.name ||
+    summary?.annotations?.agentName ||
+    summary?.annotations?.title ||
+    summary?.summary ||
+    ''
+  ).trim();
+  if (isRoot) {
+    if (rawName && rawName.length <= 18) return `协调者 · ${rawName}`;
+    return rawName ? rawName.slice(0, 28) : '协调者 (Coordinator)';
+  }
+  return rawName ? rawName.slice(0, 48) : `子智能体 ${String(cid || '').slice(0, 6)}`;
+}
+
+function classifyTrajectoryStatus(summary) {
+  const status = String(summary?.status || '');
+  if (/^CASCADE_RUN_STATUS_(RUNNING|BUSY|CANCELING)$/.test(status)) return 'running';
+  if (/^CASCADE_RUN_STATUS_(ERROR|FAILED)$/.test(status)) return 'failed';
+  if (/^CASCADE_RUN_STATUS_(CANCELLED|CANCELED)$/.test(status)) return 'stopped';
+  return Number(summary?.stepCount || 0) > 0 ? 'completed' : 'idle';
+}
+
+function collectStepBackgroundTasks(steps, conversationId = '') {
+  if (!Array.isArray(steps) || steps.length === 0) return [];
+  const items = [];
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = steps[i];
+    if (!step || typeof step !== 'object') continue;
+    const toolCall = step.metadata?.toolCall || {};
+    const toolName = String(toolCall.name || '').trim();
+    const isRunCommand = step.type === 'CORTEX_STEP_TYPE_RUN_COMMAND';
+
+    let args = {};
+    if (typeof toolCall.argumentsJson === 'string' && toolCall.argumentsJson.trim()) {
+      try {
+        const parsed = JSON.parse(toolCall.argumentsJson);
+        if (parsed && typeof parsed === 'object') args = parsed;
+      } catch {}
+    }
+
+    const rc = step.runCommand || {};
+    const cmdStatus = String(rc.commandStatus || '');
+    const isBackgroundStep =
+      toolName === 'schedule' ||
+      toolName === 'run_workflow' ||
+      (isRunCommand && (
+        Boolean(rc.isDaemon) ||
+        Boolean(rc.isBackground) ||
+        Boolean(rc.backgroundTaskId) ||
+        /BACKGROUND|ASYNC/i.test(cmdStatus) ||
+        args.IsDaemon === true
+      ));
+
+    if (!isBackgroundStep) continue;
+
+    const rawTitle = String(
+      args.toolSummary ||
+      args.Description ||
+      args.Prompt ||
+      args.CommandLine ||
+      rc.commandLine ||
+      toolName ||
+      ''
+    ).replace(/\s+/g, ' ').trim();
+    if (!rawTitle) continue;
+
+    const stepStatus = String(step.status || step.metadata?.status || '');
+    let status = 'completed';
+    if (step.error || /ERROR|FAILED/i.test(stepStatus)) {
+      status = 'failed';
+    } else if (/CANCEL/i.test(stepStatus)) {
+      status = 'stopped';
+    } else if (/GENERATING|QUEUED|PENDING|RUNNING|WAITING/i.test(stepStatus)) {
+      status = 'running';
+    }
+
+    const startTime = String(step.metadata?.startedAt || step.metadata?.createdAt || '');
+    const updatedAt = String(step.metadata?.completedAt || startTime);
+
+    items.push({
+      id: `step:${toolCall.id || i}`,
+      kind: 'task',
+      status,
+      title: rawTitle.slice(0, 80),
+      conversationId,
+      conversationTitle: '',
+      startTime,
+      updatedAt,
+      canOpen: false,
+    });
+  }
+  return items;
+}
+
+function selectProjectTasks(tasks, summaries, { conversationId, workspaceUris, manualWorkspace, stepTasks = [] }) {
+  const safeSummaries = summaries && typeof summaries === 'object' ? summaries : {};
+  const active = safeSummaries[conversationId];
   const projectOf = (summary) => summary?.annotations?.projectId || summary?.trajectoryMetadata?.projectId;
   const summaryUris = (summary) => [
     ...(summary?.workspaces || []).map(item => item.workspaceFolderAbsoluteUri),
@@ -1180,7 +1402,7 @@ function selectProjectTasks(tasks, summaries, { conversationId, workspaceUris, m
     if (!id || seen.has(id)) return false;
     if (!manualWorkspace && id === conversationId) return true;
     seen.add(id);
-    const summary = summaries[id];
+    const summary = safeSummaries[id];
     if (!summary) return false;
     const otherProject = projectOf(summary);
     if (projectId && otherProject) return projectId === otherProject;
@@ -1190,22 +1412,92 @@ function selectProjectTasks(tasks, summaries, { conversationId, workspaceUris, m
   };
 
   const seen = new Set();
+  const liveDedupKeys = new Set();
   const result = [];
-  for (const { conversationId: owner, task } of tasks) {
+
+  for (const { conversationId: owner, task } of (Array.isArray(tasks) ? tasks : [])) {
     if (!task || !inProject(owner)) continue;
     const title = String(task.description || task.toolSummary || task.toolName || '').trim();
     if (!title) continue;
-    const key = JSON.stringify([owner, task.taskId ?? task.stepIndex ?? title]);
+    const key = JSON.stringify(['live', owner, task.taskId ?? task.stepIndex ?? title]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    liveDedupKeys.add(`${owner || ''}::${title.toLowerCase()}`);
+    result.push({
+      id: `live:${owner}:${task.taskId ?? task.stepIndex ?? title}`,
+      kind: 'task',
+      status: 'running',
+      title,
+      conversationId: owner,
+      conversationTitle: owner === conversationId ? '' :
+        String(safeSummaries[owner]?.annotations?.title || safeSummaries[owner]?.summary || '').trim(),
+      startTime: task.startTime || '',
+      updatedAt: task.startTime || '',
+      canOpen: Boolean(owner && owner !== conversationId),
+    });
+  }
+
+  if (conversationId) {
+    const rootId = String(
+      active?.trajectoryMetadata?.rootConversationId ||
+      active?.trajectoryMetadata?.parentConversationId ||
+      conversationId
+    ).trim();
+
+    for (const [cid, s] of Object.entries(safeSummaries)) {
+      if (!s || typeof s !== 'object' || cid === conversationId) continue;
+      const sRoot = String(s.trajectoryMetadata?.rootConversationId || '').trim();
+      const sParent = String(s.trajectoryMetadata?.parentConversationId || '').trim();
+      const isRelated = sRoot === rootId || sParent === rootId || sParent === conversationId ||
+        (conversationId !== rootId && cid === rootId);
+      if (!isRelated) continue;
+
+      const subagentType = String(
+        s.trajectoryMetadata?.subagentSpec?.typeName ||
+        (cid === rootId ? 'coordinator' : 'subagent')
+      ).trim();
+      const kind = subagentType === 'worker' ? 'swarm' : 'subagent';
+      const isCoordinator = cid === rootId;
+
+      result.push({
+        id: `subagent:${cid}`,
+        kind,
+        subagentType,
+        status: classifyTrajectoryStatus(s),
+        title: resolveTrajectoryLabel(cid, s, isCoordinator),
+        conversationId: cid,
+        conversationTitle: '',
+        stepCount: Number(s.stepCount || 0),
+        startTime: s.createdTime || '',
+        updatedAt: s.lastModifiedTime || s.createdTime || '',
+        isCoordinator,
+        canOpen: true,
+      });
+    }
+  }
+
+  for (const st of (Array.isArray(stepTasks) ? stepTasks : [])) {
+    if (!st || !st.title) continue;
+    const dedupKey = `${st.conversationId || conversationId || ''}::${st.title.toLowerCase()}`;
+    if (liveDedupKeys.has(dedupKey)) continue;
+    const key = JSON.stringify(['step', st.id || st.title]);
     if (seen.has(key)) continue;
     seen.add(key);
     result.push({
-      title,
-      conversationTitle: owner === conversationId ? '' :
-        String(summaries[owner]?.annotations?.title || summaries[owner]?.summary || '').trim(),
-      startTime: task.startTime || '',
+      ...st,
+      conversationId: st.conversationId || conversationId || '',
+      canOpen: Boolean(st.canOpen && st.conversationId),
     });
   }
-  return result.sort((a, b) => (Date.parse(b.startTime) || 0) - (Date.parse(a.startTime) || 0));
+
+  return result.sort((a, b) => {
+    const runA = a.status === 'running' ? 1 : 0;
+    const runB = b.status === 'running' ? 1 : 0;
+    if (runA !== runB) return runB - runA;
+    const timeA = Math.max(Date.parse(a.updatedAt) || 0, Date.parse(a.startTime) || 0);
+    const timeB = Math.max(Date.parse(b.updatedAt) || 0, Date.parse(b.startTime) || 0);
+    return timeB - timeA;
+  });
 }
 
 function goalsFromSections(sections) {
@@ -1466,7 +1758,7 @@ async function readConversationActivity(conversationId, summary) {
 
   const res = await callLanguageServer('GetCascadeTrajectorySteps', { cascadeId: conversationId }, 4500);
   if (!res.ok || !Array.isArray(res.data?.steps)) {
-    return { files: [], diffMap: new Map(), skills: [] };
+    return { files: [], diffMap: new Map(), skills: [], stepTasks: [] };
   }
   const { files, diffMap } = collectConversationEdits(res.data.steps);
 
@@ -1481,6 +1773,7 @@ async function readConversationActivity(conversationId, summary) {
     files,
     diffMap,
     skills: getConversationSkills(res.data.steps),
+    stepTasks: collectStepBackgroundTasks(res.data.steps, conversationId),
   };
   conversationActivityCache.set(conversationId, activity);
   return activity;
@@ -1790,16 +2083,7 @@ async function collectSwarmContext(targetId, summary, summaries, currentContext)
     const isCurrent = cid === targetId;
     const running = /^CASCADE_RUN_STATUS_(RUNNING|BUSY|CANCELING)$/.test(s?.status || '');
     const ctx = isCurrent ? currentContext : await readMemberContextLite(cid, s);
-    const rawName = String(
-      s?.trajectoryMetadata?.agentName ||
-      s?.annotations?.agentName ||
-      s?.annotations?.title ||
-      s?.summary ||
-      ''
-    ).trim();
-    const roleLabel = isRoot
-      ? (rawName && rawName.length <= 18 ? `协调者 · ${rawName}` : '协调者 (Coordinator)')
-      : (rawName ? rawName.slice(0, 28) : `子成员 ${cid.slice(0, 6)}`);
+    const roleLabel = resolveTrajectoryLabel(cid, s, isRoot);
     return {
       id: cid,
       isRoot,
@@ -1829,7 +2113,7 @@ async function collectSwarmContext(targetId, summary, summaries, currentContext)
     inspectGitChanges(fullPath),
     tasksRequest,
     goalsRequest,
-    hasConversationSteps ? readConversationActivity(targetId, summary) : Promise.resolve({ files: [], skills: [] }),
+    hasConversationSteps ? readConversationActivity(targetId, summary) : Promise.resolve({ files: [], skills: [], stepTasks: [] }),
     collectSwarmContext(targetId, summary, summaries, context),
   ]);
 
@@ -1879,10 +2163,11 @@ function readThemePatchConfig(appDataDir) {
     changes,
     agentFiles: activity.files,
     skills: activity.skills,
-    backgroundTasks: taskResult.ok ? selectProjectTasks(taskResult.data?.tasks || [], summaries || {}, {
+    backgroundTasks: (taskResult.ok || summaries) ? selectProjectTasks(taskResult.ok ? (taskResult.data?.tasks || []) : [], summaries || {}, {
       conversationId,
       workspaceUris: workspaceUris ?? (workspaceUri === null ? null : [workspaceUri]),
       manualWorkspace,
+      stepTasks: activity.stepTasks || [],
     }) : null,
     goals,
     checkedAt: new Date().toISOString(),
@@ -1979,6 +2264,34 @@ async function startSidecar() {
     });
   });
 
+  post('/api/git/checkpoint/list', async (data) => {
+    return listGitCheckpoints({
+      workspacePath: String(data?.workspacePath || '').trim(),
+      limit: data?.limit,
+    });
+  });
+
+  post('/api/git/checkpoint/create', async (data) => {
+    return createGitCheckpoint({
+      workspacePath: String(data?.workspacePath || '').trim(),
+      message: String(data?.message || ''),
+    });
+  });
+
+  post('/api/git/checkpoint/restore', async (data) => {
+    return restoreGitCheckpoint({
+      workspacePath: String(data?.workspacePath || '').trim(),
+      ref: String(data?.ref || '').trim(),
+    });
+  });
+
+  post('/api/git/checkpoint/delete', async (data) => {
+    return deleteGitCheckpoint({
+      workspacePath: String(data?.workspacePath || '').trim(),
+      ref: String(data?.ref || '').trim(),
+    });
+  });
+
   post('/api/files/tree', async (data) => {
     return listWorkspaceTree({
       workspacePath: String(data?.workspacePath || '').trim(),
@@ -2048,6 +2361,8 @@ export {
   collectConversationEdits,
   inspectGitChanges,
   selectProjectTasks,
+  collectStepBackgroundTasks,
+  classifyTrajectoryStatus,
   goalsFromSections,
   readGoalSections,
   readConversationGoals,
@@ -2055,6 +2370,10 @@ export {
   stageGitFile,
   revertGitFile,
   checkoutGitBranch,
+  listGitCheckpoints,
+  createGitCheckpoint,
+  restoreGitCheckpoint,
+  deleteGitCheckpoint,
   listWorkspaceTree,
   scanLocalServers,
   stopLocalServer,

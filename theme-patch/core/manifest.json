@@ -10,20 +10,20 @@
   },
   "files": {
     "daemon.mjs": {
-      "sha256": "ce972779e3d5d1339a9cf378da2918aa696d0456b0344759432fb9db1033f0bd",
-      "bytes": 362377
+      "sha256": "fe89c6eb2efb013f89b8a46ff951db1060eab2ccc8ce4c36236012f4bcfe7285",
+      "bytes": 370492
     },
     "runtime.js": {
-      "sha256": "be29231e282b7cac1d791cd36203e0fafa709e43c1641e24e4e5f06f9f44368a",
-      "bytes": 492563
+      "sha256": "102d1d5f871323f36f2aa61396ab556bf027437a7a90614623f5422861fc0c9c",
+      "bytes": 529503
     },
     "theme.css": {
-      "sha256": "919ea09953a349c4e5df9aaa26a1c2f66ea9cc56fca40b9917dfab9126b8ba63",
-      "bytes": 220358
+      "sha256": "8e67c797b3f4b635bfabeb6f5b269b1bdd5918e30140dcda022b6602106e549f",
+      "bytes": 253997
     },
     "i18n.json": {
-      "sha256": "63506e36f4e9177f9baf0c43f5c9ae2bedee308d63905f1b7b03d62680ff707b",
-      "bytes": 136290
+      "sha256": "765150fbbfea865bacea10b9e31c2cb6e9b07b539952a046eaa69f429427f188",
+      "bytes": 136570
     },
     "workbench-preferences.mjs": {
       "sha256": "ddbd6038fbad3af53586d4126795b872218ee769919185dc2e4163b728e55966",

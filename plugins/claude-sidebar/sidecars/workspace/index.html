@@ -5,6 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>工作台</title>
   <script src="/preload.js"></script>
+  <script>
+    (() => {
+      try {
+        const raw = localStorage.getItem('claudeSidebar.theme');
+        if (!raw) return;
+        const cached = JSON.parse(raw);
+        const root = document.documentElement;
+        if (!root.dataset.agPreset && cached?.preset) root.dataset.agPreset = cached.preset;
+        if (!root.dataset.agDarkPreset && cached?.darkPreset) root.dataset.agDarkPreset = cached.darkPreset;
+        if (cached?.envTheme === 'dark' || cached?.envTheme === 'light') root.dataset.envTheme = cached.envTheme;
+      } catch {}
+    })();
+  </script>
   <style>
     /* Match Chuanban Antigravity Theme Patch fonts (Google Sans Flex × 更纱黑体 UI SC + Anthropic Mono) */
     @font-face {
@@ -541,9 +554,13 @@
 
     :root {
       --env-content-size: 13px;
-      --env-title-inset: 4px;
+      --env-fs-body: 13px;
+      --env-fs-secondary: 12px;
+      --env-fs-meta: 11px;
+      --env-title-inset: 6px;
       --env-regular-weight: 400;
       --env-heading-weight: 600;
+      --env-subtle: color-mix(in srgb, var(--env-muted) 72%, var(--env-panel-bg));
       --env-client-font: 'Google Sans Flex', 'Google Sans', 'AgSarasaUI', 'Sarasa UI SC', '更纱黑体 UI SC', 'PingFang SC', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
       --env-mono-font: 'Anthropic Mono', 'Anthropic Mono Web', 'Sarasa Mono Slab SC', '等距更纱黑体 Slab SC', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
@@ -578,6 +595,12 @@
       z-index: 20;
       background: var(--env-topbar-bg, var(--env-panel-bg));
       padding: 10px clamp(10px, 4vw, 14px) 0;
+      container-type: inline-size;
+      container-name: env-topbar;
+    }
+    @container env-topbar (max-width: 245px) {
+      #btn-side-question span { display: none; }
+      #btn-side-question { padding: 0 6px; }
     }
     .topbar-head {
       display: flex;
@@ -591,11 +614,12 @@
       border: 0;
       background: transparent;
       color: var(--env-fg-strong);
+      font-size: var(--env-fs-body);
       font-weight: var(--env-heading-weight);
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 3px 5px;
+      padding: 3px var(--env-title-inset);
       border-radius: 7px;
       min-width: 0;
       flex: 1;
@@ -603,6 +627,7 @@
       text-align: left;
     }
     .ws-title-btn:hover { background: var(--env-row-hover); }
+    .topbar-head .pill-btn.sm { height: 25px; padding: 0 8px; font-size: var(--env-fs-secondary); }
     .ws-title-text {
       overflow: hidden;
       text-overflow: ellipsis;
@@ -628,8 +653,8 @@
       color: var(--env-muted);
       padding: 6px 4px 7px;
       border-radius: 0;
-      font-size: 12px;
-      font-weight: 500;
+      font-size: var(--env-fs-secondary);
+      font-weight: var(--env-regular-weight);
       cursor: pointer;
       display: inline-flex;
       align-items: center;
@@ -647,14 +672,14 @@
       box-shadow: inset 0 -1.5px 0 var(--env-fg-strong);
     }
     .tab-badge {
-      font-size: 10.5px;
+      font-size: var(--env-fs-meta);
       line-height: 1;
       padding: 2px 5px;
       border-radius: 999px;
       background: var(--env-accent-soft);
       color: var(--env-accent);
       font-variant-numeric: tabular-nums;
-      font-weight: 600;
+      font-weight: var(--env-heading-weight);
     }
 
     #workspace-panel {
@@ -673,15 +698,20 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 5px;
-      min-height: 24px;
-      padding-inline: var(--env-title-inset);
+      margin-bottom: 4px;
+      min-height: 30px;
+      padding: 4px var(--env-title-inset);
       gap: 8px;
     }
+    .section-header.has-accordion {
+      padding-inline: 0;
+      margin-bottom: 0;
+      gap: 4px;
+    }
     .section-title {
-      color: var(--env-muted);
-      font-weight: var(--env-heading-weight);
-      font-size: 12px;
+      color: var(--env-fg-strong);
+      font-weight: var(--env-regular-weight);
+      font-size: var(--env-fs-body);
     }
 
     .row {
@@ -689,9 +719,10 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      min-height: 31px;
-      padding: 3px 5px;
+      min-height: 30px;
+      padding: 4px var(--env-title-inset);
       border-radius: 7px;
+      font-size: var(--env-fs-body);
       transition: background 0.12s ease;
     }
     .row.clickable { cursor: pointer; width: 100%; border: 0; background: transparent; text-align: left; }
@@ -718,9 +749,9 @@
       stroke-linejoin: round;
     }
 
-    .label-primary { color: var(--env-fg-strong); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .label-text { color: var(--env-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .label-muted { color: var(--env-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+    .label-primary { color: var(--env-fg-strong); font-weight: var(--env-heading-weight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .label-text { color: var(--env-fg); font-weight: var(--env-regular-weight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .label-muted { color: var(--env-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--env-fs-secondary); font-weight: var(--env-regular-weight); font-variant-numeric: tabular-nums; }
 
     .icon-btn {
       appearance: none;
@@ -741,7 +772,7 @@
     .icon-btn:disabled { opacity: 0.45; cursor: default; }
     .icon-btn:hover:not(:disabled) { background: var(--env-row-hover); color: var(--env-fg-strong); }
     .icon-btn.danger:hover:not(:disabled) { background: var(--env-del-bg); color: var(--env-del-fg); }
-    .icon-btn.confirm { background: var(--env-del-bg); color: var(--env-del-fg); width: auto; padding: 0 6px; font-size: 11px; font-weight: 600; }
+    .icon-btn.confirm { background: var(--env-del-bg); color: var(--env-del-fg); width: auto; padding: 0 6px; font-size: var(--env-fs-meta); font-weight: var(--env-heading-weight); }
     .icon-btn svg {
       width: 14px;
       height: 14px;
@@ -759,7 +790,7 @@
       color: var(--env-btn-fg);
       padding: 4px 10px;
       border-radius: 7px;
-      font-size: 12px;
+      font-size: var(--env-fs-secondary);
       cursor: pointer;
       transition: background 0.12s ease, opacity 0.12s ease;
       white-space: nowrap;
@@ -771,9 +802,9 @@
     .pill-btn:disabled { opacity: 0.45; cursor: default; }
     .pill-btn.primary { background: var(--env-fg-strong); color: var(--env-panel-bg); border-color: transparent; font-weight: var(--env-heading-weight); }
     .pill-btn.primary:hover:not(:disabled) { opacity: 0.88; }
-    .pill-btn.accent { background: var(--env-accent-soft); color: var(--env-accent); border-color: transparent; font-weight: 500; }
+    .pill-btn.accent { background: var(--env-accent-soft); color: var(--env-accent); border-color: transparent; font-weight: var(--env-regular-weight); }
     .pill-btn.accent:hover:not(:disabled) { filter: brightness(0.95); }
-    .pill-btn.sm { padding: 2px 7px; font-size: 11px; border-radius: 6px; }
+    .pill-btn.sm { padding: 2px 7px; font-size: var(--env-fs-meta); border-radius: 6px; }
     .pill-btn svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.75; }
 
     /* Switch */
@@ -791,8 +822,8 @@
       justify-content: space-between;
       appearance: none;
       width: 100%;
-      min-height: 31px;
-      gap: 6px;
+      min-height: 30px;
+      gap: 8px;
       border: 0;
       background: transparent;
       text-align: left;
@@ -801,11 +832,13 @@
       cursor: pointer;
     }
     .accordion-header:hover { background: var(--env-row-hover); }
-    .accordion-title { display: inline-flex; align-items: center; gap: 5px; color: var(--env-fg-strong); font-weight: var(--env-heading-weight); min-width: 0; }
-    .chevron { width: 13px; height: 13px; color: var(--env-muted); transition: transform 0.15s ease; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+    .accordion-title { display: inline-flex; align-items: center; gap: 5px; color: var(--env-fg-strong); font-size: var(--env-fs-body); font-weight: var(--env-regular-weight); min-width: 0; }
+    .chevron { width: 13px; height: 13px; color: var(--env-subtle); transition: transform 0.15s ease, color 0.15s ease; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+    .accordion-header:hover .chevron,
+    .is-open .chevron { color: var(--env-muted); }
     .chevron svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .is-open .chevron { transform: rotate(90deg); }
-    .drawer { display: none; padding: 6px 4px 2px; }
+    .drawer { display: none; padding: 6px var(--env-title-inset) 2px; }
     .is-open .drawer { display: block; }
 
     /* Context bar & badges */
@@ -814,10 +847,10 @@
     .ctx-pill-fill.empty { width: 0 !important; }
     .ctx-pill-fill.warn { background: #B88A4B; }
     .ctx-pill-fill.danger { background: #B25D52; }
-    .health-badge { font-size: 11px; padding: 1px 6px; border-radius: 999px; font-weight: 600; }
+    .health-badge { font-size: var(--env-fs-meta); padding: 1px 6px; border-radius: 999px; font-weight: var(--env-heading-weight); }
     .health-badge.warn { background: var(--env-warn-bg); color: var(--env-warn-fg); }
     .health-badge.danger { background: var(--env-del-bg); color: var(--env-del-fg); }
-    .mode-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: var(--env-surface); border: 1px solid var(--env-divider); color: var(--env-muted); font-weight: 500; white-space: nowrap; }
+    .mode-badge { font-size: var(--env-fs-meta); padding: 1px 6px; border-radius: 999px; background: var(--env-surface); border: 1px solid var(--env-divider); color: var(--env-muted); font-weight: var(--env-regular-weight); white-space: nowrap; }
 
     .ctx-subbox {
       margin-top: 7px;
@@ -833,9 +866,9 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 11px;
+      font-size: var(--env-fs-secondary);
       color: var(--env-muted);
-      font-weight: 600;
+      font-weight: var(--env-regular-weight);
       margin-bottom: 1px;
     }
     .swarm-row {
@@ -843,7 +876,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      font-size: 11.5px;
+      font-size: var(--env-fs-secondary);
       padding: 2px 3px;
       border-radius: 5px;
     }
@@ -854,24 +887,35 @@
     .swarm-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--env-muted); flex-shrink: 0; opacity: 0.6; }
     .swarm-dot.running { background: var(--env-accent); opacity: 1; }
     .swarm-role { color: var(--env-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .swarm-model { color: var(--env-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 115px; }
-    .swarm-pct { font-variant-numeric: tabular-nums; font-size: 11px; color: var(--env-fg); flex-shrink: 0; min-width: 28px; text-align: right; }
+    .swarm-model { color: var(--env-muted); font-size: var(--env-fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 115px; }
+    .swarm-pct { font-variant-numeric: tabular-nums; font-size: var(--env-fs-meta); color: var(--env-fg); flex-shrink: 0; min-width: 28px; text-align: right; }
 
     .seg-bar { display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: var(--env-pill-track); margin: 2px 0 9px; gap: 1.5px; }
     .seg-slice { height: 100%; min-width: 3px; border-radius: 2px; }
     .kv-list { display: flex; flex-direction: column; gap: 4px; }
-    .kv-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--env-muted); padding: 1px 0; font-size: 12px; }
+    .kv-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--env-muted); padding: 1px 0; font-size: var(--env-fs-secondary); }
+    .kv-item.is-expandable { cursor: pointer; border-radius: 5px; padding: 2px 4px; margin-inline: -4px; }
+    .kv-item.is-expandable:hover { background: var(--env-row-hover); }
     .kv-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .kv-caret { font-size: 10px; color: var(--env-subtle); transition: transform 0.14s ease; display: inline-block; }
+    .kv-item.is-open .kv-caret { transform: rotate(90deg); color: var(--env-muted); }
+    .kv-children { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 4px 13px; }
+    .kv-child { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--env-fs-meta); color: var(--env-subtle); padding: 1px 0; }
+    .kv-child-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+    .kv-child-val { font-variant-numeric: tabular-nums; color: var(--env-muted); flex-shrink: 0; }
+    .dot.free { border: 1px dashed var(--env-muted); background: transparent; }
     .kv-val { font-variant-numeric: tabular-nums; color: var(--env-fg); flex: none; }
-    .ctx-summary-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 5px; }
-    .ctx-summary-pct { color: var(--env-fg); font-weight: 500; font-variant-numeric: tabular-nums; }
-    .ctx-summary-cap { color: var(--env-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+    .ctx-summary-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: var(--env-fs-secondary); margin-bottom: 5px; }
+    .ctx-summary-pct { color: var(--env-fg-strong); font-weight: var(--env-heading-weight); font-variant-numeric: tabular-nums; }
+    .ctx-summary-cap { color: var(--env-muted); font-size: var(--env-fs-secondary); font-variant-numeric: tabular-nums; }
     .kv-right { display: inline-flex; align-items: center; gap: 10px; flex: none; font-variant-numeric: tabular-nums; }
-    .kv-pct { color: var(--env-muted); min-width: 38px; text-align: right; font-size: 11.5px; }
-    .output-file-row { width: 100%; appearance: none; border: 0; background: transparent; color: var(--env-fg); display: flex; align-items: center; gap: 7px; padding: 4px 5px; border-radius: 6px; cursor: pointer; text-align: left; font-size: 12.5px; }
+    .kv-pct { color: var(--env-muted); min-width: 38px; text-align: right; font-size: var(--env-fs-secondary); }
+    .output-file-row { width: 100%; appearance: none; border: 0; background: transparent; color: var(--env-fg); display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px var(--env-title-inset); border-radius: 6px; cursor: pointer; text-align: left; font-size: var(--env-fs-body); font-weight: var(--env-regular-weight); }
     .output-file-row:hover { background: var(--env-row-hover); }
+    .output-file-row.is-deliverable .output-file-name { color: var(--env-fg-strong); font-weight: var(--env-heading-weight); }
     .output-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-    .output-more-btn { appearance: none; border: 0; background: transparent; color: var(--env-muted); font-size: 12px; padding: 4px 5px; margin-top: 2px; cursor: pointer; border-radius: 6px; }
+    .output-badge { flex-shrink: 0; font-size: 10px; line-height: 1; padding: 2px 5px; border-radius: 999px; background: color-mix(in srgb, var(--env-add-fg) 14%, transparent); color: var(--env-add-fg); font-weight: var(--env-heading-weight); letter-spacing: 0.02em; }
+    .output-more-btn { appearance: none; border: 0; background: transparent; color: var(--env-muted); font-size: var(--env-fs-secondary); padding: 4px var(--env-title-inset); margin-top: 2px; cursor: pointer; border-radius: 6px; }
     .output-more-btn:hover { color: var(--env-fg-strong); background: var(--env-row-hover); }
     .dot { display: inline-block; width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; }
     .ctx-footer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--env-divider); }
@@ -886,7 +930,7 @@
       border: 1px solid var(--env-divider);
     }
     .inline-box.open { display: block; }
-    .box-title { color: var(--env-muted); font-weight: var(--env-heading-weight); font-size: 12px; margin-bottom: 6px; }
+    .box-title { color: var(--env-muted); font-weight: var(--env-regular-weight); font-size: var(--env-fs-secondary); margin-bottom: 6px; }
     .text-input {
       width: 100%;
       border: 1px solid var(--env-input-border);
@@ -894,7 +938,7 @@
       color: var(--env-fg);
       border-radius: 6px;
       padding: 6px 9px;
-      font-size: 12.5px;
+      font-size: var(--env-fs-secondary);
       outline: none;
     }
     .text-input:focus { border-color: var(--env-accent); }
@@ -910,30 +954,30 @@
       background: transparent;
       color: inherit;
       text-align: left;
-      padding: 5px 6px;
+      padding: 5px var(--env-title-inset);
       border-radius: 6px;
       cursor: pointer;
       gap: 8px;
-      font-size: 12.5px;
+      font-size: var(--env-fs-body);
     }
     .ws-option:hover { background: var(--env-row-hover); }
-    .ws-option.active { color: var(--env-accent); font-weight: 600; }
+    .ws-option.active { color: var(--env-accent); font-weight: var(--env-heading-weight); }
     .ws-option .label-muted { max-width: 48%; }
 
     /* Branch badges */
-    .branch-meta { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--env-muted); font-variant-numeric: tabular-nums; }
-    .mini-chip { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--env-surface-strong); color: var(--env-muted); white-space: nowrap; }
-    .mini-chip.staged { background: var(--env-add-bg); color: var(--env-add-fg); font-weight: 500; }
+    .branch-meta { display: inline-flex; align-items: center; gap: 4px; font-size: var(--env-fs-meta); color: var(--env-muted); font-variant-numeric: tabular-nums; }
+    .mini-chip { font-size: var(--env-fs-meta); padding: 1px 6px; border-radius: 999px; background: var(--env-surface-strong); color: var(--env-muted); font-weight: var(--env-regular-weight); white-space: nowrap; }
+    .mini-chip.staged { background: var(--env-add-bg); color: var(--env-add-fg); font-weight: var(--env-heading-weight); }
 
     /* Connectors & Skills */
-    .conn-item { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px; border-radius: 6px; font-size: 12.5px; }
+    .conn-item { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px; border-radius: 6px; font-size: var(--env-fs-secondary); }
     .conn-item:hover { background: var(--env-row-hover); }
     .conn-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
     .conn-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--env-add-fg); flex-shrink: 0; }
     .conn-name { color: var(--env-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .conn-badge { color: var(--env-muted); font-variant-numeric: tabular-nums; font-size: 11.5px; flex-shrink: 0; }
+    .conn-badge { color: var(--env-muted); font-variant-numeric: tabular-nums; font-size: var(--env-fs-secondary); flex-shrink: 0; }
     .skill-usage { border-top: 1px solid var(--env-divider); margin-top: 6px; padding-top: 6px; }
-    .skill-usage-title { color: var(--env-muted); padding: 2px 4px; margin: 0; font-size: 12px; font-weight: var(--env-heading-weight); }
+    .skill-usage-title { color: var(--env-muted); padding: 2px; margin: 0; font-size: var(--env-fs-secondary); font-weight: var(--env-regular-weight); }
     .skill-usage-list { list-style: none; margin: 0; padding: 0; }
     .skill-usage-row .conn-dot { background: var(--env-muted); }
     .skill-usage-row.is-running .conn-dot { background: var(--env-accent); }
@@ -947,9 +991,55 @@
     .goal-summary::-webkit-details-marker { display: none; }
     .goal-summary:hover { background: var(--env-row-hover); }
     .goal-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .goal-status { margin: 0 5px 5px 28px; color: var(--env-muted); font-size: 12px; }
+    .goal-status { margin: 0 5px 5px 28px; color: var(--env-muted); font-size: var(--env-fs-secondary); }
     .goal-details[open] .goal-title { white-space: pre-wrap; overflow-wrap: anywhere; }
     .goal-details[open] .chevron { transform: rotate(90deg); }
+    .step-row { display: flex; align-items: flex-start; gap: 8px; padding: 4px 2px; font-size: var(--env-fs-secondary); line-height: 1.45; color: var(--env-fg); }
+    .step-ico { width: 15px; height: 15px; flex: 0 0 15px; margin-top: 2px; display: inline-flex; align-items: center; justify-content: center; color: var(--env-muted); }
+    .step-ico svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+    .step-ico.done { color: var(--env-ok, #22844b); }
+    .step-ico.in_progress { color: var(--env-accent); }
+    .step-ico.failed { color: var(--env-danger, #bf304e); }
+    .step-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .step-row.done .step-title { color: var(--env-muted); }
+    .steps-focus { padding: 0 2px 6px; font-size: var(--env-fs-secondary); color: var(--env-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .label-muted.is-stale { color: var(--env-subtle); }
+    .steps-alert {
+      margin: 0 2px 6px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      font-size: var(--env-fs-secondary);
+      line-height: 1.4;
+      background: var(--env-warn-bg);
+      color: var(--env-warn-fg);
+    }
+    .steps-alert.danger { background: var(--env-del-bg); color: var(--env-del-fg); }
+    .steps-tools-details { margin-top: 6px; border-top: 1px solid var(--env-divider); padding-top: 4px; }
+    .steps-tools-summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 3px 2px;
+      font-size: var(--env-fs-secondary);
+      color: var(--env-muted);
+      border-radius: 5px;
+    }
+    .steps-tools-summary::-webkit-details-marker { display: none; }
+    .steps-tools-summary:hover { background: var(--env-row-hover); color: var(--env-fg); }
+    .steps-tool-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 3px 4px;
+      font-size: var(--env-fs-secondary);
+      color: var(--env-fg);
+    }
+    .steps-tool-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+    .steps-tool-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .steps-tool-dur { font-size: var(--env-fs-meta); color: var(--env-muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
     .task-row {
       width: 100%;
       appearance: none;
@@ -960,7 +1050,7 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 5px 6px;
+      padding: 5px var(--env-title-inset);
       border-radius: 7px;
       transition: background 0.12s ease;
     }
@@ -988,7 +1078,8 @@
     .task-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
     .task-title {
       color: var(--env-fg);
-      font-size: 12.5px;
+      font-size: var(--env-fs-body);
+      font-weight: var(--env-regular-weight);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -997,7 +1088,7 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      font-size: 11px;
+      font-size: var(--env-fs-meta);
       color: var(--env-muted);
       white-space: nowrap;
       overflow: hidden;
@@ -1016,12 +1107,63 @@
     }
     .task-jump svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .task-row.clickable:hover .task-jump { opacity: 1; transform: translateX(1px); }
-    .task-group-label {
-      font-size: 11px;
-      color: var(--env-muted);
-      padding: 4px 6px 2px;
-      font-weight: 500;
+    .task-ctx-ring { width: 14px; height: 14px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+    .task-ctx-ring svg { width: 14px; height: 14px; transform: rotate(-90deg); }
+    .env-tip-pop {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 120;
+      max-width: min(290px, calc(100vw - 16px));
+      padding: 6px 9px;
+      border-radius: 7px;
+      background: var(--env-card-bg);
+      color: var(--env-fg);
+      border: 1px solid var(--env-divider);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.14);
+      font-size: var(--env-fs-secondary);
+      line-height: 1.4;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.12s ease;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
+    .env-tip-pop.show { opacity: 1; visibility: visible; }
+    .task-group-label {
+      font-size: var(--env-fs-secondary);
+      color: var(--env-muted);
+      padding: 4px var(--env-title-inset) 2px;
+      font-weight: var(--env-regular-weight);
+    }
+    .task-fold-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px var(--env-title-inset);
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--env-muted);
+      font: inherit;
+      font-size: var(--env-fs-secondary);
+      cursor: pointer;
+      text-align: left;
+      margin-top: 2px;
+    }
+    .task-fold-btn:hover { background: var(--env-row-hover); color: var(--env-fg); }
+    .task-fold-caret {
+      display: inline-flex;
+      width: 12px;
+      height: 12px;
+      color: var(--env-subtle);
+      transition: transform 0.16s ease;
+      flex-shrink: 0;
+    }
+    .task-fold-btn.is-open .task-fold-caret { transform: rotate(90deg); }
 
     /* File Tree & File Lists */
     .breadcrumb {
@@ -1029,8 +1171,8 @@
       align-items: center;
       flex-wrap: wrap;
       gap: 2px;
-      padding: 4px 2px 6px;
-      font-size: 12px;
+      padding: 4px var(--env-title-inset) 6px;
+      font-size: var(--env-fs-secondary);
       color: var(--env-muted);
     }
     .crumb-btn {
@@ -1041,10 +1183,10 @@
       padding: 2px 5px;
       border-radius: 5px;
       cursor: pointer;
-      font-size: 12px;
+      font-size: var(--env-fs-secondary);
     }
     .crumb-btn:hover { background: var(--env-row-hover); color: var(--env-fg-strong); }
-    .crumb-btn.current { color: var(--env-fg-strong); font-weight: 600; }
+    .crumb-btn.current { color: var(--env-fg-strong); font-weight: var(--env-heading-weight); }
 
     .file-list { display: flex; flex-direction: column; gap: 1px; }
     .file-item {
@@ -1052,7 +1194,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      padding: 4px 5px;
+      min-height: 30px;
+      padding: 4px var(--env-title-inset);
       border-radius: 6px;
       transition: background 0.12s ease;
     }
@@ -1071,20 +1214,20 @@
       padding: 1px 0;
       cursor: pointer;
     }
-    .file-tag { width: 14px; text-align: center; flex-shrink: 0; color: var(--env-muted); font-weight: 600; font-size: 11.5px; }
+    .file-tag { width: 14px; text-align: center; flex-shrink: 0; color: var(--env-muted); font-weight: var(--env-heading-weight); font-size: var(--env-fs-meta); }
     .file-tag.M { color: #d97706; }
     .file-tag.A, .file-tag.U { color: var(--env-add-fg); }
     .file-tag.D { color: var(--env-del-fg); }
-    .file-name { color: var(--env-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
-    .file-sub { color: var(--env-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-name { color: var(--env-fg); font-weight: var(--env-regular-weight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--env-fs-body); }
+    .file-sub { color: var(--env-muted); font-size: var(--env-fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .file-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
-    .file-stat { font-variant-numeric: tabular-nums; display: inline-flex; gap: 4px; font-size: 11.5px; margin-right: 2px; }
-    .diff-stats { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 600; }
+    .file-stat { font-variant-numeric: tabular-nums; display: inline-flex; gap: 4px; font-size: var(--env-fs-meta); margin-right: 2px; }
+    .diff-stats { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: var(--env-heading-weight); font-size: var(--env-fs-secondary); }
     .diff-add { color: var(--env-add-fg); }
     .diff-del { color: var(--env-del-fg); }
 
     .commit-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; gap: 8px; flex-wrap: wrap; }
-    .checkbox-label { display: inline-flex; align-items: center; gap: 5px; color: var(--env-muted); font-size: 12px; cursor: pointer; }
+    .checkbox-label { display: inline-flex; align-items: center; gap: 5px; color: var(--env-muted); font-size: var(--env-fs-secondary); cursor: pointer; }
 
     /* Servers & Scripts cards */
     .server-card {
@@ -1101,25 +1244,10 @@
     .server-info { min-width: 0; flex: 1; }
     .server-top { display: flex; align-items: center; gap: 6px; }
     .server-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--env-add-fg); flex-shrink: 0; }
-    .server-port { font-family: var(--env-mono-font); font-size: 11.5px; color: var(--env-accent); font-weight: 600; }
-    .server-cmd { font-family: var(--env-mono-font); font-size: 11px; color: var(--env-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .server-port { font-family: var(--env-mono-font); font-size: var(--env-fs-meta); color: var(--env-accent); font-weight: var(--env-heading-weight); }
+    .server-cmd { font-family: var(--env-mono-font); font-size: var(--env-fs-meta); color: var(--env-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 
-    /* Slide-over Diff / Code Review Drawer */
-    .preview-drawer {
-      position: fixed;
-      inset: 0;
-      z-index: 50;
-      background: var(--env-panel-bg);
-      display: flex;
-      flex-direction: column;
-      transform: translateX(100%);
-      transition: transform 0.18s ease;
-      pointer-events: none;
-    }
-    .preview-drawer.open {
-      transform: translateX(0);
-      pointer-events: auto;
-    }
+    /* Drawer Head (shared by Settings drawer) */
     .preview-head {
       display: flex;
       align-items: center;
@@ -1129,182 +1257,6 @@
       border-bottom: 1px solid var(--env-divider);
       background: var(--env-panel-bg);
       flex-shrink: 0;
-    }
-    .preview-title-wrap { min-width: 0; flex: 1; }
-    .preview-name { font-weight: 600; color: var(--env-fg-strong); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .preview-dir { font-size: 11px; color: var(--env-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .preview-subbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      padding: 6px 10px;
-      border-bottom: 1px solid var(--env-divider);
-      background: var(--env-surface);
-      flex-shrink: 0;
-      flex-wrap: wrap;
-    }
-    .seg-toggle { display: inline-flex; background: var(--env-panel-bg); border: 1px solid var(--env-divider); border-radius: 6px; padding: 2px; gap: 2px; }
-    .seg-toggle button {
-      appearance: none;
-      border: 0;
-      background: transparent;
-      color: var(--env-muted);
-      font-size: 11.5px;
-      padding: 2px 8px;
-      border-radius: 4px;
-      cursor: pointer;
-    }
-    .seg-toggle button.active { background: var(--env-accent-soft); color: var(--env-accent); font-weight: 600; }
-    .preview-body {
-      flex: 1;
-      overflow: auto;
-      padding: 6px 0 18px;
-      font-family: var(--env-mono-font);
-      font-size: 11.5px;
-      line-height: 1.5;
-      user-select: text;
-    }
-    .code-line {
-      display: flex;
-      padding: 0 10px 0 4px;
-      white-space: pre-wrap;
-      word-break: break-all;
-    }
-    .code-line:hover { background: var(--env-row-hover); }
-    .code-line.add { background: var(--env-add-bg); color: var(--env-fg-strong); }
-    .code-line.del { background: var(--env-del-bg); color: var(--env-fg); }
-    .code-line.sep { background: var(--env-surface); color: var(--env-muted); font-style: italic; padding-block: 2px; }
-    .line-no {
-      width: 38px;
-      flex-shrink: 0;
-      text-align: right;
-      padding-right: 8px;
-      color: var(--env-muted);
-      user-select: none;
-      font-variant-numeric: tabular-nums;
-      opacity: 0.75;
-    }
-    .line-sig { width: 14px; flex-shrink: 0; text-align: center; user-select: none; font-weight: 600; }
-    .code-line.add .line-sig { color: var(--env-add-fg); }
-    .code-line.del .line-sig { color: var(--env-del-fg); }
-    .line-txt { flex: 1; min-width: 0; cursor: text; }
-    .code-line.is-clickable { cursor: pointer; }
-    .code-line.is-clickable .line-no,
-    .code-line.is-clickable .line-sig { cursor: pointer; }
-    .code-line.is-clickable:hover .line-no { color: var(--env-fg-strong); opacity: 1; }
-    .code-line.is-range-selected {
-      background: var(--cds-bg-editor-comment) !important;
-      box-shadow: inset 2px 0 0 var(--env-warn-fg);
-    }
-    .code-line.has-comment {
-      background: var(--cds-bg-editor-comment) !important;
-      box-shadow: inset 2px 0 0 var(--env-warn-fg);
-    }
-    .code-line.is-commenting {
-      background: var(--cds-bg-editor-comment);
-      box-shadow: inset 2px 0 0 var(--env-warn-fg);
-    }
-    .line-comment-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--env-warn-fg);
-      flex-shrink: 0;
-      align-self: center;
-      margin-right: 4px;
-    }
-    .line-comment-inline {
-      margin: 3px 10px 6px 42px;
-      padding: 8px 10px;
-      border-radius: 7px;
-      background: var(--cds-bg-editor-comment);
-      border: 1px solid var(--cds-border-editor-comment);
-      font-family: var(--env-client-font, system-ui, sans-serif);
-      font-size: 12px;
-      line-height: 1.45;
-      color: var(--env-fg);
-    }
-    .line-comment-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      margin-bottom: 5px;
-    }
-    .line-comment-range-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 1px 6px;
-      border-radius: 999px;
-      border: 1px solid var(--cds-border-editor-comment);
-      background: color-mix(in srgb, var(--env-warn-fg) 10%, transparent);
-      color: var(--env-fg-strong);
-      font-family: var(--env-mono-font);
-      font-size: 10.5px;
-      line-height: 1.4;
-      white-space: nowrap;
-    }
-    .line-comment-saved {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .line-comment-body {
-      flex: 1;
-      min-width: 0;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .line-comment-actions {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      flex-shrink: 0;
-    }
-    .line-comment-editor textarea {
-      width: 100%;
-      min-height: 54px;
-      resize: vertical;
-      border-radius: 6px;
-      border: 1px solid var(--cds-border-editor-comment);
-      background: var(--env-input-bg);
-      color: var(--env-fg);
-      padding: 6px 8px;
-      font-family: inherit;
-      font-size: 12px;
-      line-height: 1.4;
-      outline: none;
-    }
-    .line-comment-editor textarea:focus {
-      border-color: var(--env-warn-fg);
-    }
-    .line-comment-editor-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      margin-top: 6px;
-    }
-    .review-summary-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 6px 10px;
-      background: var(--cds-bg-editor-comment);
-      border-bottom: 1px solid var(--cds-border-editor-comment);
-      font-size: 11.5px;
-      color: var(--env-fg);
-      flex-shrink: 0;
-    }
-    .review-summary-bar[hidden] { display: none; }
-    .review-summary-bar.in-tab {
-      border: 1px solid var(--cds-border-editor-comment);
-      border-radius: 8px;
-      margin: 6px 0 8px;
     }
     .checkpoint-list {
       display: flex;
@@ -1323,24 +1275,24 @@
       border-radius: 6px;
       background: var(--env-panel-bg);
       border: 1px solid var(--env-divider);
-      font-size: 11.5px;
+      font-size: var(--env-fs-secondary);
     }
     .checkpoint-info { min-width: 0; flex: 1; }
     .checkpoint-msg {
       color: var(--env-fg-strong);
-      font-weight: 500;
+      font-weight: var(--env-heading-weight);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .checkpoint-meta {
-      font-size: 10.5px;
+      font-size: var(--env-fs-meta);
       color: var(--env-muted);
       font-family: var(--env-mono-font);
     }
 
-    .empty-hint { color: var(--env-muted); padding: 6px 6px; font-size: 12px; }
-    .panel-status { margin: 2px 0 6px; padding: 0 4px; color: var(--env-del-fg); font-size: 12px; overflow-wrap: anywhere; }
+    .empty-hint { color: var(--env-subtle); padding: 6px var(--env-title-inset); font-size: var(--env-fs-secondary); }
+    .panel-status { margin: 2px 0 6px; padding: 0 var(--env-title-inset); color: var(--env-del-fg); font-size: var(--env-fs-secondary); overflow-wrap: anywhere; }
 
     .toast {
       position: fixed;
@@ -1351,7 +1303,7 @@
       color: var(--env-toast-fg);
       padding: 6px 12px;
       border-radius: 8px;
-      font-size: 12px;
+      font-size: var(--env-fs-secondary);
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.18s ease, transform 0.18s ease;
@@ -1362,6 +1314,86 @@
       text-overflow: ellipsis;
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .toast.has-action {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 94%;
+    }
+    .toast-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .toast-action {
+      flex: none;
+      border: 0;
+      border-radius: 5px;
+      padding: 2px 7px;
+      font-family: inherit;
+      font-size: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.16);
+      color: inherit;
+      transition: background 0.12s ease;
+    }
+    .toast-action:hover { background: rgba(255, 255, 255, 0.28); }
+
+    .file-ctx-menu {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 130;
+      min-width: 156px;
+      max-width: min(230px, calc(100vw - 16px));
+      padding: 4px;
+      border-radius: 9px;
+      background: var(--env-card-bg);
+      color: var(--env-fg);
+      border: 1px solid var(--env-divider);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .file-ctx-menu[hidden] { display: none; }
+    .file-ctx-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--env-fg);
+      padding: 6px 8px;
+      font-family: inherit;
+      font-size: var(--env-fs-secondary);
+      text-align: left;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background 0.1s ease;
+    }
+    .file-ctx-item:hover, .file-ctx-item:focus-visible {
+      background: var(--env-row-hover);
+      outline: none;
+    }
+    .file-ctx-item svg {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      color: var(--env-muted);
+    }
+    .file-ctx-sep {
+      height: 1px;
+      margin: 2px 4px;
+      background: var(--env-divider);
+    }
 
     .spin { animation: spin 0.8s linear infinite; }
     @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
@@ -1377,7 +1409,7 @@
       transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .settings-drawer.open { transform: translateX(0); }
-    .settings-heading { margin: 0; font-size: 14px; font-weight: 600; }
+    .settings-heading { margin: 0; font-size: var(--env-fs-body); font-weight: var(--env-heading-weight); color: var(--env-fg-strong); }
     .settings-body { flex: 1; overflow: auto; padding: 2px 14px 16px; }
     .settings-row {
       display: flex;
@@ -1389,7 +1421,7 @@
       min-height: 44px;
       border-bottom: 1px solid var(--env-divider);
     }
-    .settings-label { font-size: 13px; color: var(--env-fg); }
+    .settings-label { font-size: var(--env-fs-body); color: var(--env-fg); }
     .settings-select {
       min-width: 0;
       max-width: 100%;
@@ -1416,8 +1448,8 @@
       align-items: center;
       padding: 1px 5px;
       border-radius: 4px;
-      font-size: 10px;
-      font-weight: 600;
+      font-size: var(--env-fs-meta);
+      font-weight: var(--env-heading-weight);
       font-family: var(--env-mono-font);
       background: var(--env-accent-soft);
       color: var(--env-accent);
@@ -1425,10 +1457,43 @@
       flex-shrink: 0;
     }
 
+    @keyframes skelPulse {
+      0%, 100% { opacity: 0.48; }
+      50% { opacity: 0.9; }
+    }
+    body.is-loading #env-name,
+    body.is-loading #env-path,
+    body.is-loading #env-branch,
+    body.is-loading #ctx-pct,
+    body.is-loading #conn-count {
+      display: inline-block;
+      color: transparent !important;
+      background: var(--env-surface);
+      border-radius: 5px;
+      height: 13px;
+      line-height: 13px;
+      vertical-align: middle;
+      user-select: none;
+      pointer-events: none;
+      animation: skelPulse 1.3s ease-in-out infinite;
+    }
+    body.is-loading #env-name { width: 96px; height: 14px; }
+    body.is-loading #env-path { width: 148px; }
+    body.is-loading #env-branch { width: 64px; }
+    body.is-loading #ctx-pct { width: 28px; height: 11px; }
+    body.is-loading #conn-count { width: 28px; height: 11px; }
+    @media (prefers-reduced-motion: reduce) {
+      body.is-loading #env-name,
+      body.is-loading #env-path,
+      body.is-loading #env-branch,
+      body.is-loading #ctx-pct,
+      body.is-loading #conn-count { animation: none; opacity: 0.7; }
+    }
+
     [hidden] { display: none !important; }
   </style>
 </head>
-<body>
+<body class="is-loading">
 
 <header class="topbar">
   <div class="topbar-head">
@@ -1480,14 +1545,6 @@
   <!-- ==================== TAB 1: OVERVIEW ==================== -->
   <div class="tab-pane active" id="pane-overview">
     <section class="section">
-      <button type="button" class="row clickable" id="review-conversation-edits" hidden>
-        <span class="row-left">
-          <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M13 2v7h7m-12 5h8m-8 4h5"/></svg></span>
-          <span class="label-text" id="review-conversation-label"></span>
-        </span>
-        <span class="label-muted" data-i18n="reviewConversationAction">View changes</span>
-      </button>
-
       <button type="button" class="row clickable" id="row-folder" data-i18n-title="openFolderTitle" title="Open in Explorer">
         <span class="row-left">
           <span class="ico"><svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
@@ -1502,6 +1559,7 @@
           <span class="label-text" id="env-branch">—</span>
         </span>
         <span class="row-right">
+          <span class="health-badge warn" id="branch-op" hidden></span>
           <span class="branch-meta" id="branch-ab" hidden></span>
           <span class="mini-chip" id="branch-wt" hidden></span>
         </span>
@@ -1509,9 +1567,13 @@
 
       <div class="inline-box" id="branch-picker">
         <div class="box-title" data-i18n="switchBranchTitle">Switch Local Branch</div>
+        <div class="steps-alert" id="branch-op-notice" hidden></div>
+        <div class="input-row" id="branch-search-row" hidden>
+          <input type="text" class="text-input" id="branch-search-input" data-i18n-placeholder="branchSearchPlaceholder" placeholder="Filter branches…" />
+        </div>
         <div id="branch-list"></div>
         <div id="wt-section" hidden style="margin-top:8px;padding-top:6px;border-top:1px solid var(--env-divider);">
-          <div class="box-title">Worktrees</div>
+          <div class="box-title" data-i18n="worktreesTitle">Worktrees</div>
           <div id="wt-list"></div>
         </div>
       </div>
@@ -1521,13 +1583,12 @@
     <div class="divider"></div>
 
     <!-- Context & Smart Handoff -->
-    <section class="section is-open" id="sec-context">
-      <button type="button" class="accordion-header" id="ctx-header" aria-expanded="true">
+    <section class="section" id="sec-context">
+      <button type="button" class="accordion-header" id="ctx-header" aria-expanded="false">
         <span class="accordion-title">
           <span data-i18n="contextTitle">Context</span>
           <span class="chevron"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
           <span class="mode-badge" id="ctx-mode-badge" hidden></span>
-          <span class="health-badge" id="ctx-health" hidden></span>
         </span>
         <span class="row-right">
           <span class="label-muted" id="ctx-pct" style="font-variant-numeric: tabular-nums;">—</span>
@@ -1535,29 +1596,47 @@
         </span>
       </button>
       <div class="drawer" id="ctx-drawer">
-        <div class="ctx-summary-row" id="ctx-summary-row" hidden>
-          <span class="ctx-summary-pct" id="ctx-summary-pct"></span>
-          <span class="ctx-summary-cap" id="ctx-summary-cap"></span>
-        </div>
         <div class="seg-bar" id="ctx-seg-bar"></div>
         <div class="kv-list" id="ctx-breakdown"></div>
         <div class="ctx-subbox" id="ctx-orchestrator-box" hidden></div>
         <div class="ctx-subbox" id="ctx-swarm-box" hidden></div>
-        <div class="kv-item" id="ctx-last-cache" style="border-top:1px solid var(--env-divider);margin-top:6px;padding-top:6px;">
-          <span class="kv-left" data-i18n="lastCacheLabel">Last-Turn Cache Hit</span>
-          <span class="kv-val" id="ctx-last-cache-val">—</span>
-        </div>
-        <div class="kv-item" id="ctx-cache-hit">
-          <span class="kv-left" data-i18n="cumCacheLabel">Cumulative Cache Hit</span>
-          <span class="kv-val" id="ctx-cache-hit-value">—</span>
+        <div class="kv-item" id="ctx-cache-row" style="border-top:1px solid var(--env-divider);margin-top:6px;padding-top:6px;">
+          <span class="kv-left" data-i18n="cacheHitLabel">Cache Hit</span>
+          <span class="kv-val" id="ctx-cache-val">—</span>
         </div>
         <div class="ctx-footer-bar">
-          <span class="label-muted" style="font-size:11.5px;" data-i18n="handoffDesc">0-Token Handoff Export</span>
-          <button type="button" class="pill-btn accent sm" id="btn-smart-handoff" data-i18n-title="handoffTitle" title="Copy structured Markdown summary of goals, edited files, and git state">
-            <svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
-            <span data-i18n="handoffBtn">Smart Handoff</span>
-          </button>
+          <span class="label-muted" data-i18n="handoffDesc">0-Token Handoff Export</span>
+          <div class="row-right">
+            <button type="button" class="pill-btn sm" id="btn-export-md" data-i18n-title="exportMdTitle" title="Export full conversation as Markdown">
+              <span data-i18n="exportMdBtn">Export MD</span>
+            </button>
+            <button type="button" class="pill-btn accent sm" id="btn-smart-handoff" data-i18n-title="handoffTitle" title="Copy structured Markdown summary of goals, edited files, and git state">
+              <svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
+              <span data-i18n="handoffBtn">Smart Handoff</span>
+            </button>
+          </div>
         </div>
+      </div>
+    </section>
+
+    <div class="divider" id="steps-divider" hidden></div>
+    <section class="section" id="sec-steps" hidden>
+      <button type="button" class="accordion-header" id="steps-header" aria-expanded="false">
+        <span class="accordion-title">
+          <span data-i18n="stepsTitle">Steps</span>
+          <span class="chevron"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+          <span class="health-badge" id="steps-phase-badge" hidden></span>
+        </span>
+        <span class="label-muted" id="steps-count"></span>
+      </button>
+      <div class="drawer" id="steps-drawer">
+        <div class="steps-alert" id="steps-alert" hidden></div>
+        <div class="steps-focus" id="steps-focus" hidden></div>
+        <ul class="overview-list" id="steps-list"></ul>
+        <details class="steps-tools-details" id="steps-tools-details" hidden>
+          <summary class="steps-tools-summary" id="steps-tools-summary"></summary>
+          <div id="steps-tools-list"></div>
+        </details>
       </div>
     </section>
 
@@ -1600,8 +1679,8 @@
       <button type="button" class="output-more-btn" id="btn-outputs-more" hidden></button>
     </section>
 
-    <div class="divider"></div>
-    <section class="section" id="sec-tasks">
+    <div class="divider" id="tasks-divider" hidden></div>
+    <section class="section" id="sec-tasks" hidden>
       <div class="section-header">
         <span class="section-title" data-i18n="tasksTitle">Background Tasks</span>
         <span class="label-muted" id="task-count"></span>
@@ -1638,17 +1717,6 @@
             <span data-i18n="checkpointBtn">Checkpoints</span>
           </button>
           <button class="pill-btn sm primary" id="btn-commit-open" disabled hidden data-i18n="commitBtn">Commit</button>
-        </div>
-      </div>
-
-      <div class="review-summary-bar in-tab" id="changes-review-bar" hidden>
-        <span id="changes-review-count"></span>
-        <div class="row-right">
-          <button type="button" class="pill-btn sm" id="btn-changes-insert-review" data-i18n="insertReviewBtn">Insert to Input</button>
-          <button type="button" class="pill-btn sm primary" id="btn-changes-copy-review" data-i18n="sendReviewBtn">Send to Agent</button>
-          <button type="button" class="icon-btn" id="btn-changes-clear-review" data-i18n-title="clearReviewTitle" title="Clear all review comments">
-            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
         </div>
       </div>
 
@@ -1698,7 +1766,7 @@
   <!-- ==================== TAB 4: SERVERS ==================== -->
   <div class="tab-pane" id="pane-servers">
     <section class="section" id="sec-local-servers">
-      <div class="section-header" style="margin-bottom:0;">
+      <div class="section-header has-accordion">
         <button type="button" class="accordion-header" id="local-servers-header" aria-expanded="false" style="flex:1;min-width:0;">
           <span class="accordion-title">
             <span data-i18n="serversTitle">Local Listening Servers</span>
@@ -1743,53 +1811,6 @@
   </div>
 </main>
 
-<!-- ==================== SLIDE-OVER DIFF / CODE REVIEW DRAWER ==================== -->
-<aside class="preview-drawer" id="preview-drawer" aria-hidden="true">
-  <div class="preview-head">
-    <button type="button" class="icon-btn" id="btn-preview-back" data-i18n-title="backTitle" title="Back">
-      <svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-    </button>
-    <div class="preview-title-wrap">
-      <div class="preview-name" id="preview-name">—</div>
-      <div class="preview-dir" id="preview-dir">—</div>
-    </div>
-    <div class="row-right">
-      <button type="button" class="pill-btn accent sm" id="btn-preview-native" data-i18n-title="nativeReviewTitle" title="Open in native fileView to add inline comments">
-        <svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-        <span data-i18n="nativeReviewBtn">Comment</span>
-      </button>
-      <button type="button" class="icon-btn" id="btn-preview-copy" data-i18n-title="copySourceTitle" title="Copy file source">
-        <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-      </button>
-      <button type="button" class="icon-btn" id="btn-preview-ext" data-i18n-title="openExtTitle" title="Open with system default editor">
-        <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-      </button>
-    </div>
-  </div>
-  <div class="preview-subbar">
-    <div class="seg-toggle">
-      <button type="button" id="btn-mode-diff" class="active">Diff</button>
-      <button type="button" id="btn-mode-code" data-i18n="codeModeBtn">Code</button>
-    </div>
-    <span class="label-muted" style="font-size:11px;" data-i18n="clickLineToAnnotateHint">Click any line to annotate</span>
-    <div class="row-right" id="preview-git-actions" hidden>
-      <button type="button" class="pill-btn sm" id="btn-preview-stage" data-i18n="stageBtn">Stage</button>
-      <button type="button" class="pill-btn sm" id="btn-preview-revert" style="color:var(--env-del-fg);" data-i18n="revertBtn">Revert</button>
-    </div>
-  </div>
-  <div class="review-summary-bar" id="preview-review-bar" hidden>
-    <span id="preview-review-count"></span>
-    <div class="row-right">
-      <button type="button" class="pill-btn sm" id="btn-preview-insert-review" data-i18n="insertReviewBtn">Insert to Input</button>
-      <button type="button" class="pill-btn sm primary" id="btn-preview-copy-review" data-i18n="sendReviewBtn">Send to Agent</button>
-      <button type="button" class="icon-btn" id="btn-preview-clear-review" data-i18n-title="clearReviewTitle" title="Clear all review comments">
-        <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
-    </div>
-  </div>
-  <div class="preview-body" id="preview-body"></div>
-</aside>
-
 <!-- Workspace preferences -->
 <aside class="settings-drawer" id="settings-drawer" aria-labelledby="workspace-settings-heading" aria-hidden="true" inert>
   <div class="preview-head">
@@ -1827,6 +1848,8 @@
 </aside>
 
 <div class="toast" id="toast" role="status"></div>
+<div class="env-tip-pop" id="env-tip-pop" role="tooltip"></div>
+<div class="file-ctx-menu" id="file-ctx-menu" role="menu" hidden></div>
 
 <script>
   const I18N = {
@@ -1850,16 +1873,42 @@
       manualChip: 'Manual',
       branchPickTitle: 'Switch local branch / view Worktrees',
       switchBranchTitle: 'Switch Local Branch',
+      branchSearchPlaceholder: 'Filter branches…',
+      branchOpNotice: 'Git {op} in progress — finish or abort before switching branches',
+      branchWorktreeChip: 'Worktree',
+      worktreesTitle: 'Worktrees',
+      annotatedTitle: 'Annotated',
       liveSyncLabel: 'Auto-refresh (4s)',
       contextTitle: 'Context',
+      cacheHitLabel: 'Cache Hit',
+      cacheShortCum: 'cum {pct}',
       lastCacheLabel: 'Last-Turn Cache Hit',
       cumCacheLabel: 'Cumulative Cache Hit',
-      handoffDesc: '0-Token Handoff Export',
+      handoffDesc: 'Export',
       handoffTitle: 'Copy structured Markdown summary of goals, edited files, and git state',
-      handoffBtn: 'Smart Handoff',
+      handoffBtn: 'Handoff',
+      exportMdBtn: 'Markdown',
+      exportMdTitle: 'Export full conversation as Markdown',
+      exportMdDone: 'Exported {file}',
+      exportMdSaved: 'Saved to {path}',
+      exportMdReveal: 'Open folder',
+      exportMdCopied: 'Copied full Markdown to clipboard',
+      exportMdEmpty: 'No transcript found to export',
       connectorsTitle: 'Connectors & Skills',
       skillsTitle: 'Skills in Conversation',
       goalsTitle: 'Goals',
+      stepsTitle: 'Steps',
+      phaseThinking: 'Thinking',
+      phaseTool: 'Tool',
+      phaseStreaming: 'Streaming',
+      phaseWaiting: 'Waiting approval',
+      phaseSubagent: 'Subagent',
+      phaseRetrying: 'Retrying',
+      stallBadge: 'Silent {sec}s',
+      stallAlert: 'No output for {sec}s — stream may have stalled',
+      retryAlert: 'Retry #{n}: {reason}',
+      waitingAlert: 'Waiting for approval: {tool}',
+      recentToolsTitle: 'Recent tools ({n})',
       tasksTitle: 'Background Tasks',
       tasksLoading: 'Loading background tasks…',
       fileSearchPlaceholder: 'Search project files…',
@@ -1873,9 +1922,10 @@
       gitLoading: 'Reading Git status…',
       agentFilesTitle: 'Modified by Agent',
       agentFilesEmpty: 'No files modified in this conversation',
+      deliverableLabel: 'Deliverable',
       reviewConversationEdits: 'Files changed in this conversation: {n}',
       reviewConversationAction: 'View changes',
-      outputsTitle: 'Outputs', ctxUsedLabel: 'Used {pct}%', showMoreFiles: 'Show more ({n})', showLessFiles: 'Show less',
+      outputsTitle: 'Outputs', ctxUsedLabel: 'Used {pct}%', ctxFreeLabel: 'Free Space', ctxCompactedEst: 'Post-compact est.', ctxCompactions: '{n} compaction(s)', ctxRouteTip: 'Actual routed model: {model}', showMoreFiles: 'Show more ({n})', showLessFiles: 'Show less',
       diffSourceAgentEdit: 'Last recorded Agent edit',
       diffSourceWorkingTree: 'Git working tree',
       diffSourceGitIndex: 'Staged Git changes',
@@ -1921,8 +1971,8 @@
       swarmMemberTitle: 'Current view: {role} (isolated context per member)',
       orchBadge: 'Orchestrator',
       orchTitle: 'Dual-model orchestrator mode (Planner + Executor)',
-      curWindowCoord: 'Current Window (Coordinator)',
-      curWindow: 'Current Window',
+      curWindowCoord: 'Coordinator',
+      curWindow: 'Current',
       modelLabel: 'Model',
       totalLabel: 'Total',
       noCtxStats: 'No context telemetry yet for this conversation',
@@ -2019,6 +2069,15 @@
       revertedDone: 'Reverted changes',
       invalidPathPreview: 'Cannot preview this file path',
       nativeOnlyHint: 'Native fileView is only available inside Antigravity',
+      ctxPreviewStudio: 'Preview in Preview Studio',
+      ctxPreviewSourceNative: 'Preview source (native)',
+      ctxPreviewSource: 'Preview source',
+      ctxOpenReview: 'Open in official review',
+      ctxCopyPath: 'Copy path',
+      ctxRevealExplorer: 'Reveal in Explorer',
+      copiedPath: 'Copied path',
+      reviewFallbackNoBridge: 'Bridge off — opened source',
+      reviewFallbackNoDiff: 'No diff — opened source',
       overrideInvalid: 'Selected workspace path is unavailable; fell back to active workspace.',
       refreshFailedKeep: 'Refresh failed; showing last cached data.',
       refreshFailedInit: 'Unable to read environment; click refresh to retry.',
@@ -2099,16 +2158,42 @@
       manualChip: '手动',
       branchPickTitle: '切换分支或查看 Worktree',
       switchBranchTitle: '切换本地分支',
+      branchSearchPlaceholder: '过滤分支…',
+      branchOpNotice: '当前正在进行 {op}，请先完成或中止后再切换分支',
+      branchWorktreeChip: 'Worktree 占用',
+      worktreesTitle: 'Worktree 列表',
+      annotatedTitle: '已批注',
       liveSyncLabel: '每 4 秒自动刷新',
       contextTitle: '上下文',
+      cacheHitLabel: '缓存命中',
+      cacheShortCum: '累计 {pct}',
       lastCacheLabel: '最近一轮缓存命中率',
       cumCacheLabel: '累计缓存命中率',
-      handoffDesc: '导出不消耗 Token',
+      handoffDesc: '导出',
       handoffTitle: '复制 Markdown 摘要，包含目标、文件改动和分支状态',
-      handoffBtn: '复制交接摘要',
+      handoffBtn: '交接摘要',
+      exportMdBtn: 'Markdown',
+      exportMdTitle: '导出完整对话为 Markdown',
+      exportMdDone: '已导出 {file}',
+      exportMdSaved: '已保存到 {path}',
+      exportMdReveal: '打开位置',
+      exportMdCopied: '已复制完整 Markdown 到剪贴板',
+      exportMdEmpty: '暂无可导出的对话记录',
       connectorsTitle: '连接器与技能',
       skillsTitle: '本次对话使用的技能',
       goalsTitle: '目标',
+      stepsTitle: '步骤',
+      phaseThinking: '思考中',
+      phaseTool: '调工具',
+      phaseStreaming: '生成中',
+      phaseWaiting: '等待审批',
+      phaseSubagent: '子 Agent',
+      phaseRetrying: '重试中',
+      stallBadge: '静默 {sec}s',
+      stallAlert: '已连续 {sec} 秒无输出，流式响应可能已断流',
+      retryAlert: '第 {n} 次重试：{reason}',
+      waitingAlert: '等待确认：{tool}',
+      recentToolsTitle: '最近工具（{n}）',
       tasksTitle: '后台任务',
       tasksLoading: '加载后台任务…',
       fileSearchPlaceholder: '搜索文件名或路径…',
@@ -2120,11 +2205,12 @@
       stageAllLabel: '全部暂存',
       cancelBtn: '取消',
       gitLoading: '正在读取 Git 状态…',
-      agentFilesTitle: 'Agent 修改的文件',
-      agentFilesEmpty: 'Agent 尚未修改文件',
+      agentFilesTitle: 'Agent 修改与产出',
+      agentFilesEmpty: 'Agent 尚未修改或产出文件',
+      deliverableLabel: '交付物',
       reviewConversationEdits: '本次对话修改了 {n} 个文件',
       reviewConversationAction: '查看变更',
-      outputsTitle: '输出', ctxUsedLabel: '已使用 {pct}%', showMoreFiles: '显示更多（{n}）', showLessFiles: '收起',
+      outputsTitle: '输出', ctxUsedLabel: '已使用 {pct}%', ctxFreeLabel: '剩余空间', ctxCompactedEst: '压缩后估算', ctxCompactions: '已压缩 {n} 次', ctxRouteTip: '实际返回模型：{model}', showMoreFiles: '显示更多（{n}）', showLessFiles: '收起',
       diffSourceAgentEdit: 'Agent 最近的修改',
       diffSourceWorkingTree: 'Git 工作区',
       diffSourceGitIndex: 'Git 暂存区',
@@ -2170,8 +2256,8 @@
       swarmMemberTitle: '当前角色：{role}，各成员的上下文独立',
       orchBadge: '编排器',
       orchTitle: '双模型协作：规划与执行',
-      curWindowCoord: '当前窗口（协调者）',
-      curWindow: '当前窗口',
+      curWindowCoord: '协调者',
+      curWindow: '当前',
       modelLabel: '模型',
       totalLabel: '总计',
       noCtxStats: '当前对话暂无上下文统计',
@@ -2268,6 +2354,15 @@
       revertedDone: '已丢弃更改',
       invalidPathPreview: '此文件路径无法预览',
       nativeOnlyHint: '原生文件视图仅在 Antigravity 内可用',
+      ctxPreviewStudio: '在 Preview Studio 中预览',
+      ctxPreviewSourceNative: '预览源码（原生）',
+      ctxPreviewSource: '预览源码',
+      ctxOpenReview: '在官方审查中打开',
+      ctxCopyPath: '复制路径',
+      ctxRevealExplorer: '在资源管理器中显示',
+      copiedPath: '已复制路径',
+      reviewFallbackNoBridge: '未启用桥接，已打开源码',
+      reviewFallbackNoDiff: '暂无差异，已打开源码',
       overrideInvalid: '手动选择的目录不可用，已回退当前工作区。',
       refreshFailedKeep: '刷新失败，仍显示上次数据。',
       refreshFailedInit: '暂时无法读取环境，请点右上角重试。',
@@ -2356,7 +2451,6 @@
     const lang = resolveEffectiveLang();
     document.documentElement.lang = lang;
     document.title = t('docTitle');
-    $('btn-preview-revert').dataset.confirm = '';
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const k = el.getAttribute('data-i18n');
       if (k) el.textContent = t(k);
@@ -2429,6 +2523,8 @@
   let outputsExpanded = false;
   let tasksExpanded = false;
   let renderedGoals = null;
+  let renderedSteps = null;
+  const expandedCtxSegs = new Set();
   let workspaceOverride = (() => { try { return localStorage.getItem('claudeSidebar.ws') || ''; } catch { return ''; } })();
   let activeTab = (() => { try { return localStorage.getItem('claudeSidebar.tab') || 'overview'; } catch { return 'overview'; } })();
   let liveSync = true;
@@ -2446,28 +2542,52 @@
   // Servers state
   let serversData = null;
 
-  // Preview drawer state
-  let previewData = null;
-  let previewMode = 'diff';
-  let previewGitMeta = null;
-
-  // Line-level & multi-line review annotations across files
-  const reviewComments = new Map();
-  let activeCommentRange = null; // { filePath, mode, startIdx, endIdx, editKey }
-  let lastAnchorIdx = null;
-  let previewRenderedRows = [];
-  let dragSelect = null;
-  let suppressNextClick = false;
   let checkpointsCache = [];
 
   const $ = (id) => document.getElementById(id);
 
-  function showToast(msg) {
+  function showToast(msg, options = null) {
     const el = $('toast');
+    clearTimeout(toastTimer);
+    el.onpointerenter = null;
+    el.onpointerleave = null;
+    if (options?.actionLabel && typeof options.onAction === 'function') {
+      const duration = options.duration || 6000;
+      const hide = () => el.classList.remove('show', 'has-action');
+      const armTimer = () => {
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(hide, duration);
+      };
+      el.classList.add('has-action');
+      el.innerHTML = '';
+      const span = document.createElement('span');
+      span.className = 'toast-msg';
+      span.textContent = msg;
+      span.title = options.title || msg;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action';
+      btn.textContent = options.actionLabel;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        clearTimeout(toastTimer);
+        hide();
+        Promise.resolve(options.onAction()).catch((err) => {
+          showToast(err?.message || t('openFolderFailed'));
+        });
+      });
+      el.appendChild(span);
+      el.appendChild(btn);
+      el.onpointerenter = () => clearTimeout(toastTimer);
+      el.onpointerleave = armTimer;
+      el.classList.add('show');
+      armTimer();
+      return;
+    }
+    el.classList.remove('has-action');
     el.textContent = msg;
     el.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    toastTimer = setTimeout(() => el.classList.remove('show'), options?.duration || 2400);
   }
 
   function fmtNum(n) { return Number(n || 0).toLocaleString('en-US'); }
@@ -2552,12 +2672,487 @@
     } catch { return ''; }
   }
 
+  const DEFAULT_PREVIEW_STUDIO_EXTS = [
+    '.html', '.htm', '.svg', '.md', '.markdown', '.mdx',
+    '.tex', '.latex', '.mmd', '.mermaid',
+    '.csv', '.tsv', '.json', '.jsonl',
+    '.docx', '.xlsx', '.xls', '.pptx',
+  ];
+  const DEFAULT_PREVIEW_STUDIO_OFFICE_EXTS = ['.docx', '.xlsx', '.xls', '.pptx'];
+
+  const NON_DIFF_VIEW_EXTS = new Set([
+    '.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.ico',
+  ]);
+  const EXPLORER_ONLY_EXTS = new Set([
+    '.zip', '.7z', '.tar.gz', '.tgz', '.gz', '.mp4', '.mov', '.webm', '.mp3', '.wav',
+  ]);
+
+  function fileExtLower(filePath) {
+    const clean = String(filePath || '').trim().replace(/[?#].*$/, '');
+    if (clean.toLowerCase().endsWith('.tar.gz')) return '.tar.gz';
+    const m = clean.match(/(\.[A-Za-z0-9]+)$/);
+    return m ? m[1].toLowerCase() : '';
+  }
+
+  const FILE_ICON_CODE_EXTS = new Set([
+    '.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.jsx', '.tsx',
+    '.py', '.pyw', '.go', '.rs', '.java', '.kt', '.kts',
+    '.c', '.cc', '.cpp', '.cxx', '.h', '.hh', '.hpp', '.cs',
+    '.rb', '.php', '.swift', '.scala', '.lua', '.r', '.dart',
+    '.vue', '.svelte', '.astro', '.css', '.scss', '.sass', '.less',
+    '.sql', '.graphql', '.gql', '.proto', '.tf', '.hcl', '.zig', '.nim',
+    '.ex', '.exs', '.erl', '.clj', '.hs', '.ml',
+  ]);
+  const FILE_ICON_SCRIPT_EXTS = new Set([
+    '.sh', '.bash', '.zsh', '.fish', '.ps1', '.psm1', '.bat', '.cmd',
+  ]);
+  const FILE_ICON_WEB_EXTS = new Set(['.html', '.htm', '.xhtml']);
+  const FILE_ICON_CONFIG_EXTS = new Set([
+    '.json', '.jsonc', '.jsonl', '.ndjson', '.yaml', '.yml', '.toml',
+    '.ini', '.cfg', '.conf', '.env', '.xml', '.plist', '.properties', '.lock',
+  ]);
+  const FILE_ICON_DOC_EXTS = new Set([
+    '.md', '.markdown', '.mdx', '.txt', '.rtf', '.doc', '.docx', '.odt',
+    '.tex', '.latex', '.log', '.pdf', '.epub', '.mmd', '.mermaid',
+  ]);
+  const FILE_ICON_TABLE_EXTS = new Set([
+    '.csv', '.tsv', '.xlsx', '.xls', '.ods', '.parquet', '.db', '.sqlite', '.sqlite3',
+  ]);
+  const FILE_ICON_SLIDES_EXTS = new Set(['.pptx', '.ppt', '.odp', '.key']);
+  const FILE_ICON_IMAGE_EXTS = new Set([
+    '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.bmp', '.ico',
+    '.tif', '.tiff', '.avif', '.heic', '.psd', '.ai', '.fig',
+  ]);
+  const FILE_ICON_VIDEO_EXTS = new Set(['.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v']);
+  const FILE_ICON_AUDIO_EXTS = new Set(['.mp3', '.wav', '.m4a', '.ogg', '.flac', '.aac', '.opus']);
+  const FILE_ICON_ARCHIVE_EXTS = new Set([
+    '.zip', '.tar', '.tar.gz', '.tgz', '.gz', '.bz2', '.xz', '.7z', '.rar',
+    '.dmg', '.pkg', '.vsix', '.whl', '.jar',
+  ]);
+  const FILE_ICON_CODE_NAMES = new Set([
+    'dockerfile', 'makefile', 'cmakelists.txt', 'gemfile', 'rakefile', 'justfile', 'vagrantfile',
+  ]);
+
+  function classifyFileIconKind(filePath) {
+    const clean = String(filePath || '').trim().replace(/[?#].*$/, '');
+    const base = (clean.split(/[\\/]/).pop() || '').toLowerCase();
+    const ext = fileExtLower(clean);
+    if (FILE_ICON_CODE_EXTS.has(ext) || FILE_ICON_CODE_NAMES.has(base)) return 'code';
+    if (FILE_ICON_SCRIPT_EXTS.has(ext)) return 'script';
+    if (FILE_ICON_WEB_EXTS.has(ext)) return 'web';
+    if (FILE_ICON_CONFIG_EXTS.has(ext) || base.startsWith('.env') || base === '.gitignore' || base === '.editorconfig' || base === '.npmrc') return 'config';
+    if (FILE_ICON_DOC_EXTS.has(ext)) return 'doc';
+    if (FILE_ICON_TABLE_EXTS.has(ext)) return 'table';
+    if (FILE_ICON_SLIDES_EXTS.has(ext)) return 'slides';
+    if (FILE_ICON_IMAGE_EXTS.has(ext)) return 'image';
+    if (FILE_ICON_VIDEO_EXTS.has(ext)) return 'video';
+    if (FILE_ICON_AUDIO_EXTS.has(ext)) return 'audio';
+    if (FILE_ICON_ARCHIVE_EXTS.has(ext)) return 'archive';
+    return 'file';
+  }
+
+  const FILE_ICON_SVGS = {
+    code: '<svg viewBox="0 0 24 24"><path d="m7 8-4 4 4 4"/><path d="m17 8 4 4-4 4"/><path d="m14 4-4 16"/></svg>',
+    script: '<svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+    web: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8"/><path d="M3.6 15h16.8"/><path d="M12 3a13.5 13.5 0 0 0 0 18"/><path d="M12 3a13.5 13.5 0 0 1 0 18"/></svg>',
+    config: '<svg viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/></svg>',
+    doc: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+    table: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="10" x2="9" y2="20"/></svg>',
+    slides: '<svg viewBox="0 0 24 24"><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/></svg>',
+    image: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
+    video: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/></svg>',
+    audio: '<svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+    archive: '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/></svg>',
+    file: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>',
+  };
+
+  function fileTypeIconHtml(filePath) {
+    const kind = classifyFileIconKind(filePath);
+    return `<span class="ico" data-file-kind="${kind}">${FILE_ICON_SVGS[kind] || FILE_ICON_SVGS.file}</span>`;
+  }
+
+  function findAgentFileEntry(fullPath) {
+    const norm = normComparePath(fullPath);
+    if (!norm) return null;
+    const afList = Array.isArray(state?.agentFiles) ? state.agentFiles : [];
+    return afList.find(f => normComparePath(f.path) === norm) || null;
+  }
+
+  async function openConversationOutputFile(fullPath) {
+    const fp = String(fullPath || '').trim();
+    if (!fp) { showToast(t('invalidPathPreview')); return false; }
+    const ext = fileExtLower(fp);
+    if (EXPLORER_ONLY_EXTS.has(ext)) {
+      const res = await apiPost('/api/open', { target: fp, kind: 'file' });
+      if (!res?.ok) showToast(res?.error || t('openFolderFailed'));
+      return Boolean(res?.ok);
+    }
+    if (hasPreviewStudio() && isPreviewStudioOffice(fp)) {
+      return openInPreviewStudio(fp, computeWorkspaceRelPath(fp));
+    }
+    if (NON_DIFF_VIEW_EXTS.has(ext)) {
+      return openInNativeTab(fp);
+    }
+    const entry = findAgentFileEntry(fp);
+    if (entry && entry.source && entry.source !== 'edit') {
+      if (hasPreviewStudio() && isPreviewStudioSupported(fp)) {
+        return openInPreviewStudio(fp, computeWorkspaceRelPath(fp));
+      }
+      return openInNativeTab(fp);
+    }
+    return openInOfficialReview({ fullPath: fp });
+  }
+
+  const GENERIC_DIR_SEG_RE = /^(?:rendered|output|outputs|dist|build|runs|workspace|workspace_flow|pages|\d{8}t\d+z?.*)$/i;
+  function extractDisambiguationHint(filePath) {
+    const parts = String(filePath || '').replace(/\\/g, '/').split('/').filter(Boolean);
+    if (parts.length <= 2) return '';
+    const dirs = parts.slice(0, -1);
+    for (let i = dirs.length - 1; i >= 0; i -= 1) {
+      if (!GENERIC_DIR_SEG_RE.test(dirs[i])) return dirs[i];
+    }
+    return dirs[dirs.length - 1] || '';
+  }
+
+  function buildDuplicateHintMap(list) {
+    const byName = new Map();
+    for (const f of list) {
+      const key = String(f?.name || '').toLowerCase();
+      if (!key || !f?.path) continue;
+      if (!byName.has(key)) byName.set(key, []);
+      byName.get(key).push(f);
+    }
+    const hints = new Map();
+    for (const group of byName.values()) {
+      if (group.length <= 1) continue;
+      group.forEach((f) => {
+        const bh = extractDisambiguationHint(f.path);
+        if (bh) hints.set(f.path, bh);
+      });
+    }
+    return hints;
+  }
+
+  function hasPreviewStudio() {
+    return Boolean(state?.capabilities?.previewStudio?.installed);
+  }
+
+  function isPreviewStudioSupported(filePath) {
+    const ext = fileExtLower(filePath);
+    if (!ext) return false;
+    const list = Array.isArray(state?.capabilities?.previewStudio?.extensions)
+      ? state.capabilities.previewStudio.extensions
+      : DEFAULT_PREVIEW_STUDIO_EXTS;
+    return list.includes(ext);
+  }
+
+  function isPreviewStudioOffice(filePath) {
+    const ext = fileExtLower(filePath);
+    if (!ext) return false;
+    const list = Array.isArray(state?.capabilities?.previewStudio?.officeExtensions)
+      ? state.capabilities.previewStudio.officeExtensions
+      : DEFAULT_PREVIEW_STUDIO_OFFICE_EXTS;
+    return list.includes(ext);
+  }
+
   function openInNativeTab(filePath) {
     const uri = localFileUri(filePath);
-    if (!uri) return showToast(t('invalidPathPreview'));
-    if (!window.sidecar?.ui?.toggleAuxPane) return showToast(t('nativeOnlyHint'));
+    if (!uri) { showToast(t('invalidPathPreview')); return false; }
+    if (!window.sidecar?.ui?.toggleAuxPane) { showToast(t('nativeOnlyHint')); return false; }
     window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri });
+    return true;
   }
+
+  async function openInPreviewStudio(filePath, relHint = '') {
+    const opened = openInNativeTab(filePath);
+    if (!opened) return false;
+    const relPath = computeWorkspaceRelPath(filePath, relHint);
+    const fileUri = localFileUri(filePath);
+    await requestHostBridge(
+      'claude-sidebar:set-file-view-mode',
+      'claude-sidebar:set-file-view-mode-ack',
+      'claude-sidebar:set-file-view-mode-result',
+      { mode: 'preview-studio', filePath, relPath, fileUri },
+      240,
+      2400,
+    );
+    return true;
+  }
+
+  async function openInNativeSource(filePath, relHint = '') {
+    const opened = openInNativeTab(filePath);
+    if (!opened) return false;
+    if (hasPreviewStudio() && isPreviewStudioSupported(filePath)) {
+      const relPath = computeWorkspaceRelPath(filePath, relHint);
+      const fileUri = localFileUri(filePath);
+      await requestHostBridge(
+        'claude-sidebar:set-file-view-mode',
+        'claude-sidebar:set-file-view-mode-ack',
+        'claude-sidebar:set-file-view-mode-result',
+        { mode: 'source', filePath, relPath, fileUri },
+        240,
+        2400,
+      );
+    }
+    return true;
+  }
+
+  function normComparePath(p) {
+    let s = String(p || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+    if (/^[A-Za-z]:\//.test(s)) s = s.toLowerCase();
+    return s;
+  }
+
+  function computeWorkspaceRelPath(fullPath, relHint = '') {
+    const cleanHint = String(relHint || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+    if (cleanHint) return cleanHint;
+    const ws = normComparePath(state?.environment?.fullPath || '').replace(/\/+$/, '');
+    const normFull = normComparePath(fullPath);
+    if (ws && normFull.startsWith(ws + '/')) {
+      return String(fullPath || '').replace(/\\/g, '/').slice(ws.length + 1);
+    }
+    return '';
+  }
+
+  function findGitChangeEntry(fullPath, relPath = '') {
+    const files = Array.isArray(state?.changes?.files) ? state.changes.files : [];
+    const nFull = normComparePath(fullPath);
+    const nRel = normComparePath(relPath);
+    return files.find(f => {
+      if (nFull && normComparePath(f.fullPath) === nFull) return true;
+      if (nRel && normComparePath(f.path) === nRel) return true;
+      return false;
+    }) || null;
+  }
+
+  function isFileChanged(fullPath, relPath = '') {
+    if (findGitChangeEntry(fullPath, relPath)) return true;
+    const afList = Array.isArray(state?.agentFiles) ? state.agentFiles : [];
+    const nFull = normComparePath(fullPath);
+    const nRel = normComparePath(relPath);
+    return afList.some(f => {
+      const fp = normComparePath(f.path);
+      if (nFull && fp === nFull) return true;
+      if (nRel && (fp === nRel || fp.endsWith('/' + nRel))) return true;
+      return false;
+    });
+  }
+
+  const reviewFallbackNotified = new Set();
+  function notifyReviewFallbackOnce(reason) {
+    const key = conversationId || '__default__';
+    if (reviewFallbackNotified.has(key)) return;
+    reviewFallbackNotified.add(key);
+    showToast(reason === 'no-bridge' ? t('reviewFallbackNoBridge') : t('reviewFallbackNoDiff'));
+  }
+
+  function requestHostBridge(type, ackType, resultType, payload = {}, ackMs = 220, totalMs = 3200) {
+    if (!window.parent || window.parent === window) {
+      return Promise.resolve({ ok: false, reason: 'no-bridge' });
+    }
+    const requestId = `cs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    return new Promise((resolve) => {
+      let settled = false;
+      let acked = false;
+      const done = (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(ackTimer);
+        clearTimeout(totalTimer);
+        window.removeEventListener('message', onMsg);
+        resolve(result);
+      };
+      const onMsg = (event) => {
+        if (event.source !== window.parent || event.data?.requestId !== requestId) return;
+        if (event.data?.type === ackType) {
+          acked = true;
+          clearTimeout(ackTimer);
+          return;
+        }
+        if (event.data?.type === resultType) {
+          done({ ok: Boolean(event.data.ok), mode: event.data.mode || '', reason: event.data.reason || '' });
+        }
+      };
+      window.addEventListener('message', onMsg);
+      const ackTimer = setTimeout(() => {
+        if (!acked) done({ ok: false, reason: 'no-bridge' });
+      }, ackMs);
+      const totalTimer = setTimeout(() => done({ ok: false, reason: acked ? 'timeout' : 'no-bridge' }), totalMs);
+      try {
+        window.parent.postMessage({ type, requestId, ...payload }, '*');
+      } catch {
+        done({ ok: false, reason: 'no-bridge' });
+      }
+    });
+  }
+
+  async function openInOfficialReview(target) {
+    const fullPath = typeof target === 'string' ? target : String(target?.fullPath || '');
+    if (!fullPath) { showToast(t('invalidPathPreview')); return false; }
+    const relPath = computeWorkspaceRelPath(fullPath, typeof target === 'object' ? target?.relPath : '');
+    const gitEntry = findGitChangeEntry(fullPath, relPath);
+    const staged = typeof target === 'object' && target?.staged !== undefined
+      ? Boolean(target.staged)
+      : Boolean(gitEntry?.staged);
+    const fileUri = localFileUri(fullPath);
+
+    const previewStudioInstalled = hasPreviewStudio();
+    const isOfficeBinary = isPreviewStudioOffice(fullPath);
+
+    // Stage 1: Prefer opening/reusing official Review Changes panel and locating the file
+    const reviewRes = await requestHostBridge(
+      'claude-sidebar:open-review',
+      'claude-sidebar:open-review-ack',
+      'claude-sidebar:open-review-result',
+      { filePath: fullPath, relPath, fileUri, staged },
+      220,
+      3200,
+    );
+    if (reviewRes.ok) return true;
+
+    if (reviewRes.reason === 'no-bridge') {
+      const opened = openInNativeTab(fullPath);
+      if (opened && !(previewStudioInstalled && isOfficeBinary)) notifyReviewFallbackOnce('no-bridge');
+      return opened;
+    }
+
+    // Office binary formats have no text diff — hand off cleanly to Preview Studio without false "no diff" notice
+    if (previewStudioInstalled && isOfficeBinary) {
+      return openInPreviewStudio(fullPath, relPath);
+    }
+
+    // Stage 2: File not listed in Review Changes -> open native fileView and switch to Diff mode
+    const opened = openInNativeTab(fullPath);
+    if (!opened) return false;
+    const diffRes = await requestHostBridge(
+      'claude-sidebar:open-file-diff',
+      'claude-sidebar:open-file-diff-ack',
+      'claude-sidebar:open-file-diff-result',
+      { filePath: fullPath, relPath, fileUri, previewStudioInstalled, isOfficeBinary },
+      260,
+      2600,
+    );
+    if (diffRes.ok) return true;
+
+    // Stage 3: No diff available -> stay on fileView and notify once per conversation
+    notifyReviewFallbackOnce(diffRes.reason === 'no-bridge' ? 'no-bridge' : 'no-diff');
+    return true;
+  }
+
+  // Lightweight file context menu across all 4 file lists
+  const fileCtxMenu = $('file-ctx-menu');
+  function hideFileContextMenu() {
+    if (!fileCtxMenu || fileCtxMenu.hidden) return;
+    fileCtxMenu.hidden = true;
+    fileCtxMenu.innerHTML = '';
+  }
+
+  function showFileContextMenu(event, item) {
+    const fullPath = String(item?.fullPath || '').trim();
+    if (!fullPath || !fileCtxMenu) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const relPath = computeWorkspaceRelPath(fullPath, item?.relPath || '');
+    const ext = fileExtLower(fullPath);
+    const isBinaryNonDiff = NON_DIFF_VIEW_EXTS.has(ext) || EXPLORER_ONLY_EXTS.has(ext);
+    const showReviewAction = !isBinaryNonDiff && (item?.source !== 'tree' || isFileChanged(fullPath, relPath));
+    const showPreviewStudioAction = hasPreviewStudio() && isPreviewStudioSupported(fullPath);
+
+    const actions = [];
+    if (showPreviewStudioAction) {
+      actions.push(
+        {
+          id: 'preview-studio',
+          label: t('ctxPreviewStudio'),
+          icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/>',
+          run: () => { void openInPreviewStudio(fullPath, relPath); },
+        },
+        {
+          id: 'preview',
+          label: t('ctxPreviewSourceNative'),
+          icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
+          run: () => { void openInNativeSource(fullPath, relPath); },
+        },
+      );
+    } else if (!EXPLORER_ONLY_EXTS.has(ext)) {
+      actions.push({
+        id: 'preview',
+        label: t('ctxPreviewSource'),
+        icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
+        run: () => { openInNativeTab(fullPath); },
+      });
+    }
+    if (showReviewAction) {
+      actions.push({
+        id: 'review',
+        label: t('ctxOpenReview'),
+        icon: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.375-9.375z"/>',
+        run: () => { void openInOfficialReview({ fullPath, relPath, staged: item?.staged }); },
+      });
+    }
+    actions.push(
+      { sep: true },
+      {
+        id: 'copy-path',
+        label: t('ctxCopyPath'),
+        icon: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        run: () => { void copyText(fullPath, t('copiedPath')); },
+      },
+      {
+        id: 'reveal',
+        label: t('ctxRevealExplorer'),
+        icon: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+        run: async () => {
+          const res = await apiPost('/api/open', { target: fullPath, kind: 'file' });
+          if (!res?.ok) showToast(res?.error || t('openFolderFailed'));
+        },
+      },
+    );
+
+    fileCtxMenu.innerHTML = '';
+    for (const act of actions) {
+      if (act.sep) {
+        const sep = document.createElement('div');
+        sep.className = 'file-ctx-sep';
+        sep.setAttribute('role', 'separator');
+        fileCtxMenu.appendChild(sep);
+        continue;
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'file-ctx-item';
+      btn.setAttribute('role', 'menuitem');
+      btn.setAttribute('data-ctx-action', act.id);
+      btn.innerHTML = `<svg viewBox="0 0 24 24">${act.icon}</svg><span>${escapeHtml(act.label)}</span>`;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        hideFileContextMenu();
+        Promise.resolve(act.run()).catch(() => {});
+      });
+      fileCtxMenu.appendChild(btn);
+    }
+
+    fileCtxMenu.hidden = false;
+    const rect = fileCtxMenu.getBoundingClientRect();
+    const x = Math.max(8, Math.min(window.innerWidth - rect.width - 8, event.clientX));
+    const y = Math.max(8, Math.min(window.innerHeight - rect.height - 8, event.clientY));
+    fileCtxMenu.style.left = `${Math.round(x)}px`;
+    fileCtxMenu.style.top = `${Math.round(y)}px`;
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!fileCtxMenu.hidden && !e.target?.closest?.('#file-ctx-menu')) hideFileContextMenu();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !fileCtxMenu.hidden) {
+      e.preventDefault();
+      hideFileContextMenu();
+    }
+  });
+  window.addEventListener('blur', hideFileContextMenu);
+  window.addEventListener('resize', hideFileContextMenu);
+  document.addEventListener('scroll', hideFileContextMenu, true);
 
   function openConversationTab(targetConversationId) {
     const cid = String(targetConversationId || '').trim();
@@ -2593,19 +3188,89 @@
     const btn = e.target.closest('.tab-btn');
     if (btn) switchTab(btn.dataset.tab);
   });
-  $('review-conversation-edits').addEventListener('click', () => {
-    switchTab('changes');
-    const heading = $('agent-files-heading');
-    heading.focus({ preventScroll: true });
-    heading.scrollIntoView({ block: 'start' });
-  });
+
+  function formatParentPath(fullPath) {
+    const cleaned = String(fullPath || '').replace(/[\\/]+$/, '');
+    if (!cleaned) return '';
+    const isPosix = !cleaned.includes('\\') && cleaned.startsWith('/');
+    const sep = cleaned.includes('\\') ? '\\' : '/';
+    const rawParts = cleaned.split(/[\\/]+/);
+    if (rawParts.length <= 1) return cleaned;
+    rawParts.pop(); // Remove workspace name (shown in topbar)
+    const parts = isPosix ? rawParts.slice(1) : rawParts;
+    if (parts.length === 0) return isPosix ? '/' : cleaned;
+    const prefix = isPosix ? '/' : '';
+    if (parts.length > 4) {
+      return prefix + parts.slice(0, 2).join(sep) + sep + '…' + sep + parts.slice(-2).join(sep);
+    }
+    if (parts.length === 4 && parts.join(sep).length > 28) {
+      return prefix + parts.slice(0, 2).join(sep) + sep + '…' + sep + parts[parts.length - 1];
+    }
+    return prefix + parts.join(sep);
+  }
 
   // ==================== RENDER SNAPSHOT ====================
+  const SNAP_CACHE_PREFIX = 'claudeSidebar.snap:';
+
+  function getSnapCacheKey() {
+    return SNAP_CACHE_PREFIX + (conversationId || 'default');
+  }
+
+  function readCachedSnapshot() {
+    try {
+      const raw = localStorage.getItem(getSnapCacheKey());
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.ok) return null;
+      if ((parsed._wsOverride || '') !== (workspaceOverride || '')) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeCachedSnapshot(data) {
+    if (!data || !data.ok) return;
+    try {
+      const compact = {
+        ...data,
+        _wsOverride: workspaceOverride || '',
+        changes: data.changes ? { ...data.changes, files: Array.isArray(data.changes.files) ? data.changes.files.slice(0, 40) : [] } : data.changes,
+      };
+      localStorage.setItem(getSnapCacheKey(), JSON.stringify(compact));
+      const snapKeys = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(SNAP_CACHE_PREFIX)) snapKeys.push(k);
+      }
+      if (snapKeys.length > 6) {
+        for (const k of snapKeys) {
+          if (k !== getSnapCacheKey()) {
+            localStorage.removeItem(k);
+            if (snapKeys.length <= 6) break;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  function saveThemeCache(theme) {
+    try {
+      localStorage.setItem('claudeSidebar.theme', JSON.stringify({
+        preset: theme?.preset || hostRoot.dataset.agPreset || '',
+        darkPreset: theme?.darkPreset || hostRoot.dataset.agDarkPreset || '',
+        envTheme: hostRoot.dataset.envTheme || '',
+      }));
+    } catch {}
+  }
+
   function render(data) {
     if (!data || !data.ok) return;
+    document.body.classList.remove('is-loading');
     state = data;
     if (data.theme?.preset) hostRoot.dataset.agPreset = data.theme.preset;
     if (data.theme?.darkPreset) hostRoot.dataset.agDarkPreset = data.theme.darkPreset;
+    if (data.theme) saveThemeCache(data.theme);
     const matchesConversation = Boolean(conversationId) && data.conversationId === conversationId;
     const env = data.environment || {};
     const ch = data.changes || {};
@@ -2616,10 +3281,12 @@
     $('workspace-source').hidden = !workspaceOverride || Boolean(env.workspaceOverrideInvalid);
     $('btn-ws-follow').hidden = !workspaceOverride;
     if (env.fullPath) {
-      $('env-path').textContent = env.fullPath;
-      $('row-folder').title = env.fullPath;
+      $('env-path').textContent = formatParentPath(env.fullPath);
+      $('row-folder').setAttribute('data-tip', env.fullPath);
+      $('row-folder').removeAttribute('title');
     } else {
       $('env-path').innerHTML = `<span class="label-muted">${escapeHtml(t('clickTopWs'))}</span>`;
+      $('row-folder').removeAttribute('data-tip');
     }
 
     // Branch + ahead/behind + worktrees
@@ -2641,6 +3308,13 @@
     } else {
       wtEl.hidden = true;
     }
+    const opEl = $('branch-op');
+    if (ch.isRepo && ch.operation) {
+      opEl.textContent = String(ch.operation).toUpperCase();
+      opEl.hidden = false;
+    } else {
+      opEl.hidden = true;
+    }
     renderBranchPicker(ch);
 
     // Workspace picker list
@@ -2657,25 +3331,12 @@
     const pct = Math.max(0, Math.min(100, Math.round(Number(ctx.usedPct) || 0)));
     $('ctx-pct').textContent = ctx.available ? `${pct}%` : '—';
     const fill = $('ctx-pill-fill');
-    const healthEl = $('ctx-health');
     if (ctx.available && pct > 0) {
       fill.className = 'ctx-pill-fill' + (pct >= 88 ? ' danger' : pct >= 75 ? ' warn' : '');
       fill.style.width = `${pct}%`;
-      if (pct >= 88) {
-        healthEl.textContent = t('healthHandoff');
-        healthEl.className = 'health-badge danger';
-        healthEl.hidden = false;
-      } else if (pct >= 75) {
-        healthEl.textContent = t('healthHigh');
-        healthEl.className = 'health-badge warn';
-        healthEl.hidden = false;
-      } else {
-        healthEl.hidden = true;
-      }
     } else {
       fill.className = 'ctx-pill-fill empty';
       fill.style.width = '0%';
-      healthEl.hidden = true;
     }
 
     const segBar = $('ctx-seg-bar');
@@ -2697,22 +3358,35 @@
     }
 
     if (ctx.available && Array.isArray(ctx.segments) && ctx.segments.length > 0) {
-      $('ctx-summary-row').hidden = false;
-      $('ctx-summary-pct').textContent = t('ctxUsedLabel', { pct });
-      $('ctx-summary-cap').textContent = `${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens)}`;
+      const estTag = ctx.compactedPending ? ` <span class="mini-chip">${escapeHtml(t('ctxCompactedEst'))}</span>` : '';
+      const compactTag = ctx.compactions > 0 ? ` · ${t('ctxCompactions', { n: ctx.compactions })}` : '';
       segBar.innerHTML = ctx.segments.map(s => `<div class="seg-slice" style="width:${Math.min(100, Math.max(0, Number(s.pct) || 0))}%;background:${SEG_COLORS[s.key] || SEG_COLORS.other};" title="${escapeHtml(segLabel(s.key))}: ${fmtTokens(s.tokens)}"></div>`).join('');
       const totalLabel = ctx.swarm?.totalMembers > 1
         ? `${ctx.swarm.isCoordinator ? t('curWindowCoord') : t('curWindow')} · ${ctx.modelName || t('modelLabel')}`
         : (ctx.modelName || t('totalLabel'));
-      breakdown.innerHTML = ctx.segments.map(s => `<div class="kv-item">
-        <span class="kv-left"><span class="dot" style="background:${SEG_COLORS[s.key] || SEG_COLORS.other};"></span>${escapeHtml(segLabel(s.key))}</span>
-        <span class="kv-right"><span class="kv-val">${fmtTokens(s.tokens)}</span><span class="kv-pct">${(Number(s.pct) || 0).toFixed(1)}%</span></span>
-      </div>`).join('') + `<div class="kv-item" style="border-top:1px solid var(--env-divider);margin-top:4px;padding-top:5px;">
-        <span class="kv-left" title="${escapeHtml(totalLabel)}">${escapeHtml(totalLabel)}</span>
-        <span class="kv-val">${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens)}</span>
+      const routeBadge = ctx.routingSwitched && ctx.responseModel
+        ? ` <span class="mode-badge" data-tip="${escapeHtml(t('ctxRouteTip', { model: ctx.responseModel }))}">${escapeHtml(ctx.responseModel)}</span>`
+        : '';
+      const segRowsHtml = ctx.segments.map(s => {
+        const kids = Array.isArray(s.children) ? s.children : [];
+        const hasKids = kids.length > 0;
+        const isOpen = hasKids && expandedCtxSegs.has(s.key);
+        const mainRow = `<div class="kv-item${hasKids ? ' is-expandable' : ''}${isOpen ? ' is-open' : ''}"${hasKids ? ` data-ctx-seg="${escapeHtml(s.key)}" role="button" tabindex="0"` : ''}>
+          <span class="kv-left"><span class="dot" style="background:${SEG_COLORS[s.key] || SEG_COLORS.other};"></span>${escapeHtml(segLabel(s.key))}${hasKids ? '<span class="kv-caret">›</span>' : ''}</span>
+          <span class="kv-right"><span class="kv-val">${fmtTokens(s.tokens)}</span><span class="kv-pct">${(Number(s.pct) || 0).toFixed(1)}%</span></span>
+        </div>`;
+        if (!isOpen) return mainRow;
+        const kidsHtml = `<div class="kv-children">${kids.map(k => `<div class="kv-child"><span class="kv-child-name">${escapeHtml(k.label)}</span><span class="kv-child-val">${fmtTokens(k.tokens)}</span></div>`).join('')}</div>`;
+        return mainRow + kidsHtml;
+      }).join('');
+      const freeRow = ctx.maxTokens > 0
+        ? `<div class="kv-item"><span class="kv-left"><span class="dot free"></span>${escapeHtml(t('ctxFreeLabel'))}</span><span class="kv-right"><span class="kv-val">${fmtTokens(ctx.freeTokens)}</span><span class="kv-pct">${(Number(ctx.freePct) || 0).toFixed(1)}%</span></span></div>`
+        : '';
+      breakdown.innerHTML = segRowsHtml + freeRow + `<div class="kv-item" style="border-top:1px solid var(--env-divider);margin-top:4px;padding-top:5px;">
+        <span class="kv-left" style="min-width:0;flex:1;" title="${escapeHtml(totalLabel)}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${escapeHtml(totalLabel)}</span>${routeBadge}${estTag}</span>
+        <span class="kv-val">${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens)}${compactTag}</span>
       </div>`;
     } else {
-      $('ctx-summary-row').hidden = true;
       segBar.innerHTML = '';
       breakdown.innerHTML = `<div class="empty-hint">${escapeHtml(t('noCtxStats'))}</div>`;
     }
@@ -2746,8 +3420,7 @@
     } else {
       swarmBox.hidden = true;
     }
-    renderCacheStat($('ctx-last-cache-val'), $('ctx-last-cache'), ctx.lastTurnCacheHit, t('lastTurnPrefix'));
-    renderCacheStat($('ctx-cache-hit-value'), $('ctx-cache-hit'), ctx.cacheHit, t('cumPrefix'));
+    renderMergedCacheStat($('ctx-cache-val'), $('ctx-cache-row'), ctx.lastTurnCacheHit, ctx.cacheHit);
 
     // Connectors & Skills
     const conns = Array.isArray(data.connectors) ? data.connectors : [];
@@ -2756,7 +3429,7 @@
       ? '—'
       : t('countItems', { n: conns.length + skills.length });
     $('conn-list').innerHTML = conns.length > 0
-      ? conns.map(c => `<div class="conn-item" title="${escapeHtml((c.tools || []).join(', '))}">
+      ? conns.map(c => `<div class="conn-item"${c.tools?.length ? ` data-tip="${escapeHtml(c.tools.join(', '))}"` : ''}>
           <span class="conn-left"><span class="conn-dot"></span><span class="conn-name">${escapeHtml(c.name)}</span></span>
           <span class="conn-badge">${escapeHtml(t('toolCount', { n: fmtNum(c.toolCount) }))}</span>
         </div>`).join('')
@@ -2765,7 +3438,13 @@
 
     // Goals & Tasks
     renderGoals(matchesConversation && Array.isArray(data.goals) ? data.goals : []);
+    renderSteps(
+      matchesConversation && data.steps ? data.steps : { items: [], done: 0, total: 0 },
+      matchesConversation && data.progress ? data.progress : null
+    );
     const tasks = Array.isArray(data.backgroundTasks) ? data.backgroundTasks : [];
+    $('tasks-divider').hidden = tasks.length === 0;
+    $('sec-tasks').hidden = tasks.length === 0;
     const runningTasks = tasks.filter(tk => tk.status === 'running');
     const finishedTasks = tasks.filter(tk => tk.status !== 'running');
     if (tasks.length === 0) {
@@ -2777,8 +3456,7 @@
     } else {
       $('task-count').textContent = t('tasksSummaryDone', { n: finishedTasks.length });
     }
-    $('task-empty').hidden = tasks.length > 0;
-    $('task-empty').textContent = data.backgroundTasks === null ? t('tasksUnavailable') : t('tasksEmpty');
+    $('task-empty').hidden = true;
 
     const statusLabelMap = {
       running: t('taskStatusRunning'),
@@ -2799,6 +3477,7 @@
             : t('taskKindTask');
       const statusLabel = statusLabelMap[status] || t('unknownStatus');
       const metaParts = [kindLabel, statusLabel];
+      if (tk.shortModel) metaParts.push(tk.shortModel);
       if (tk.stepCount > 0) metaParts.push(t('taskStepsCount', { n: tk.stepCount }));
       else if (tk.conversationTitle) metaParts.push(tk.conversationTitle);
       const iconSvg = isAgent
@@ -2809,6 +3488,10 @@
       const attrs = clickable
         ? `type="button" class="task-row clickable" data-open-conversation="${escapeHtml(tk.conversationId)}" title="${escapeHtml(t('taskJumpTitle'))}"`
         : `class="task-row" title="${escapeHtml(tk.title)}"`;
+      const pctNum = Number.isFinite(tk.usedPct) ? Math.max(0, Math.min(100, Math.round(tk.usedPct))) : null;
+      const ringSvg = pctNum !== null
+        ? `<span class="task-ctx-ring" data-tip="${pctNum}%"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="var(--env-pill-track)" stroke-width="2.2"/><circle cx="8" cy="8" r="5.5" fill="none" stroke="${pctNum >= 88 ? 'var(--env-del-fg)' : pctNum >= 75 ? 'var(--env-warn-fg)' : 'var(--env-accent)'}" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="${((pctNum / 100) * 34.56).toFixed(1)} 34.56"/></svg></span>`
+        : '';
       const jumpChevron = clickable
         ? '<span class="task-jump"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>'
         : '';
@@ -2819,25 +3502,25 @@
           <span class="task-title">${escapeHtml(tk.title)}</span>
           <span class="task-meta">${escapeHtml(metaParts.join(' · '))}</span>
         </span>
+        ${ringSvg}
         ${jumpChevron}
       </${tag}></li>`;
     };
 
-    const visibleFinished = tasksExpanded ? finishedTasks : finishedTasks.slice(0, 5);
     const taskHtml = [];
     if (runningTasks.length > 0 && finishedTasks.length > 0) {
       taskHtml.push(`<li class="task-group-label">${escapeHtml(t('taskStatusRunning'))}</li>`);
     }
     taskHtml.push(...runningTasks.map(renderTaskItem));
-    if (runningTasks.length > 0 && visibleFinished.length > 0) {
-      taskHtml.push(`<li class="task-group-label">${escapeHtml(t(finishedTasks.every(tk => tk.status === 'completed') ? 'taskStatusCompleted' : 'taskOther'))}</li>`);
-    }
-    taskHtml.push(...visibleFinished.map(renderTaskItem));
-    if (finishedTasks.length > 5) {
-      const moreLabel = tasksExpanded
-        ? t('tasksShowLess')
-        : t('tasksShowMore', { n: finishedTasks.length - 5 });
-      taskHtml.push(`<li><button type="button" class="output-more-btn" data-tasks-toggle="1">${escapeHtml(moreLabel)}</button></li>`);
+    if (finishedTasks.length > 0) {
+      const finishedLabel = t(finishedTasks.every(tk => tk.status === 'completed') ? 'taskStatusCompleted' : 'taskOther');
+      taskHtml.push(`<li><button type="button" class="task-fold-btn${tasksExpanded ? ' is-open' : ''}" data-tasks-toggle="1" aria-expanded="${tasksExpanded}">
+        <span>${escapeHtml(finishedLabel)} (${finishedTasks.length})</span>
+        <span class="task-fold-caret"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
+      </button></li>`);
+      if (tasksExpanded) {
+        taskHtml.push(...finishedTasks.map(renderTaskItem));
+      }
     }
     $('task-list').innerHTML = taskHtml.join('');
 
@@ -2849,7 +3532,12 @@
     if (reviewCount > 0) {
       $('outputs-count').textContent = String(reviewCount);
       const visibleOutputs = afList.slice(0, outputsExpanded ? afList.length : 5);
-      $('outputs-list').innerHTML = visibleOutputs.map(f => `<button type="button" class="output-file-row" data-output-file="${escapeHtml(f.path)}" title="${escapeHtml(f.path)}"><span class="ico"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span><span class="output-file-name">${escapeHtml(f.name)}</span></button>`).join('');
+      $('outputs-list').innerHTML = visibleOutputs.map(f => {
+        const badge = f.deliverable && f.deliverableKind
+          ? `<span class="output-badge">${escapeHtml(f.deliverableKind)}</span>`
+          : '';
+        return `<button type="button" class="output-file-row${f.deliverable ? ' is-deliverable' : ''}" data-output-file="${escapeHtml(f.path)}" title="${escapeHtml(f.path)}">${fileTypeIconHtml(f.path || f.name)}<span class="output-file-name">${escapeHtml(f.name)}</span>${badge}</button>`;
+      }).join('');
       const moreBtn = $('btn-outputs-more');
       if (afList.length > 5) {
         moreBtn.hidden = false;
@@ -2858,8 +3546,6 @@
         moreBtn.hidden = true;
       }
     }
-    $('review-conversation-edits').hidden = reviewCount === 0;
-    $('review-conversation-label').textContent = reviewCount ? t('reviewConversationEdits', { n: reviewCount }) : '';
     const totalBadge = (ch.fileCount || 0) || afList.length;
     $('badge-changes').textContent = String(totalBadge);
     $('badge-changes').hidden = totalBadge === 0;
@@ -2894,9 +3580,6 @@
               ${f.additions ? `<span class="diff-add">+${f.additions}</span>` : ''}
               ${f.deletions ? `<span class="diff-del">-${f.deletions}</span>` : ''}
             </span>
-            <button type="button" class="icon-btn" data-action="preview-git" title="${escapeHtml(t('previewDiffTitle'))}">
-              <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
             <button type="button" class="icon-btn" data-action="stage" title="${escapeHtml(f.staged ? t('unstageActionTitle') : t('stageActionTitle'))}">
               <svg viewBox="0 0 24 24">${f.staged ? '<line x1="5" y1="12" x2="19" y2="12"/>' : '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>'}</svg>
             </button>
@@ -2908,27 +3591,34 @@
       `).join('');
     }
 
-    // Updated Files (Agent edits)
+    // Updated Files (Agent edits & deliverables)
+    const dupAgentHints = buildDuplicateHintMap(afList);
     $('agent-files-count').textContent = afList.length ? t('countItems', { n: afList.length }) : '';
     $('agent-files-list').innerHTML = afList.length === 0
       ? `<div class="empty-hint">${escapeHtml(t('agentFilesEmpty'))}</div>`
-      : afList.map(f => `
+      : afList.map(f => {
+        const hint = dupAgentHints.get(f.path) || '';
+        const isGenerated = f.source && f.source !== 'edit';
+        const tagText = isGenerated ? 'A' : f.status;
+        const badge = f.deliverable && f.deliverableKind
+          ? `<span class="output-badge">${escapeHtml(f.deliverableKind)}</span>`
+          : '';
+        return `
         <div class="file-item" data-agent-file="${escapeHtml(f.path)}">
           <button type="button" class="file-main-btn" data-action="native-agent" title="${escapeHtml(t('openNativeTitle', { path: f.path }))}">
-            <span class="file-tag ${escapeHtml(f.status)}">${escapeHtml(f.status)}</span>
+            <span class="file-tag ${escapeHtml(tagText)}">${escapeHtml(tagText)}</span>
             <span class="file-name">${escapeHtml(f.name)}</span>
+            ${hint ? `<span class="file-sub">${escapeHtml(hint)}</span>` : ''}
           </button>
           <span class="file-actions">
+            ${badge}
             <span class="file-stat">
               ${f.additions ? `<span class="diff-add">+${f.additions}</span>` : ''}
               ${f.deletions ? `<span class="diff-del">-${f.deletions}</span>` : ''}
             </span>
-            <button type="button" class="icon-btn" data-action="preview-agent" title="${escapeHtml(t('previewDiffTitle'))}">
-              <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
           </span>
-        </div>
-      `).join('');
+        </div>`;
+      }).join('');
 
     if (activeTab === 'files' && env.fullPath && treeWorkspace !== env.fullPath) {
       treeRelPath = '';
@@ -2936,26 +3626,67 @@
     }
   }
 
-  function renderCacheStat(valEl, rowEl, stat, prefix) {
-    if (stat && Number.isFinite(stat.readTokens) && Number.isFinite(stat.totalInput) && stat.totalInput > 0) {
-      const rate = (stat.readTokens / stat.totalInput) * 100;
-      valEl.textContent = rate.toFixed(1) + '%';
-      valEl.style.color = rate < 25 ? 'var(--env-warn-fg)' : '';
-      rowEl.title = t('cacheTitle', { prefix, read: fmtNum(stat.readTokens), input: fmtNum(stat.totalInput) });
+  function renderMergedCacheStat(valEl, rowEl, lastStat, cumStat) {
+    const isValid = (s) => s && Number.isFinite(s.readTokens) && Number.isFinite(s.totalInput) && s.totalInput > 0;
+    const hasLast = isValid(lastStat);
+    const hasCum = isValid(cumStat);
+    const lastRate = hasLast ? (lastStat.readTokens / lastStat.totalInput) * 100 : null;
+    const cumRate = hasCum ? (cumStat.readTokens / cumStat.totalInput) * 100 : null;
+
+    if (hasLast && hasCum) {
+      valEl.textContent = `${lastRate.toFixed(1)}% · ${t('cacheShortCum', { pct: cumRate.toFixed(1) + '%' })}`;
+    } else if (hasLast) {
+      valEl.textContent = `${lastRate.toFixed(1)}%`;
+    } else if (hasCum) {
+      valEl.textContent = t('cacheShortCum', { pct: cumRate.toFixed(1) + '%' });
     } else {
       valEl.textContent = '—';
-      valEl.style.color = '';
-      rowEl.title = t('noCacheTitle', { prefix });
+    }
+
+    valEl.style.color = (lastRate !== null && lastRate < 25) ? 'var(--env-warn-fg)' : '';
+    const tips = [];
+    if (hasLast) tips.push(t('cacheTitle', { prefix: t('lastTurnPrefix'), read: fmtNum(lastStat.readTokens), input: fmtNum(lastStat.totalInput) }));
+    if (hasCum) tips.push(t('cacheTitle', { prefix: t('cumPrefix'), read: fmtNum(cumStat.readTokens), input: fmtNum(cumStat.totalInput) }));
+    if (tips.length > 0) {
+      rowEl.setAttribute('data-tip', tips.join(' | '));
+      rowEl.removeAttribute('title');
+    } else {
+      rowEl.removeAttribute('data-tip');
+      rowEl.removeAttribute('title');
     }
   }
 
+  let branchFilterQuery = '';
+
   function renderBranchPicker(ch) {
-    const branches = Array.isArray(ch?.branches) ? ch.branches : [];
-    $('branch-list').innerHTML = branches.length > 0
-      ? branches.map(b => `<button type="button" class="ws-option ${b === ch.branch ? 'active' : ''}" data-checkout="${escapeHtml(b)}">
-          <span>${escapeHtml(b)}</span>
-          ${b === ch.branch ? `<span class="mini-chip staged">${escapeHtml(t('currentBranch'))}</span>` : ''}
-        </button>`).join('')
+    const items = Array.isArray(ch?.branchItems) && ch.branchItems.length > 0
+      ? ch.branchItems
+      : (Array.isArray(ch?.branches) ? ch.branches : []).map(name => ({ name, current: name === ch?.branch, checkedOutPath: '' }));
+    const opNotice = $('branch-op-notice');
+    if (ch?.operation) {
+      opNotice.textContent = t('branchOpNotice', { op: String(ch.operation).toUpperCase() });
+      opNotice.hidden = false;
+    } else {
+      opNotice.hidden = true;
+    }
+    const showSearch = items.length > 6;
+    $('branch-search-row').hidden = !showSearch;
+    if (!showSearch) branchFilterQuery = '';
+    const q = branchFilterQuery.trim().toLowerCase();
+    const filtered = q ? items.filter(b => b.name.toLowerCase().includes(q)) : items;
+    $('branch-list').innerHTML = filtered.length > 0
+      ? filtered.map(b => {
+        if (b.checkedOutPath) {
+          return `<button type="button" class="ws-option" data-ws-path="${escapeHtml(b.checkedOutPath)}" title="${escapeHtml(b.checkedOutPath)}">
+            <span>${escapeHtml(b.name)}</span>
+            <span class="mini-chip">${escapeHtml(t('branchWorktreeChip'))}</span>
+          </button>`;
+        }
+        return `<button type="button" class="ws-option ${b.current ? 'active' : ''}" data-checkout="${escapeHtml(b.name)}">
+          <span>${escapeHtml(b.name)}</span>
+          ${b.current ? `<span class="mini-chip staged">${escapeHtml(t('currentBranch'))}</span>` : ''}
+        </button>`;
+      }).join('')
       : `<div class="empty-hint">${escapeHtml(t('noBranches'))}</div>`;
     const wts = Array.isArray(ch?.worktrees) ? ch.worktrees : [];
     $('wt-section').hidden = wts.length <= 1;
@@ -2991,6 +3722,115 @@
       </summary>
       ${g.status ? `<p class="goal-status">${escapeHtml(g.status)}</p>` : ''}
     </details></li>`).join('');
+  }
+
+  function stepIconSvg(status) {
+    if (status === 'done') {
+      return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>';
+    }
+    if (status === 'in_progress') {
+      return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>';
+    }
+    if (status === 'failed') {
+      return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9.5 9.5 5 5m0-5-5 5"/></svg>';
+    }
+    return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>';
+  }
+
+  function fmtDurationShort(ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n < 0) return '';
+    if (n < 1000) return `${Math.round(n)}ms`;
+    if (n < 60000) return `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}s`;
+    return `${Math.floor(n / 60000)}m${Math.round((n % 60000) / 1000)}s`;
+  }
+
+  function renderSteps(stepsData, progress = null) {
+    const items = Array.isArray(stepsData?.items) ? stepsData.items : [];
+    const done = Number(stepsData?.done || 0);
+    const total = Number(stepsData?.total || items.length || 0);
+    const focus = String(stepsData?.focus || '').trim();
+    const prog = progress && typeof progress === 'object' ? progress : { active: false, phase: 'idle', recentTools: [] };
+    const isActive = Boolean(prog.active);
+    const snap = JSON.stringify({ items, done, total, focus, prog });
+    if (snap === renderedSteps) return;
+    renderedSteps = snap;
+
+    const showSection = items.length > 0;
+    $('sec-steps').hidden = $('steps-divider').hidden = !showSection;
+    if (!showSection) return;
+
+    const countEl = $('steps-count');
+    countEl.classList.toggle('is-stale', Boolean(prog.stale || stepsData?.stale) && !isActive);
+    countEl.textContent = total > 0 ? `${done} / ${total}` : '';
+
+    const badgeEl = $('steps-phase-badge');
+    if (prog.stallSuspected) {
+      badgeEl.textContent = t('stallBadge', { sec: Math.round((prog.silentMs || 0) / 1000) });
+      badgeEl.className = 'health-badge warn';
+      badgeEl.hidden = false;
+    } else if (prog.phase === 'retrying') {
+      badgeEl.textContent = t('phaseRetrying');
+      badgeEl.className = 'health-badge danger';
+      badgeEl.hidden = false;
+    } else if (prog.phase === 'waiting') {
+      badgeEl.textContent = t('phaseWaiting');
+      badgeEl.className = 'health-badge warn';
+      badgeEl.hidden = false;
+    } else {
+      badgeEl.hidden = true;
+    }
+
+    const alertEl = $('steps-alert');
+    if (prog.phase === 'retrying') {
+      const reason = resolveEffectiveLang() === 'zh-CN'
+        ? (prog.retrySummary?.zh || prog.retryError || '')
+        : (prog.retrySummary?.en || prog.retryError || '');
+      alertEl.textContent = t('retryAlert', { n: prog.retryCount || 1, reason: reason || t('unknownStatus') });
+      alertEl.className = 'steps-alert danger';
+      if (prog.retryError) alertEl.setAttribute('data-tip', prog.retryError);
+      else alertEl.removeAttribute('data-tip');
+      alertEl.hidden = false;
+    } else if (prog.stallSuspected) {
+      alertEl.textContent = t('stallAlert', { sec: Math.round((prog.silentMs || 0) / 1000) });
+      alertEl.className = 'steps-alert';
+      alertEl.removeAttribute('data-tip');
+      alertEl.hidden = false;
+    } else if (prog.phase === 'waiting') {
+      alertEl.textContent = t('waitingAlert', { tool: prog.phaseDetail || 'tool' });
+      alertEl.className = 'steps-alert';
+      alertEl.removeAttribute('data-tip');
+      alertEl.hidden = false;
+    } else {
+      alertEl.hidden = true;
+      alertEl.removeAttribute('data-tip');
+    }
+
+    const focusEl = $('steps-focus');
+    focusEl.hidden = !focus;
+    focusEl.textContent = focus;
+    focusEl.title = focus;
+    $('steps-list').innerHTML = items.map(item => {
+      const st = String(item.status || 'pending');
+      return `<li class="step-row ${escapeHtml(st)}"><span class="step-ico ${escapeHtml(st)}">${stepIconSvg(st)}</span><span class="step-title">${escapeHtml(item.title)}</span></li>`;
+    }).join('');
+
+    const tools = Array.isArray(prog.recentTools) ? prog.recentTools : [];
+    const toolsWrap = $('steps-tools-details');
+    if (tools.length > 0) {
+      toolsWrap.hidden = false;
+      $('steps-tools-summary').textContent = t('recentToolsTitle', { n: tools.length });
+      $('steps-tools-list').innerHTML = tools.map(tl => {
+        const dotCls = tl.status === 'running' ? 'running' : tl.status === 'failed' ? 'failed' : 'completed';
+        const dur = tl.status === 'running' ? t('taskStatusRunning') : fmtDurationShort(tl.durationMs);
+        return `<div class="steps-tool-row">
+          <span class="steps-tool-left"><span class="task-dot ${dotCls}"></span><span class="steps-tool-name">${escapeHtml(tl.name)}</span></span>
+          <span class="steps-tool-dur">${escapeHtml(dur)}</span>
+        </div>`;
+      }).join('');
+    } else {
+      toolsWrap.hidden = true;
+    }
   }
 
   // ==================== FILE TREE TAB ====================
@@ -3035,16 +3875,13 @@
           </button>
         </div>`;
       }
-      return `<div class="file-item" data-tree-file="${escapeHtml(ent.fullPath)}">
+      return `<div class="file-item" data-tree-file="${escapeHtml(ent.fullPath)}" data-tree-rel="${escapeHtml(ent.relPath)}">
         <button type="button" class="file-main-btn" data-action="tree-native" title="${escapeHtml(t('openNativeTitle', { path: ent.relPath }))}">
-          <span class="ico"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
+          ${fileTypeIconHtml(ent.fullPath || ent.name)}
           <span class="file-name">${escapeHtml(treeQuery ? ent.relPath : ent.name)}</span>
         </button>
         <span class="file-actions">
-          ${ent.size ? `<span class="label-muted" style="font-size:11px;margin-right:2px;">${fmtSize(ent.size)}</span>` : ''}
-          <button type="button" class="icon-btn" data-action="tree-preview" title="${escapeHtml(t('previewCodeTitle'))}">
-            <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-          </button>
+          ${ent.size ? `<span class="file-stat" style="color:var(--env-muted);">${fmtSize(ent.size)}</span>` : ''}
         </span>
       </div>`;
     }).join('');
@@ -3070,11 +3907,21 @@
     const row = e.target.closest('[data-tree-file]');
     if (!row) return;
     const fp = row.getAttribute('data-tree-file') || '';
-    if (e.target.closest('[data-action="tree-preview"]')) {
-      void openPreviewDrawer(fp, null, 'code');
+    const relPath = row.getAttribute('data-tree-rel') || '';
+    if (!fp) return;
+    if (hasPreviewStudio() && isPreviewStudioSupported(fp)) {
+      void openInPreviewStudio(fp, relPath);
     } else {
       openInNativeTab(fp);
     }
+  });
+
+  $('file-tree-list').addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('[data-tree-file]');
+    if (!row) return;
+    const fullPath = row.getAttribute('data-tree-file') || '';
+    const relPath = row.getAttribute('data-tree-rel') || '';
+    if (fullPath) showFileContextMenu(e, { source: 'tree', fullPath, relPath });
   });
 
   $('file-search-input').addEventListener('input', (e) => {
@@ -3109,7 +3956,7 @@
               <span class="server-dot"></span>
               <span class="label-primary">${escapeHtml(s.label)}</span>
               <span class="server-port">:${s.port}</span>
-              <span class="label-muted" style="font-size:11px;">PID ${s.pid}</span>
+              <span class="label-muted">PID ${s.pid}</span>
             </div>
             <div class="server-cmd" title="${escapeHtml(s.cmd || s.url)}">${escapeHtml(s.cmd || s.url)}</div>
           </div>
@@ -3241,9 +4088,7 @@
     const actionBtn = e.target.closest('[data-action]');
     const action = actionBtn?.getAttribute('data-action');
 
-    if (action === 'preview-git') {
-      void openPreviewDrawer(fullPath, { relPath, staged, untracked }, 'diff');
-    } else if (action === 'stage') {
+    if (action === 'stage') {
       const res = await apiPost('/api/git/stage', { workspacePath: state?.environment?.fullPath || '', filePath: fullPath, staged: !staged });
       showToast(res?.ok ? (!staged ? t('stagedToast', { path: relPath }) : t('unstagedToast', { path: relPath })) : (res?.error || t('opFailed')));
       void refresh(false);
@@ -3263,26 +4108,45 @@
       showToast(res?.ok ? t(untracked ? 'deletedToast' : 'revertedToast', { path: relPath }) : (res?.error || t(untracked ? 'deleteFailed' : 'revertFailed')));
       void refresh(false);
     } else {
-      openInNativeTab(fullPath);
+      void openInOfficialReview({ fullPath, relPath, staged });
     }
+  });
+
+  $('changes-files').addEventListener('contextmenu', (e) => {
+    const item = e.target.closest('.file-item[data-git-file]');
+    if (!item) return;
+    const fullPath = item.getAttribute('data-git-file') || '';
+    const relPath = item.getAttribute('data-git-rel') || '';
+    const staged = item.getAttribute('data-git-staged') === '1';
+    if (fullPath) showFileContextMenu(e, { source: 'changes', fullPath, relPath, staged });
   });
 
   $('agent-files-list').addEventListener('click', (e) => {
     const item = e.target.closest('.file-item');
     if (!item) return;
     const fp = item.getAttribute('data-agent-file') || '';
-    if (e.target.closest('[data-action="preview-agent"]')) {
-      void openPreviewDrawer(fp, null, 'diff');
-    } else {
-      openInNativeTab(fp);
-    }
+    if (fp) void openConversationOutputFile(fp);
+  });
+
+  $('agent-files-list').addEventListener('contextmenu', (e) => {
+    const item = e.target.closest('.file-item[data-agent-file]');
+    if (!item) return;
+    const fullPath = item.getAttribute('data-agent-file') || '';
+    if (fullPath) showFileContextMenu(e, { source: 'agent', fullPath });
   });
 
   $('outputs-list').addEventListener('click', (e) => {
     const row = e.target.closest('.output-file-row');
     if (!row) return;
     const fp = row.getAttribute('data-output-file') || '';
-    if (fp) void openPreviewDrawer(fp, null, 'diff');
+    if (fp) void openConversationOutputFile(fp);
+  });
+
+  $('outputs-list').addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('.output-file-row[data-output-file]');
+    if (!row) return;
+    const fullPath = row.getAttribute('data-output-file') || '';
+    if (fullPath) showFileContextMenu(e, { source: 'outputs', fullPath });
   });
 
   $('btn-outputs-more').addEventListener('click', () => {
@@ -3295,7 +4159,17 @@
     if (!state?.changes?.isRepo) return;
     $('branch-picker').classList.toggle('open');
   });
+  $('branch-search-input').addEventListener('input', (e) => {
+    branchFilterQuery = e.target.value || '';
+    if (state?.changes) renderBranchPicker(state.changes);
+  });
   $('branch-list').addEventListener('click', async (e) => {
+    const wsBtn = e.target.closest('[data-ws-path]');
+    if (wsBtn) {
+      $('branch-picker').classList.remove('open');
+      applyWorkspace(wsBtn.getAttribute('data-ws-path') || '');
+      return;
+    }
     const btn = e.target.closest('[data-checkout]');
     if (!btn) return;
     const branch = btn.getAttribute('data-checkout') || '';
@@ -3353,7 +4227,14 @@
     }
     if (af.length > 0) {
       filtered.push(isZh ? '## 本对话已修改文件' : '## Modified Files in This Conversation');
-      af.slice(0, 20).forEach((f) => filtered.push(`- \`${f.path}\` (${f.status}, +${f.additions}/-${f.deletions})`));
+      af.slice(0, 20).forEach((f) => {
+        if (f.source && f.source !== 'edit') {
+          const kind = f.deliverableKind ? `, ${f.deliverableKind}` : '';
+          filtered.push(`- \`${f.path}\` (${isZh ? '交付物' : 'Deliverable'}${kind})`);
+        } else {
+          filtered.push(`- \`${f.path}\` (${f.status}, +${f.additions}/-${f.deletions})`);
+        }
+      });
       filtered.push('');
     }
     if (ch.isRepo && ch.fileCount > 0) {
@@ -3384,615 +4265,72 @@
     void copyText(md, t('copiedHandoff'));
   });
 
-  // ==================== SLIDE-OVER LIGHTWEIGHT DIFF / CODE DRAWER ====================
-  async function openPreviewDrawer(filePath, gitMeta = null, preferMode = 'diff') {
-    previewGitMeta = gitMeta;
-    const discard = $('btn-preview-revert');
-    discard.dataset.confirm = '';
-    discard.dataset.i18n = gitMeta?.untracked ? 'deleteFileBtn' : 'revertBtn';
-    discard.textContent = t(discard.dataset.i18n);
-    $('preview-git-actions').hidden = true;
-    activeCommentRange = null;
-    lastAnchorIdx = null;
-    dragSelect = null;
-    $('preview-name').textContent = t('loadingPreview');
-    $('preview-dir').textContent = filePath;
-    $('preview-body').innerHTML = `<div class="empty-hint" style="padding:14px;">${escapeHtml(t('loadingFileContent'))}</div>`;
-    $('preview-drawer').classList.add('open');
-    $('preview-drawer').setAttribute('aria-hidden', 'false');
-
-    const res = await apiPost('/api/file/preview', {
-      filePath, conversationId: gitMeta ? '' : conversationId, staged: gitMeta?.staged === true,
-    });
-    if (!res?.ok) {
-      $('preview-name').textContent = t('readFailed');
-      $('preview-body').innerHTML = `<div class="empty-hint" style="padding:14px;">${escapeHtml(res?.error || t('cannotReadFile'))}</div>`;
-      return;
-    }
-    previewData = res;
-    $('preview-name').textContent = res.name || filePath;
-    $('preview-dir').textContent = res.dir || '';
-    const hasDiff = Array.isArray(res.diffLines) && res.diffLines.length > 0;
-    previewMode = (preferMode === 'diff' && hasDiff) ? 'diff' : 'code';
-    $('btn-mode-diff').disabled = !hasDiff;
-
-    // Git actions in preview header
-    const gitAct = $('preview-git-actions');
-    if (gitMeta) {
-      gitAct.hidden = false;
-      $('btn-preview-stage').textContent = gitMeta.staged ? t('unstageBtn') : t('stageBtn');
-    } else {
-      gitAct.hidden = true;
-    }
-    renderPreviewBody();
-  }
-
-  function getReviewStats() {
-    const files = new Set();
-    for (const item of reviewComments.values()) files.add(item.filePath);
-    return { count: reviewComments.size, fileCount: files.size };
-  }
-
-  function syncReviewStageToHost() {
-    if (!window.parent || window.parent === window) return;
-    const { count, fileCount } = getReviewStats();
-    if (count === 0) {
-      window.parent.postMessage({ type: 'claude-sidebar:sync-review-stage', count: 0, fileCount: 0, markdown: '', summary: '' }, '*');
-      return;
-    }
-    const summaryParts = [];
-    for (const item of reviewComments.values()) {
-      const name = item.relPath || item.filePath || '';
-      const tag = formatLineRangeTag(item.startLineNo, item.endLineNo, item.sig, item.lines?.length || 1);
-      summaryParts.push(`${name}:${tag}`);
-      if (summaryParts.length >= 6) break;
-    }
-    window.parent.postMessage({
-      type: 'claude-sidebar:sync-review-stage',
-      count,
-      fileCount,
-      markdown: buildReviewSummaryMarkdown(),
-      summary: summaryParts.join(', '),
-    }, '*');
-  }
-
-  function syncReviewBars(skipStageSync = false) {
-    const { count, fileCount } = getReviewStats();
-    const label = count > 0 ? t('reviewCountLabel', { n: count, files: fileCount }) : '';
-    const previewBar = $('preview-review-bar');
-    const changesBar = $('changes-review-bar');
-    if (previewBar) {
-      previewBar.hidden = count === 0;
-      $('preview-review-count').textContent = label;
-    }
-    if (changesBar) {
-      changesBar.hidden = count === 0;
-      $('changes-review-count').textContent = label;
-    }
-    if (!skipStageSync) syncReviewStageToHost();
-  }
-
-  window.addEventListener('message', (event) => {
-    if (event.source !== window.parent || event.data?.type !== 'claude-sidebar:clear-staged-review') return;
-    if (reviewComments.size === 0 && !activeCommentRange) return;
-    reviewComments.clear();
-    activeCommentRange = null;
-    lastAnchorIdx = null;
-    syncReviewBars(true);
-    if (previewData) renderPreviewBody();
-  });
-
-  function formatLineRangeTag(startLineNo, endLineNo, sig, lineCount = 1) {
-    const s = String(startLineNo || '');
-    const e = String(endLineNo || '');
-    if (lineCount <= 1 || !e) {
-      return sig === '-' ? `L${s} (-)` : `L${s}`;
-    }
-    return s && e && s !== e ? `L${s}–L${e}` : `L${s}`;
-  }
-
-  function rangeKey(filePath, mode, startIdx, endIdx) {
-    return `${filePath}::${mode}::${startIdx}-${endIdx}`;
-  }
-
-  function getRangeSummary(startIdx, endIdx) {
-    const lo = Math.min(startIdx, endIdx);
-    const hi = Math.max(startIdx, endIdx);
-    const rows = previewRenderedRows.filter(r => r.idx >= lo && r.idx <= hi && r.type !== 'sep');
-    if (rows.length === 0) return null;
-    const first = rows[0];
-    const last = rows[rows.length - 1];
-    return {
-      startIdx: first.idx,
-      endIdx: last.idx,
-      startLineNo: first.num,
-      endLineNo: last.num,
-      sig: rows.length === 1 ? first.sig : '',
-      lines: rows.map(r => ({ num: r.num, sig: r.sig, text: r.text })),
-    };
-  }
-
-  function buildReviewSummaryMarkdown(itemsOverride = null) {
-    const list = Array.isArray(itemsOverride) ? itemsOverride : [...reviewComments.values()];
-    if (list.length === 0) return '';
-    const byFile = new Map();
-    const fileSet = new Set();
-    for (const item of list) {
-      fileSet.add(item.filePath);
-      const key = item.relPath || item.filePath;
-      if (!byFile.has(key)) byFile.set(key, []);
-      byFile.get(key).push(item);
-    }
-    const count = list.length;
-    const fileCount = fileSet.size;
-    const isZh = resolveEffectiveLang() === 'zh-CN';
-    const out = [
-      isZh
-        ? `## 代码审阅批注（共 ${fileCount} 个文件，${count} 条）`
-        : `## Code Review Annotations (${count} comment(s) across ${fileCount} file(s))`,
-      '',
-    ];
-    for (const [fileLabel, items] of byFile.entries()) {
-      out.push(`### \`${fileLabel}\``);
-      items.sort((a, b) => (a.startIdx ?? 0) - (b.startIdx ?? 0) || Number(a.startLineNo || 0) - Number(b.startLineNo || 0));
-      for (const it of items) {
-        const lines = Array.isArray(it.lines) && it.lines.length ? it.lines : [{ num: it.startLineNo, sig: it.sig, text: it.lineTxt || '' }];
-        const tag = formatLineRangeTag(it.startLineNo, it.endLineNo, it.sig, lines.length);
-        if (lines.length === 1) {
-          const snippet = String(lines[0].text || '').trim().slice(0, 80);
-          out.push(`- **${tag}**${snippet ? ` (\`${snippet}\`)` : ''}:`);
-        } else {
-          out.push(`- **${tag}** (${t('linesCountTag', { n: lines.length })}):`);
-          const previewSlice = lines.slice(0, 8).map(l => `${l.sig && l.sig !== ' ' ? l.sig : ''}${l.text || ''}`);
-          if (lines.length > 8) previewSlice.push(`... (+${lines.length - 8} more lines)`);
-          const fence = previewSlice.some(s => s.includes('```')) ? '````' : '```';
-          out.push(`  ${fence}`);
-          for (const codeLine of previewSlice) out.push(`  ${codeLine}`);
-          out.push(`  ${fence}`);
-        }
-        for (const cLine of String(it.comment || '').split(/\r?\n/)) {
-          out.push(`  > ${cLine}`);
-        }
-      }
-      out.push('');
-    }
-    return out.join('\n').trim();
-  }
-
-  async function deliverReviewToAgent({ submit = true, singleItem = null } = {}) {
-    const items = singleItem ? [singleItem] : null;
-    const md = buildReviewSummaryMarkdown(items);
-    if (!md) return;
-    const count = items ? items.length : reviewComments.size;
-
-    const sendViaBridge = () => new Promise((resolve) => {
-      if (!window.parent || window.parent === window) return resolve({ ok: false, submitted: false });
-      const requestId = crypto.randomUUID();
-      let timer = 0;
-      const done = (res) => {
-        window.removeEventListener('message', onResult);
-        clearTimeout(timer);
-        resolve(res);
-      };
-      const onResult = (event) => {
-        if (event.source !== window.parent || event.data?.type !== 'claude-sidebar:send-review-result' || event.data.requestId !== requestId) return;
-        done({ ok: Boolean(event.data.ok), submitted: Boolean(event.data.submitted) });
-      };
-      window.addEventListener('message', onResult);
-      timer = setTimeout(() => done({ ok: false, submitted: false }), 1800);
-      window.parent.postMessage({ type: 'claude-sidebar:send-review', requestId, text: md, submit }, '*');
-    });
-
-    const res = await sendViaBridge();
-    if (res.ok) {
-      if (res.submitted) {
-        if (singleItem) reviewComments.delete(singleItem.key);
-        else reviewComments.clear();
-        activeCommentRange = null;
-        syncReviewBars();
-        if (previewData) renderPreviewBody();
-        showToast(t('sentReviewDirect', { n: count }));
-      } else {
-        showToast(t('insertedReviewDirect', { n: count }));
-      }
-      return;
-    }
-    void copyText(md, t('copiedReview', { n: count }));
-  }
-
-  function clearAllReviews() {
-    reviewComments.clear();
-    activeCommentRange = null;
-    lastAnchorIdx = null;
-    syncReviewBars();
-    if (previewData) renderPreviewBody();
-    showToast(t('clearedReview'));
-  }
-
-  function renderPreviewBody() {
-    if (!previewData) return;
-    $('btn-mode-diff').classList.toggle('active', previewMode === 'diff');
-    $('btn-mode-code').classList.toggle('active', previewMode === 'code');
-    const diffLabelKey = {
-      'agent-edit': 'diffSourceAgentEdit',
-      'working-tree': 'diffSourceWorkingTree',
-      'git-index': 'diffSourceGitIndex',
-    }[previewData.diffSource];
-    const diffLabel = previewMode === 'diff' && diffLabelKey ? t(diffLabelKey) : '';
-    $('preview-dir').textContent = [diffLabel, previewData.dir].filter(Boolean).join(' · ');
-    const body = $('preview-body');
-    previewRenderedRows = [];
-    if (previewData.binary) {
-      body.innerHTML = `<div class="empty-hint" style="padding:14px;">${escapeHtml(t('binaryPreviewHint'))}</div>`;
-      return;
-    }
-
-    const filePath = previewData.path || '';
-    const relPath = previewGitMeta?.relPath || previewData.name || filePath;
-    const fileComments = [];
-    for (const item of reviewComments.values()) {
-      if (item.filePath === filePath && item.mode === previewMode) fileComments.push(item);
-    }
-
-    if (previewMode === 'diff' && previewData.diffLines?.length) {
-      let curNewLine = 1;
-      let curOldLine = 1;
-      previewData.diffLines.forEach((ln, i) => {
-        if (ln.type === 'sep') {
-          const m = String(ln.text || '').match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
-          if (m) {
-            curOldLine = parseInt(m[1], 10) || 1;
-            curNewLine = parseInt(m[2], 10) || 1;
-          }
-          previewRenderedRows.push({ idx: i, num: '', sig: '', text: ln.text, type: 'sep' });
-        } else {
-          const sig = ln.type === 'add' ? '+' : ln.type === 'del' ? '-' : ' ';
-          const num = ln.lineNo || (ln.type === 'del' ? curOldLine++ : (ln.type === 'add' ? curNewLine++ : (curOldLine++, curNewLine++)));
-          previewRenderedRows.push({ idx: i, num, sig, text: ln.text, type: ln.type || '' });
-        }
+  $('btn-export-md').addEventListener('click', async () => {
+    if (!conversationId) return showToast(t('exportMdEmpty'));
+    const btn = $('btn-export-md');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const lang = resolveEffectiveLang();
+      const res = await apiPost('/api/export/markdown', {
+        conversationId,
+        title: state?.conversationTitle || '',
+        workspacePath: state?.environment?.fullPath || '',
+        branch: state?.environment?.branch || '',
+        lang,
       });
-    } else {
-      const lines = (previewData.content || '').split(/\r?\n/);
-      lines.slice(0, 1200).forEach((txt, i) => {
-        previewRenderedRows.push({ idx: i, num: i + 1, sig: ' ', text: txt, type: '' });
-      });
-      if (lines.length > 1200) {
-        previewRenderedRows.push({ idx: -1, num: '', sig: '', text: t('linesTruncated', { n: lines.length }), type: 'truncated' });
+      if (!res?.ok || !res.markdown) return showToast(res?.error || t('exportMdEmpty'));
+      if (res.savedPath) {
+        const savedPath = res.savedPath;
+        showToast(t('exportMdSaved', { path: savedPath }), {
+          title: savedPath,
+          actionLabel: t('exportMdReveal'),
+          duration: 6500,
+          onAction: async () => {
+            const openRes = await apiPost('/api/open', { target: savedPath, kind: 'file' });
+            if (!openRes?.ok) showToast(openRes?.error || t('openFolderFailed'));
+          },
+        });
+        return;
       }
+      await copyText(res.markdown, t('exportMdCopied'));
+    } finally {
+      btn.disabled = false;
     }
-
-    const activeMatch = activeCommentRange && activeCommentRange.filePath === filePath && activeCommentRange.mode === previewMode
-      ? activeCommentRange
-      : null;
-
-    body.innerHTML = previewRenderedRows.map((row) => {
-      if (row.type === 'sep' || row.type === 'truncated') {
-        return `<div class="code-line sep"><span class="line-no"></span><span class="line-sig"></span><span class="line-txt">${escapeHtml(row.text)}</span></div>`;
-      }
-      const i = row.idx;
-      const coveringSaved = fileComments.filter(c => i >= c.startIdx && i <= c.endIdx);
-      const isInActive = Boolean(activeMatch && i >= activeMatch.startIdx && i <= activeMatch.endIdx);
-      const hasDot = coveringSaved.some(c => c.startIdx === i);
-      const lineCls = ['code-line', row.type, 'is-clickable', coveringSaved.length ? 'has-comment' : '', isInActive ? 'is-commenting' : ''].filter(Boolean).join(' ');
-
-      let html = `<div class="${lineCls}" data-row-idx="${i}" data-line-no="${escapeHtml(String(row.num))}" data-line-sig="${escapeHtml(row.sig)}" data-rel-path="${escapeHtml(relPath)}"><span class="line-no">${escapeHtml(String(row.num))}</span><span class="line-sig">${escapeHtml(row.sig)}</span>${hasDot ? '<span class="line-comment-dot" title="Annotated"></span>' : ''}<span class="line-txt">${escapeHtml(row.text)}</span></div>`;
-
-      for (const saved of coveringSaved) {
-        if (saved.endIdx !== i) continue;
-        if (activeMatch && activeMatch.editKey === saved.key) continue;
-        const count = saved.lines?.length || 1;
-        const tag = formatLineRangeTag(saved.startLineNo, saved.endLineNo, saved.sig, count);
-        const badgeLabel = count > 1 ? `${tag} · ${t('linesCountTag', { n: count })}` : tag;
-        html += `
-          <div class="line-comment-inline line-comment-saved" data-saved-key="${escapeHtml(saved.key)}">
-            <div style="flex:1;min-width:0;">
-              <div class="line-comment-head">
-                <span class="line-comment-range-tag">${escapeHtml(badgeLabel)}</span>
-                <div class="line-comment-actions">
-                  <button type="button" class="pill-btn sm" data-comment-action="edit" data-key="${escapeHtml(saved.key)}">${escapeHtml(t('editCommentBtn'))}</button>
-                  <button type="button" class="pill-btn sm" data-comment-action="delete" data-key="${escapeHtml(saved.key)}" style="color:var(--env-del-fg);">${escapeHtml(t('deleteCommentBtn'))}</button>
-                </div>
-              </div>
-              <div class="line-comment-body">${escapeHtml(saved.comment)}</div>
-            </div>
-          </div>`;
-      }
-
-      if (activeMatch && i === activeMatch.endIdx) {
-        const summary = getRangeSummary(activeMatch.startIdx, activeMatch.endIdx);
-        const existingItem = activeMatch.editKey ? reviewComments.get(activeMatch.editKey) : null;
-        const editorKey = activeMatch.editKey || rangeKey(filePath, previewMode, activeMatch.startIdx, activeMatch.endIdx);
-        const lineCount = summary?.lines.length || 1;
-        const tag = formatLineRangeTag(summary?.startLineNo ?? row.num, summary?.endLineNo ?? row.num, summary?.sig ?? row.sig, lineCount);
-        const badgeLabel = lineCount > 1 ? `${tag} · ${t('linesCountTag', { n: lineCount })}` : tag;
-        const draft = existingItem ? existingItem.comment : '';
-        html += `
-          <div class="line-comment-inline line-comment-editor" data-editor-key="${escapeHtml(editorKey)}">
-            <div class="line-comment-head">
-              <span class="line-comment-range-tag">${escapeHtml(badgeLabel)}</span>
-            </div>
-            <textarea placeholder="${escapeHtml(t('lineCommentPlaceholder', { line: tag }))}">${escapeHtml(draft)}</textarea>
-            <div class="line-comment-editor-foot">
-              <div>
-                ${existingItem ? `<button type="button" class="pill-btn sm" data-comment-action="delete" data-key="${escapeHtml(existingItem.key)}" style="color:var(--env-del-fg);">${escapeHtml(t('deleteCommentBtn'))}</button>` : ''}
-              </div>
-              <div style="display:flex;gap:5px;">
-                <button type="button" class="pill-btn sm" data-comment-action="cancel">${escapeHtml(t('cancelBtn'))}</button>
-                <button type="button" class="pill-btn sm" data-comment-action="save" data-key="${escapeHtml(editorKey)}">${escapeHtml(t('saveCommentBtn'))}</button>
-                <button type="button" class="pill-btn sm primary" data-comment-action="send-now" data-key="${escapeHtml(editorKey)}">${escapeHtml(t('sendNowBtn'))}</button>
-              </div>
-            </div>
-          </div>`;
-      }
-      return html;
-    }).join('');
-
-    syncReviewBars();
-    if (activeMatch) {
-      const ta = body.querySelector('.line-comment-editor textarea');
-      if (ta) {
-        ta.focus();
-        ta.setSelectionRange(ta.value.length, ta.value.length);
-      }
-    }
-  }
-
-  $('btn-mode-diff').addEventListener('click', () => {
-    previewMode = 'diff';
-    activeCommentRange = null;
-    lastAnchorIdx = null;
-    dragSelect = null;
-    renderPreviewBody();
-  });
-  $('btn-mode-code').addEventListener('click', () => {
-    previewMode = 'code';
-    activeCommentRange = null;
-    lastAnchorIdx = null;
-    dragSelect = null;
-    renderPreviewBody();
-  });
-  $('btn-preview-back').addEventListener('click', () => {
-    $('preview-drawer').classList.remove('open');
-    $('preview-drawer').setAttribute('aria-hidden', 'true');
-  });
-  $('btn-preview-native').addEventListener('click', () => { if (previewData?.path) openInNativeTab(previewData.path); });
-  $('btn-preview-copy').addEventListener('click', () => { if (previewData?.content) void copyText(previewData.content, t('copiedSource')); });
-  $('btn-preview-ext').addEventListener('click', async () => {
-    if (!previewData?.path) return;
-    const res = await apiPost('/api/open', { target: previewData.path, kind: 'open-app' });
-    if (!res?.ok) showToast(res?.error || t('openFailed'));
-  });
-  $('btn-preview-stage').addEventListener('click', async () => {
-    if (!previewData?.path || !previewGitMeta) return;
-    const next = !previewGitMeta.staged;
-    const res = await apiPost('/api/git/stage', { workspacePath: state?.environment?.fullPath || '', filePath: previewData.path, staged: next });
-    if (res?.ok) {
-      previewGitMeta.staged = next;
-      $('btn-preview-stage').textContent = next ? t('unstageBtn') : t('stageBtn');
-      showToast(next ? t('stagedDone') : t('unstagedDone'));
-      void refresh(false);
-    } else showToast(res?.error || t('opFailed'));
-  });
-  $('btn-preview-revert').addEventListener('click', async () => {
-    if (!previewData?.path || !previewGitMeta) return;
-    const btn = $('btn-preview-revert');
-    const { untracked } = previewGitMeta;
-    if (btn.dataset.confirm !== '1') {
-      btn.dataset.confirm = '1';
-      btn.textContent = t(untracked ? 'confirmDeleteFile' : 'confirmRevertBtn');
-      setTimeout(() => { if (btn.dataset.confirm === '1') { btn.dataset.confirm = ''; btn.textContent = t(btn.dataset.i18n); } }, 3000);
-      return;
-    }
-    btn.dataset.confirm = '';
-    btn.textContent = t(btn.dataset.i18n);
-    const res = await apiPost('/api/git/revert', { workspacePath: state?.environment?.fullPath || '', filePath: previewData.path, untracked: previewGitMeta.untracked });
-    if (res?.ok) {
-      showToast(t(untracked ? 'deletedDone' : 'revertedDone'));
-      $('preview-drawer').classList.remove('open');
-      void refresh(false);
-    } else showToast(res?.error || t(untracked ? 'deleteFailed' : 'revertFailed'));
   });
 
-  // Inline single & multi-line review annotations interactions
-  function openRangeComment(startIdx, endIdx) {
-    if (!previewData?.path) return;
-    const summary = getRangeSummary(startIdx, endIdx);
-    if (!summary) return;
-    const filePath = previewData.path;
-    const key = rangeKey(filePath, previewMode, summary.startIdx, summary.endIdx);
-    const existing = reviewComments.get(key);
-    activeCommentRange = {
-      filePath,
-      mode: previewMode,
-      startIdx: summary.startIdx,
-      endIdx: summary.endIdx,
-      editKey: existing ? existing.key : null,
+  // Lightweight theme-matched tooltip for [data-tip]
+  (() => {
+    const pop = $('env-tip-pop');
+    let timer = 0;
+    const hide = () => {
+      clearTimeout(timer);
+      pop.classList.remove('show');
     };
-    renderPreviewBody();
-  }
-
-  function saveInlineComment(key, textarea, { skipRender = false } = {}) {
-    const text = String(textarea?.value || '').trim();
-    if (!text) {
-      reviewComments.delete(key);
-      activeCommentRange = null;
-      if (!skipRender) renderPreviewBody();
-      return null;
-    }
-    const existing = reviewComments.get(key);
-    const startIdx = activeCommentRange?.startIdx ?? existing?.startIdx ?? 0;
-    const endIdx = activeCommentRange?.endIdx ?? existing?.endIdx ?? startIdx;
-    const summary = getRangeSummary(startIdx, endIdx);
-    const filePath = previewData?.path || existing?.filePath || '';
-    const relPath = previewGitMeta?.relPath || previewData?.name || existing?.relPath || filePath;
-    const item = {
-      key,
-      filePath,
-      relPath,
-      mode: previewMode,
-      startIdx: summary?.startIdx ?? startIdx,
-      endIdx: summary?.endIdx ?? endIdx,
-      startLineNo: summary?.startLineNo ?? existing?.startLineNo ?? '',
-      endLineNo: summary?.endLineNo ?? existing?.endLineNo ?? '',
-      sig: summary?.sig ?? existing?.sig ?? '',
-      lines: summary?.lines ?? existing?.lines ?? [],
-      comment: text,
+    const showFor = (el) => {
+      const txt = el?.getAttribute?.('data-tip');
+      if (!txt) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        pop.textContent = txt;
+        pop.classList.add('show');
+        const r = el.getBoundingClientRect();
+        const pr = pop.getBoundingClientRect();
+        const left = Math.max(8, Math.min(window.innerWidth - pr.width - 8, r.left));
+        const top = r.bottom + 6 + pr.height <= window.innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - pr.height - 6);
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+      }, 180);
     };
-    reviewComments.set(key, item);
-    activeCommentRange = null;
-    if (!skipRender) renderPreviewBody();
-    return item;
-  }
-
-  function updateDragVisual(startIdx, endIdx) {
-    const lo = Math.min(startIdx, endIdx);
-    const hi = Math.max(startIdx, endIdx);
-    $('preview-body').querySelectorAll('.code-line.is-clickable').forEach((el) => {
-      const idx = parseInt(el.getAttribute('data-row-idx') || '-1', 10);
-      el.classList.toggle('is-range-selected', idx >= lo && idx <= hi);
+    document.addEventListener('pointerover', (e) => {
+      const tEl = e.target?.closest?.('[data-tip]');
+      if (tEl) showFor(tEl);
     });
-  }
-
-  function clearDragVisual() {
-    $('preview-body').querySelectorAll('.code-line.is-range-selected').forEach((el) => {
-      el.classList.remove('is-range-selected');
+    document.addEventListener('pointerout', (e) => {
+      if (e.target?.closest?.('[data-tip]')) hide();
     });
-  }
-
-  $('preview-body').addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('.line-comment-inline')) return;
-    if (!e.target.closest('.line-no, .line-sig')) return;
-    const lineEl = e.target.closest('.code-line.is-clickable');
-    if (!lineEl) return;
-    const idx = parseInt(lineEl.getAttribute('data-row-idx') || '-1', 10);
-    if (idx < 0) return;
-    e.preventDefault();
-
-    if (e.shiftKey && lastAnchorIdx !== null) {
-      suppressNextClick = true;
-      setTimeout(() => { suppressNextClick = false; }, 0);
-      openRangeComment(lastAnchorIdx, idx);
-      return;
-    }
-
-    dragSelect = { anchorIdx: idx, currentIdx: idx, pointerId: e.pointerId, moved: false };
-    updateDragVisual(idx, idx);
-  });
-
-  document.addEventListener('pointermove', (e) => {
-    if (!dragSelect || e.pointerId !== dragSelect.pointerId) return;
-    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.code-line.is-clickable');
-    if (!hit) return;
-    const idx = parseInt(hit.getAttribute('data-row-idx') || '-1', 10);
-    if (idx < 0 || idx === dragSelect.currentIdx) return;
-    dragSelect.currentIdx = idx;
-    dragSelect.moved = true;
-    updateDragVisual(dragSelect.anchorIdx, idx);
-  });
-
-  function finishDragSelect(e) {
-    if (!dragSelect || e.pointerId !== dragSelect.pointerId) return;
-    const { anchorIdx, currentIdx, moved } = dragSelect;
-    dragSelect = null;
-    clearDragVisual();
-    suppressNextClick = true;
-    setTimeout(() => { suppressNextClick = false; }, 0);
-    if (!moved && activeCommentRange && !activeCommentRange.editKey &&
-        activeCommentRange.startIdx === anchorIdx && activeCommentRange.endIdx === anchorIdx) {
-      activeCommentRange = null;
-      renderPreviewBody();
-      return;
-    }
-    lastAnchorIdx = anchorIdx;
-    openRangeComment(anchorIdx, currentIdx);
-  }
-  document.addEventListener('pointerup', finishDragSelect);
-  document.addEventListener('pointercancel', finishDragSelect);
-
-  $('preview-body').addEventListener('click', (e) => {
-    const actionBtn = e.target.closest('[data-comment-action]');
-    if (actionBtn) {
-      const action = actionBtn.getAttribute('data-comment-action');
-      const editor = actionBtn.closest('.line-comment-editor');
-      const key = actionBtn.getAttribute('data-key') || editor?.getAttribute('data-editor-key') || activeCommentRange?.editKey;
-      if (action === 'cancel') {
-        activeCommentRange = null;
-        renderPreviewBody();
-      } else if (action === 'edit' && key) {
-        const item = reviewComments.get(key);
-        if (item) {
-          activeCommentRange = {
-            filePath: item.filePath,
-            mode: item.mode || previewMode,
-            startIdx: item.startIdx,
-            endIdx: item.endIdx,
-            editKey: item.key,
-          };
-          renderPreviewBody();
-        }
-      } else if (action === 'delete' && key) {
-        reviewComments.delete(key);
-        if (activeCommentRange?.editKey === key) activeCommentRange = null;
-        renderPreviewBody();
-      } else if (action === 'save' && key) {
-        saveInlineComment(key, editor?.querySelector('textarea'));
-      } else if (action === 'send-now' && key) {
-        const savedItem = saveInlineComment(key, editor?.querySelector('textarea'), { skipRender: true });
-        if (savedItem) {
-          renderPreviewBody();
-          void deliverReviewToAgent({ submit: true, singleItem: savedItem });
-        } else {
-          renderPreviewBody();
-        }
-      }
-      return;
-    }
-    if (suppressNextClick) {
-      suppressNextClick = false;
-      return;
-    }
-    if (e.target.closest('.line-comment-inline')) return;
-    if (window.getSelection?.()?.toString()?.trim()) return;
-    const lineEl = e.target.closest('.code-line.is-clickable');
-    if (!lineEl) return;
-    const idx = parseInt(lineEl.getAttribute('data-row-idx') || '-1', 10);
-    if (idx < 0) return;
-
-    if (e.shiftKey && lastAnchorIdx !== null) {
-      openRangeComment(lastAnchorIdx, idx);
-      return;
-    }
-    lastAnchorIdx = idx;
-    if (activeCommentRange && !activeCommentRange.editKey &&
-        activeCommentRange.startIdx === idx && activeCommentRange.endIdx === idx) {
-      activeCommentRange = null;
-      renderPreviewBody();
-      return;
-    }
-    openRangeComment(idx, idx);
-  });
-
-  $('preview-body').addEventListener('keydown', (e) => {
-    const ta = e.target.closest('.line-comment-editor textarea');
-    if (!ta) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      activeCommentRange = null;
-      renderPreviewBody();
-    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      const editor = ta.closest('.line-comment-editor');
-      const key = editor?.getAttribute('data-editor-key');
-      if (key) saveInlineComment(key, ta);
-    }
-  });
-
-  $('btn-preview-copy-review').addEventListener('click', () => void deliverReviewToAgent({ submit: true }));
-  $('btn-changes-copy-review').addEventListener('click', () => void deliverReviewToAgent({ submit: true }));
-  $('btn-preview-insert-review').addEventListener('click', () => void deliverReviewToAgent({ submit: false }));
-  $('btn-changes-insert-review').addEventListener('click', () => void deliverReviewToAgent({ submit: false }));
-  $('btn-preview-clear-review').addEventListener('click', clearAllReviews);
-  $('btn-changes-clear-review').addEventListener('click', clearAllReviews);
+    document.addEventListener('scroll', hide, true);
+  })();
 
   // ==================== LIGHTWEIGHT GIT CHECKPOINT & REWIND ====================
   function renderCheckpoints(list) {
@@ -4209,11 +4547,12 @@
         if (previous !== resolveEffectiveLang()) applyI18n({ renderContent: false });
       }
       render(data);
+      writeCachedSnapshot(data);
       $('panel-status').hidden = !data.environment?.workspaceOverrideInvalid;
       $('panel-status').textContent = data.environment?.workspaceOverrideInvalid ? t('overrideInvalid') : '';
     } catch (err) {
+      document.body.classList.remove('is-loading');
       snapshotIsFresh = false;
-      $('review-conversation-edits').hidden = true;
       $('outputs-divider').hidden = true;
       $('sec-outputs').hidden = true;
       $('panel-status').textContent = state ? t('refreshFailedKeep') : t('refreshFailedInit');
@@ -4258,7 +4597,7 @@
   document.addEventListener('visibilitychange', () => {
     if (liveSync && !document.hidden) void refresh(true);
   });
-  for (const [btnId, secId] of [['ctx-header', 'sec-context'], ['conn-header', 'sec-connectors'], ['local-servers-header', 'sec-local-servers']]) {
+  for (const [btnId, secId] of [['ctx-header', 'sec-context'], ['conn-header', 'sec-connectors'], ['steps-header', 'sec-steps'], ['local-servers-header', 'sec-local-servers']]) {
     $(btnId).addEventListener('click', () => {
       $(btnId).setAttribute('aria-expanded', String($(secId).classList.toggle('is-open')));
     });
@@ -4342,6 +4681,15 @@
       openConversationTab(jumpBtn.dataset.openConversation);
     }
   });
+  $('ctx-breakdown').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-ctx-seg]');
+    if (!row) return;
+    const key = row.getAttribute('data-ctx-seg');
+    if (!key) return;
+    if (expandedCtxSegs.has(key)) expandedCtxSegs.delete(key);
+    else expandedCtxSegs.add(key);
+    if (state) render(state);
+  });
   $('ctx-swarm-box').addEventListener('click', (e) => {
     const row = e.target.closest('[data-open-conversation]');
     if (row) openConversationTab(row.dataset.openConversation);
@@ -4383,12 +4731,24 @@
   }
 
   window.sidecar?.onWorkspaceChange?.(updateWorkspace);
-  window.sidecar?.getWorkspaceUris?.().then(uris => { if (workspaceUri === null) updateWorkspace(uris); }).catch(() => {});
 
   applyI18n();
   void loadSettings();
   switchTab(activeTab);
-  void refresh(true);
+
+  const cachedSnap = readCachedSnapshot();
+  if (cachedSnap) render(cachedSnap);
+
+  Promise.race([
+    window.sidecar?.getWorkspaceUris?.().catch(() => null) || Promise.resolve(null),
+    new Promise(r => setTimeout(() => r(null), 80)),
+  ]).then((uris) => {
+    if (Array.isArray(uris) && workspaceUri === null) {
+      workspaceUris = uris;
+      workspaceUri = uris[0] || '';
+    }
+    void refresh(true);
+  });
   schedulePoll();
 </script>
 </body>

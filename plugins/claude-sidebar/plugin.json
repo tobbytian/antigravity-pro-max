@@ -1,7 +1,7 @@
 {
   "name": "claude-sidebar",
-  "displayName": "Claude Sidebar",
+  "displayName": "Claude 工作台侧边栏",
   "version": "2.0.0",
-  "description": "Claude Desktop-style 4-tab workspace sidebar for Antigravity: Overview (branch & worktree switcher, context breakdown, cache hit rate, bilingual Smart Handoff), Files (tree & search), Changes (stage/revert, diff drawer), Servers (port monitor, multi-runner scripts), and built-in Settings Control Center.",
+  "description": "Claude Desktop 风格四标签工作区侧边栏：总览（分支与 Worktree 切换、上下文构成、缓存命中率、双语交接摘要）、文件（目录树与搜索）、变更（暂存/撤销、Diff 抽屉与行内批注）、服务（端口监听与脚本运行）及内置工作区设置。",
   "logo": "assets/logo.svg"
 }

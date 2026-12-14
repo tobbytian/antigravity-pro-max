@@ -1,19 +1,40 @@
-/* 环境侧栏：打开原生侧边提问 */
+/* 环境侧栏：打开原生侧边提问与官方审查跳转 */
 (function(ctx) {
   if (window !== window.top || !document.documentElement) return;
   const names = {
     add: /^(New Tab|Add Tab|新标签页|新建标签页|添加标签页)$/i,
     ask: /^(Side Question|New Side Question|侧边提问|新建侧边提问|支线提问|新建支线提问)$/i,
+    reviewTab: /^(Review|Review Changes|Changes|Diff|审阅|审查|审阅更改|审查更改|更改|变更)$/i,
+    reviewTrigger: /^(Review Changes|审阅更改|审查更改)$/i,
+    stagedScope: /^(Staged Changes|Staged|已暂存的更改|已暂存变更|已暂存)$/i,
+    allChangesScope: /^(Changes|All Changes|Working Tree|更改|全部更改|工作区更改)$/i,
+    diffToggle: /^(Open Diff|Toggle file diff|Show Diff|Diff|打开差异对比|切换文件差异视图|查看差异|差异对比|差异)$/i,
+    previewStudioToggle: /Preview\s*Studio/i,
+    nativeSourceToggle: /^(Code|Source|Raw|Text|Editor|Native|File View|源码|源代码|代码|纯文本|原生视图|默认视图)$/i,
+    viewSwitcherMenu: /^(Open with|View as|Viewer|Switch view|打开方式|切换视图|查看器)$/i,
+    noDiffText: /(No file diff available|Binary file\s*[—-]\s*cannot display diff|No file changes|暂无文件差异对比|二进制文件\s*[—-]\s*无法显示差异对比|无文件变更)/i,
   };
+  const OFFICE_BINARY_EXT_RE = /\.(docx|xlsx|xls|pptx)$/i;
+  const CLOSE_RE = /^(close\b|关闭)/i;
+  const CLAUDE_TAB_ID_RE = /^sidecar__claude-sidebar\//i;
+  const REVIEW_TAB_ID_RE = /(review|changes|git[_-]?diff|file[_-]?diff)/i;
   const nameOf = (node) => [node.getAttribute('aria-label'), node.getAttribute('title'), node.textContent]
     .some(label => label && names.add.test(label.trim()));
-  const visible = (node) => node.getClientRects().length && !node.closest('[hidden],[inert]');
-  const isEnabled = (node) => !node.matches(':disabled,[aria-disabled="true"],[data-disabled]');
+  const visible = (node) => Boolean(node && node.getClientRects?.().length && !node.closest?.('[hidden],[inert]'));
+  const isEnabled = (node) => Boolean(node && !node.matches?.(':disabled,[aria-disabled="true"],[data-disabled]'));
+  const labelTextsOf = (node) => [
+    node.getAttribute?.('aria-label'),
+    node.getAttribute?.('title'),
+    node.textContent,
+    ...[...(node.querySelectorAll?.('span') || [])].map(span => span.textContent),
+  ].filter(Boolean).map(s => String(s).trim()).filter(Boolean);
   let working = false;
+  let reviewWorking = false;
 
-  function panelFrame(event) {
+  function panelFrame(event, requireVisible = true) {
     return [...document.querySelectorAll('iframe[data-testid="sidecar-iframe"]')].find((frame) => {
-      if (frame.contentWindow !== event.source || !visible(frame)) return false;
+      if (frame.contentWindow !== event.source) return false;
+      if (requireVisible && !visible(frame)) return false;
       try {
         const url = new URL(frame.src);
         return url.origin === event.origin && url.protocol === 'plugin:' &&
@@ -23,17 +44,51 @@
     });
   }
 
-  function addButtonFor(frame) {
-    const hostedPane = frame.closest('[data-pane-id]');
+  function hostPaneOf(frame) {
+    return frame?.closest?.('[data-pane-id]') || document;
+  }
+
+  function stripsFor(frame) {
+    const hostedPane = frame?.closest?.('[data-pane-id]');
     const matching = hostedPane ? [...hostedPane.querySelectorAll('[data-side-panel-strip]')].filter(visible) : [];
-    const strips = matching.length ? matching : [...document.querySelectorAll('[data-side-panel-strip]')].filter(visible);
+    return matching.length ? matching : [...document.querySelectorAll('[data-side-panel-strip]')].filter(visible);
+  }
+
+  function addButtonFor(frame) {
+    const strips = stripsFor(frame);
     const controlsIn = (elements) => [...new Set(elements.flatMap(element =>
       element ? [...element.querySelectorAll('button,[role="button"]')] : []))]
       .filter(button => visible(button) && isEnabled(button) &&
-        (button.dataset.testid === 'side-panel-new-tab-button' || nameOf(button)));
+        (button.dataset?.testid === 'side-panel-new-tab-button' || nameOf(button)));
     const direct = controlsIn(strips);
     const controls = direct.length ? direct : controlsIn(strips.map(strip => strip.parentElement));
     return controls.length === 1 ? controls[0] : null;
+  }
+
+  function openMenuButton(button, hasOpenItem) {
+    if (!button) return;
+    if (button.getAttribute('aria-expanded') === 'true') return;
+    if (button.getAttribute('aria-haspopup') === 'menu') {
+      button.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, cancelable: true, pointerType: 'mouse', button: 0, isPrimary: true,
+      }));
+      if (button.getAttribute('aria-expanded') !== 'true' && !hasOpenItem()) button.click();
+    } else {
+      button.click();
+    }
+  }
+
+  function waitUntil(fn, timeoutMs = 900, intervalMs = 30) {
+    return new Promise(resolve => {
+      const start = performance.now();
+      const look = () => {
+        let hit = null;
+        try { hit = fn(); } catch {}
+        if (hit || performance.now() - start > timeoutMs) resolve(hit || null);
+        else setTimeout(look, intervalMs);
+      };
+      look();
+    });
   }
 
   function findAskItem() {
@@ -42,405 +97,511 @@
     if (card) return card;
     const candidates = [...document.querySelectorAll('[role="menuitem"],[role="menu"] button,[data-radix-popper-content-wrapper] button')];
     return candidates.find(item => visible(item) && isEnabled(item) &&
-      [item.getAttribute('aria-label'), item.getAttribute('title'), item.textContent,
-        ...[...item.querySelectorAll('span')].map(span => span.textContent)]
-        .some(label => label && names.ask.test(label.trim())));
+      labelTextsOf(item).some(label => names.ask.test(label)));
   }
 
   function waitForAskItem() {
-    return new Promise(resolve => {
-      const start = performance.now();
-      const look = () => {
-        const item = findAskItem();
-        if (item || performance.now() - start > 750) resolve(item);
-        else setTimeout(look, 25);
-      };
-      look();
-    });
+    return waitUntil(findAskItem, 750, 25);
   }
 
-  const COMPOSER_SEL = '[data-testid="agent-input-box"], .surface-composer, [id="antigravity.agentSidePanelInputBox"]';
-  const EDITABLE_SEL = '[data-lexical-editor="true"], [contenteditable="true"], textarea';
-
-  function findTargetComposer(frame) {
-    const hostedPane = frame.closest?.('[data-pane-id]');
-    const scopes = hostedPane ? [hostedPane, document] : [document];
-    for (const scope of scopes) {
-      const candidates = [...scope.querySelectorAll(COMPOSER_SEL)]
-        .filter((el) => !el.closest?.('[data-testid="subagent-tab-conversation"]') && visible(el));
-      for (const composer of candidates) {
-        const editable = [...composer.querySelectorAll(EDITABLE_SEL)].find(visible);
-        if (editable) return { composer, editable };
+  function normPath(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^file:\/\//i.test(s)) {
+      try {
+        const u = new URL(s);
+        s = decodeURIComponent(u.pathname || '');
+      } catch {
+        s = s.replace(/^file:\/\//i, '');
       }
+    }
+    s = s.replace(/\\/g, '/').replace(/^\/([A-Za-z]:\/)/, '$1').replace(/^\.\//, '');
+    if (/^[A-Za-z]:\//.test(s)) s = s.toLowerCase();
+    return s;
+  }
+
+  function buildTargetSpec(data) {
+    const full = normPath(data?.filePath || data?.fileUri || '');
+    const rel = normPath(data?.relPath || '');
+    const parts = (rel || full).split('/').filter(Boolean);
+    const base = parts[parts.length - 1] || '';
+    const parent = parts.length >= 2 ? parts[parts.length - 2] : '';
+    const uri = String(data?.fileUri || '').trim();
+    return {
+      full,
+      fullLower: full.toLowerCase(),
+      rel,
+      relLower: rel.toLowerCase(),
+      base,
+      baseLower: base.toLowerCase(),
+      parent,
+      parentLower: parent.toLowerCase(),
+      uriLower: uri.toLowerCase(),
+      staged: Boolean(data?.staged),
+    };
+  }
+
+  function isActiveTabReview(frame) {
+    for (const strip of stripsFor(frame)) {
+      const activeId = String(strip.getAttribute?.('data-active-tab-id') || '');
+      if (!activeId || CLAUDE_TAB_ID_RE.test(activeId) || activeId.startsWith('file__')) continue;
+      if (REVIEW_TAB_ID_RE.test(activeId)) return true;
+      const activeTab = [...strip.querySelectorAll('button,[role="tab"]')]
+        .find(el => visible(el) && (
+          el.getAttribute('aria-selected') === 'true' ||
+          el.getAttribute('data-state') === 'active' ||
+          el.getAttribute('data-active') === 'true'
+        ));
+      if (activeTab && !CLAUDE_TAB_ID_RE.test(String(activeTab.getAttribute('data-tab-id') || ''))) {
+        if (labelTextsOf(activeTab).some(label => names.reviewTab.test(label))) return true;
+      }
+    }
+    return false;
+  }
+
+  function findExistingReviewTab(frame) {
+    for (const strip of stripsFor(frame)) {
+      const tabs = [...strip.querySelectorAll('button,[role="tab"],[role="button"]')];
+      const hit = tabs.find(el => {
+        if (!visible(el) || !isEnabled(el)) return false;
+        const aria = String(el.getAttribute('aria-label') || '').trim();
+        if (CLOSE_RE.test(aria)) return false;
+        const tabId = String(el.getAttribute('data-tab-id') || el.dataset?.testid || '');
+        if (CLAUDE_TAB_ID_RE.test(tabId) || tabId.startsWith('file__')) return false;
+        if (REVIEW_TAB_ID_RE.test(tabId)) return true;
+        return labelTextsOf(el).some(label => names.reviewTab.test(label));
+      });
+      if (hit) return hit;
     }
     return null;
   }
 
-  function injectTextIntoEditable(editable, rawText) {
-    try { editable.focus?.({ preventScroll: false }); } catch {}
-    const tag = String(editable.tagName || '').toUpperCase();
-    if (tag === 'TEXTAREA' || tag === 'INPUT') {
-      const cur = String(editable.value || '');
-      const nextVal = cur + (cur.trim() ? '\n\n' : '') + rawText;
-      const proto = tag === 'TEXTAREA' ? window.HTMLTextAreaElement?.prototype : window.HTMLInputElement?.prototype;
-      const setter = proto && Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-      if (setter) setter.call(editable, nextVal);
-      else editable.value = nextVal;
-      try { editable.setSelectionRange?.(nextVal.length, nextVal.length); } catch {}
-      try { editable.dispatchEvent(new Event('input', { bubbles: true })); } catch {}
+  function findReviewTriggerButton(pane) {
+    const scope = pane || document;
+    const direct = [...scope.querySelectorAll('[data-testid*="review-changes"],[data-testid*="open-review"],[data-testid*="changes-review"]')]
+      .find(el => visible(el) && isEnabled(el) && !el.closest('[data-testid="conversation-view"]'));
+    if (direct) return direct;
+    return [...scope.querySelectorAll('button,[role="button"]')]
+      .find(el => visible(el) && isEnabled(el) &&
+        !el.closest('[data-testid="conversation-view"],[data-side-panel-strip]') &&
+        labelTextsOf(el).some(label => names.reviewTrigger.test(label))) || null;
+  }
+
+  function findReviewMenuItem() {
+    const cards = [...document.querySelectorAll(
+      '[data-testid="new-tab-card-review"],[data-testid="new-tab-card-changes"],[data-testid="new-tab-card-review-changes"],[data-testid="new-tab-card-diff"],[data-testid="new-tab-card-git-changes"]'
+    )].find(el => visible(el) && isEnabled(el));
+    if (cards) return cards;
+    const candidates = [...document.querySelectorAll('[data-testid^="new-tab-card-"],[role="menuitem"],[role="menu"] button,[data-radix-popper-content-wrapper] button')];
+    return candidates.find(el => {
+      if (!visible(el) || !isEnabled(el)) return false;
+      const aria = String(el.getAttribute('aria-label') || '').trim();
+      if (CLOSE_RE.test(aria)) return false;
+      const tid = String(el.dataset?.testid || '');
+      if (CLAUDE_TAB_ID_RE.test(tid) || /claude-sidebar/i.test(tid)) return false;
+      return labelTextsOf(el).some(label => names.reviewTab.test(label));
+    }) || null;
+  }
+
+  async function ensureReviewPanelOpen(frame) {
+    const pane = hostPaneOf(frame);
+    if (isActiveTabReview(frame)) return true;
+
+    const existingTab = findExistingReviewTab(frame);
+    if (existingTab) {
+      existingTab.click();
+      await waitUntil(() => isActiveTabReview(frame) || !visible(frame), 900, 30);
       return true;
     }
 
-    const existing = String(editable.textContent || '').trim();
-    const payload = existing ? `\n\n${rawText}` : rawText;
-    const beforeLen = String(editable.textContent || '').length;
-
-    if (typeof document.createRange === 'function' && typeof window.getSelection === 'function') {
-      try {
-        const range = document.createRange();
-        range.selectNodeContents(editable);
-        range.collapse(false);
-        const sel = window.getSelection();
-        if (sel) {
-          sel.removeAllRanges();
-          sel.addRange(range);
-        }
-      } catch {}
+    const triggerBtn = findReviewTriggerButton(pane);
+    if (triggerBtn) {
+      triggerBtn.click();
+      await waitUntil(() => isActiveTabReview(frame) || !visible(frame), 900, 30);
+      return true;
     }
 
-    let handled = false;
-    try {
-      if (typeof DataTransfer === 'function' && typeof ClipboardEvent === 'function') {
-        const dt = new DataTransfer();
-        dt.setData('text/plain', payload);
-        const ev = new ClipboardEvent('paste', {
-          clipboardData: dt,
-          bubbles: true,
-          cancelable: true,
-        });
-        const dispatched = editable.dispatchEvent(ev);
-        handled = !dispatched || ev.defaultPrevented || String(editable.textContent || '').length > beforeLen;
-      }
-    } catch {}
-
-    if (!handled && typeof document.execCommand === 'function') {
-      try {
-        handled = Boolean(document.execCommand('insertText', false, payload));
-      } catch {}
-    }
-
-    return handled || String(editable.textContent || '').length > beforeLen;
+    const addBtn = addButtonFor(frame);
+    if (!addBtn) return false;
+    const existingItem = findReviewMenuItem();
+    if (!existingItem) openMenuButton(addBtn, () => Boolean(findReviewMenuItem()));
+    const menuItem = existingItem || await waitUntil(findReviewMenuItem, 900, 25);
+    if (!menuItem) return false;
+    menuItem.click();
+    await waitUntil(() => isActiveTabReview(frame) || !visible(frame), 1100, 30);
+    return true;
   }
 
-  function findEnabledSendButton(composer) {
-    if (!composer) return null;
-    const buttons = [...composer.querySelectorAll('button[data-testid="send-button"], button[type="submit"], button[aria-label], button[title]')];
-    for (const btn of buttons) {
-      if (!visible(btn) || !isEnabled(btn)) continue;
-      const tid = String(btn.dataset?.testid || '').toLowerCase();
-      const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''}`;
-      if (tid.includes('stop') || tid.includes('cancel') || tid.includes('abort') ||
-          /\b(stop|cancel|abort)\b|停止|取消|中断/i.test(label)) {
-        continue;
-      }
-      if (tid === 'send-button' || btn.type === 'submit' || /\bsend\b|发送|submit/i.test(label)) {
-        return btn;
-      }
-    }
-    return null;
+  function reviewSearchRoots(frame) {
+    const pane = hostPaneOf(frame);
+    const auxSplit = pane.querySelector?.('[data-testid="aux-pane-split"]') || document.querySelector?.('[data-testid="aux-pane-split"]');
+    const roots = [];
+    if (auxSplit && visible(auxSplit)) roots.push(auxSplit);
+    if (pane && pane !== document && !roots.includes(pane)) roots.push(pane);
+    if (!roots.length) roots.push(document);
+    return roots;
   }
 
-  function waitForSendButton(composer, timeoutMs = 300) {
-    return new Promise((resolve) => {
-      const start = performance.now();
-      const poll = () => {
-        const btn = findEnabledSendButton(composer);
-        if (btn || performance.now() - start >= timeoutMs) resolve(btn || null);
-        else setTimeout(poll, 40);
-      };
-      setTimeout(poll, 80);
+  function scoreFileRow(el, target) {
+    if (!el || !visible(el)) return 0;
+    if (el.closest?.('[data-side-panel-strip],[data-testid="conversation-view"],[data-testid="file-view"]')) return 0;
+    const attrs = [
+      el.getAttribute?.('data-uri'),
+      el.getAttribute?.('data-file-uri'),
+      el.getAttribute?.('data-path'),
+      el.getAttribute?.('data-file-path'),
+      el.getAttribute?.('title'),
+      el.getAttribute?.('aria-label'),
+      el.getAttribute?.('href'),
+    ].filter(Boolean).map(normPath);
+
+    for (const a of attrs) {
+      const al = a.toLowerCase();
+      if (target.fullLower && (al === target.fullLower || al.endsWith('/' + target.fullLower))) return 4;
+      if (target.relLower && (al === target.relLower || al.endsWith('/' + target.relLower))) return 3;
+    }
+
+    const rawText = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!rawText || rawText.length > 260) return 0;
+    const normText = rawText.replace(/\\/g, '/').toLowerCase();
+    if (target.relLower && normText.includes(target.relLower)) return 3;
+    if (target.baseLower) {
+      const escaped = target.baseLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const baseRe = new RegExp(`(?:^|[\\s/\\\\:])${escaped}(?:$|[\\s/\\\\:·(])`, 'i');
+      if (baseRe.test(normText)) {
+        if (target.parentLower && normText.includes(target.parentLower)) return 2;
+        return 1;
+      }
+    }
+    return 0;
+  }
+
+  function findReviewFileTarget(frame, target) {
+    const roots = reviewSearchRoots(frame);
+    const selector = [
+      '[data-file-path]',
+      '[data-path]',
+      '[data-file-uri]',
+      '[data-uri]',
+      '[role="treeitem"]',
+      '[role="option"]',
+      '[role="listitem"] button',
+      '[role="listitem"]',
+      'button[aria-expanded]',
+      '[data-testid*="diff-file"]',
+      '[data-testid*="review-file"]',
+      '[data-testid*="change-file"]',
+      'button',
+    ].join(',');
+
+    const scored = [];
+    const seen = new Set();
+    for (const root of roots) {
+      for (const el of root.querySelectorAll(selector)) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        const score = scoreFileRow(el, target);
+        if (score > 0) scored.push({ el, score });
+      }
+      if (scored.length) break;
+    }
+    if (!scored.length) return null;
+    scored.sort((a, b) => b.score - a.score);
+    const topScore = scored[0].score;
+    const topMatches = scored.filter(item => item.score === topScore);
+    if (topScore === 1 && topMatches.length > 1) return null;
+    return topMatches[0].el;
+  }
+
+  function switchReviewScopeIfNeeded(frame, target) {
+    const scopeRe = target.staged ? names.stagedScope : names.allChangesScope;
+    for (const root of reviewSearchRoots(frame)) {
+      const btn = [...root.querySelectorAll('button,[role="tab"],[role="menuitem"]')]
+        .find(el => visible(el) && isEnabled(el) &&
+          !el.closest('[data-side-panel-strip],[data-testid="conversation-view"]') &&
+          el.getAttribute('aria-selected') !== 'true' &&
+          el.getAttribute('data-state') !== 'active' &&
+          labelTextsOf(el).some(label => scopeRe.test(label)));
+      if (btn) {
+        btn.click();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function activateReviewFileElement(el) {
+    try { el.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); } catch {}
+    const expandable = el.getAttribute?.('aria-expanded') === 'false' || el.getAttribute?.('data-state') === 'closed';
+    const selectable = el.matches?.('button,[role="button"],[role="treeitem"],[role="option"],a');
+    if (expandable || selectable) {
+      el.click();
+      return;
+    }
+    const innerBtn = el.querySelector?.('button,[role="button"]');
+    if (innerBtn && visible(innerBtn) && isEnabled(innerBtn)) innerBtn.click();
+    else el.click?.();
+  }
+
+  function findActiveFileView(frame, target) {
+    const pane = hostPaneOf(frame);
+    const candidates = [
+      ...(pane.querySelectorAll?.('[data-testid="file-view"]') || []),
+      ...(document.querySelectorAll?.('[data-testid="file-view"]') || []),
+    ].filter((el, idx, arr) => arr.indexOf(el) === idx && visible(el));
+    if (!candidates.length) return null;
+    if (candidates.length === 1) return candidates[0];
+    const matched = candidates.find(fv => {
+      const probe = fv.querySelector?.('[data-uri^="file://"], a[href^="file://"], [data-file-path]');
+      const raw = probe?.getAttribute?.('data-uri') || probe?.getAttribute?.('href') || probe?.getAttribute?.('data-file-path') || '';
+      const np = normPath(raw).toLowerCase();
+      return (target.fullLower && np === target.fullLower) || (target.relLower && np.endsWith('/' + target.relLower));
     });
+    return matched || candidates[0];
   }
 
-  async function handleSendReview(event, frame) {
+  function findDiffToggleInFileView(fileView) {
+    if (!fileView) return null;
+    const direct = [...fileView.querySelectorAll('button,[role="button"]')]
+      .find(el => visible(el) && isEnabled(el) && /diff/i.test(String(el.dataset?.testid || '')));
+    if (direct) return direct;
+    return [...fileView.querySelectorAll('button,[role="button"]')]
+      .find(el => visible(el) && isEnabled(el) && labelTextsOf(el).some(label => names.diffToggle.test(label))) || null;
+  }
+
+  function isDiffActiveInFileView(fileView, toggleBtn) {
+    if (!fileView) return false;
+    const diffEditor = fileView.querySelector?.('.monaco-diff-editor');
+    if (diffEditor && visible(diffEditor)) return true;
+    if (toggleBtn && (
+      toggleBtn.getAttribute('aria-pressed') === 'true' ||
+      toggleBtn.getAttribute('aria-selected') === 'true' ||
+      toggleBtn.getAttribute('data-state') === 'on' ||
+      toggleBtn.getAttribute('data-active') === 'true'
+    )) return true;
+    return false;
+  }
+
+  function hasNoDiffNotice(fileView) {
+    if (!fileView) return false;
+    const text = String(fileView.textContent || '');
+    return names.noDiffText.test(text);
+  }
+
+  function isToggleActive(el) {
+    if (!el) return false;
+    return el.getAttribute?.('aria-pressed') === 'true' ||
+      el.getAttribute?.('aria-selected') === 'true' ||
+      el.getAttribute?.('data-state') === 'on' ||
+      el.getAttribute?.('data-state') === 'active' ||
+      el.getAttribute?.('data-active') === 'true';
+  }
+
+  function findPreviewStudioToggleInFileView(fileView) {
+    if (!fileView) return null;
+    const direct = [...fileView.querySelectorAll('button,[role="button"],[role="tab"]')]
+      .find(el => visible(el) && isEnabled(el) && (
+        /preview[_-]?studio|html[_-]?viewer/i.test(String(el.dataset?.testid || '')) ||
+        labelTextsOf(el).some(label => names.previewStudioToggle.test(label))
+      ));
+    if (direct) return direct;
+    return [...document.querySelectorAll('[role="menuitem"],[role="option"],[data-radix-popper-content-wrapper] button')]
+      .find(el => visible(el) && isEnabled(el) && labelTextsOf(el).some(label => names.previewStudioToggle.test(label))) || null;
+  }
+
+  function findNativeSourceToggleInFileView(fileView) {
+    if (!fileView) return null;
+    const direct = [...fileView.querySelectorAll('button,[role="button"],[role="tab"]')]
+      .find(el => visible(el) && isEnabled(el) &&
+        !/diff/i.test(String(el.dataset?.testid || '')) &&
+        !labelTextsOf(el).some(label => names.diffToggle.test(label) || names.previewStudioToggle.test(label)) &&
+        labelTextsOf(el).some(label => names.nativeSourceToggle.test(label)));
+    if (direct) return direct;
+    return [...document.querySelectorAll('[role="menuitem"],[role="option"],[data-radix-popper-content-wrapper] button')]
+      .find(el => visible(el) && isEnabled(el) && labelTextsOf(el).some(label => names.nativeSourceToggle.test(label))) || null;
+  }
+
+  function findViewSwitcherMenuInFileView(fileView) {
+    if (!fileView) return null;
+    return [...fileView.querySelectorAll('button,[role="button"]')]
+      .find(el => visible(el) && isEnabled(el) && (
+        /open[_-]?with|view[_-]?switch|viewer/i.test(String(el.dataset?.testid || '')) ||
+        labelTextsOf(el).some(label => names.viewSwitcherMenu.test(label))
+      )) || null;
+  }
+
+  function isPreviewStudioRenderedInFileView(fileView) {
+    if (!fileView) return false;
+    const toggle = findPreviewStudioToggleInFileView(fileView);
+    if (toggle && isToggleActive(toggle)) return true;
+    const embedded = fileView.querySelector?.('iframe,[data-testid*="mcp-app"],[data-testid*="custom-viewer"]');
+    if (embedded && visible(embedded)) return true;
+    return false;
+  }
+
+  async function switchFileViewMode(fileView, targetMode) {
+    const finder = targetMode === 'preview-studio' ? findPreviewStudioToggleInFileView : findNativeSourceToggleInFileView;
+    let btn = finder(fileView);
+    if (!btn) {
+      const menuBtn = findViewSwitcherMenuInFileView(fileView);
+      if (menuBtn) {
+        openMenuButton(menuBtn, () => Boolean(finder(fileView)));
+        btn = await waitUntil(() => finder(fileView), 500, 25);
+      }
+    }
+    if (!btn) return false;
+    if (!isToggleActive(btn)) btn.click();
+    return true;
+  }
+
+  async function onOpenReviewRequest(event) {
+    if (typeof event.data?.requestId !== 'string' || event.data.requestId.length > 80) return;
+    const frame = panelFrame(event);
+    if (!frame) return;
     const requestId = event.data.requestId;
-    const text = event.data.text;
-    const reply = (ok, submitted = false) => event.source.postMessage({
-      type: 'claude-sidebar:send-review-result', requestId, ok, submitted,
+    event.source.postMessage({ type: 'claude-sidebar:open-review-ack', requestId }, event.origin);
+
+    const reply = (ok, extra = {}) => event.source.postMessage({
+      type: 'claude-sidebar:open-review-result', requestId, ok, ...extra,
     }, event.origin);
-    if (typeof text !== 'string' || !text.trim() || text.length > 60000) return reply(false, false);
-    if (working) return reply(false, false);
-    working = true;
+
+    const target = buildTargetSpec(event.data);
+    if (!target.full && !target.rel) return reply(false, { reason: 'invalid-target' });
+    if (reviewWorking) return reply(false, { reason: 'busy' });
+    reviewWorking = true;
     try {
-      const target = findTargetComposer(frame);
-      if (!target) return reply(false, false);
-      const ok = injectTextIntoEditable(target.editable, text);
-      if (!ok) return reply(false, false);
-      if (event.data.submit === true) {
-        const sendBtn = await waitForSendButton(target.composer, 300);
-        if (sendBtn) {
-          sendBtn.click();
-          return reply(true, true);
+      const opened = await ensureReviewPanelOpen(frame);
+      if (!opened) return reply(false, { reason: 'no-review-panel' });
+
+      let match = await waitUntil(() => findReviewFileTarget(frame, target), 950, 35);
+      if (!match && switchReviewScopeIfNeeded(frame, target)) {
+        match = await waitUntil(() => findReviewFileTarget(frame, target), 650, 35);
+      }
+      if (!match) return reply(false, { reason: 'not-in-review' });
+
+      activateReviewFileElement(match);
+      return reply(true, { mode: 'review' });
+    } catch {
+      return reply(false, { reason: 'error' });
+    } finally {
+      reviewWorking = false;
+    }
+  }
+
+  async function onOpenFileDiffRequest(event) {
+    if (typeof event.data?.requestId !== 'string' || event.data.requestId.length > 80) return;
+    const frame = panelFrame(event, false);
+    if (!frame) return;
+    const requestId = event.data.requestId;
+    event.source.postMessage({ type: 'claude-sidebar:open-file-diff-ack', requestId }, event.origin);
+
+    const reply = (ok, extra = {}) => event.source.postMessage({
+      type: 'claude-sidebar:open-file-diff-result', requestId, ok, ...extra,
+    }, event.origin);
+
+    const target = buildTargetSpec(event.data);
+    const isOfficeBinary = Boolean(event.data?.isOfficeBinary) || OFFICE_BINARY_EXT_RE.test(target.full || target.rel);
+    const previewStudioInstalled = Boolean(event.data?.previewStudioInstalled);
+
+    try {
+      const fileView = await waitUntil(() => findActiveFileView(frame, target), 1400, 35);
+      if (!fileView) return reply(false, { reason: 'no-file-view' });
+
+      // Office binary formats have no text diff — hand off cleanly to Preview Studio when available
+      if (isOfficeBinary && (previewStudioInstalled || isPreviewStudioRenderedInFileView(fileView))) {
+        if (!isPreviewStudioRenderedInFileView(fileView)) {
+          await switchFileViewMode(fileView, 'preview-studio');
+        }
+        return reply(true, { mode: 'preview-studio-office' });
+      }
+
+      let toggleBtn = await waitUntil(() => findDiffToggleInFileView(fileView), 450, 30);
+      // Text formats taken over by Preview Studio: try switching back to native file view first so Diff is reachable
+      if (!toggleBtn && isPreviewStudioRenderedInFileView(fileView)) {
+        const switched = await switchFileViewMode(fileView, 'source');
+        if (switched) {
+          toggleBtn = await waitUntil(() => findDiffToggleInFileView(fileView), 650, 30);
         }
       }
-      return reply(true, false);
+
+      if (isDiffActiveInFileView(fileView, toggleBtn)) {
+        if (hasNoDiffNotice(fileView)) {
+          if (toggleBtn && isEnabled(toggleBtn)) toggleBtn.click();
+          return reply(false, { reason: 'no-diff' });
+        }
+        return reply(true, { mode: 'file-diff' });
+      }
+      if (!toggleBtn) return reply(false, { reason: 'no-diff' });
+
+      toggleBtn.click();
+      const outcome = await waitUntil(() => {
+        if (hasNoDiffNotice(fileView)) return 'no-diff';
+        if (isDiffActiveInFileView(fileView, toggleBtn)) return 'diff-on';
+        return null;
+      }, 750, 30);
+
+      if (outcome === 'diff-on' && !hasNoDiffNotice(fileView)) {
+        return reply(true, { mode: 'file-diff' });
+      }
+      if (outcome === 'no-diff' && toggleBtn && isEnabled(toggleBtn) && isDiffActiveInFileView(fileView, toggleBtn)) {
+        toggleBtn.click();
+      }
+      return reply(false, { reason: 'no-diff' });
     } catch {
-      return reply(false, false);
-    } finally {
-      working = false;
+      return reply(false, { reason: 'error' });
     }
   }
 
-  let stagedReview = null;
-  let stagePillEl = null;
-  let attachingOnSend = false;
+  async function onSetFileViewModeRequest(event) {
+    if (typeof event.data?.requestId !== 'string' || event.data.requestId.length > 80) return;
+    const frame = panelFrame(event, false);
+    if (!frame) return;
+    const requestId = event.data.requestId;
+    event.source.postMessage({ type: 'claude-sidebar:set-file-view-mode-ack', requestId }, event.origin);
 
-  function isEnglishUi() {
-    const lang = window.__ag_runtime_ui_lang || document.documentElement?.lang || 'zh';
-    return String(lang).toLowerCase().startsWith('en');
-  }
+    const reply = (ok, extra = {}) => event.source.postMessage({
+      type: 'claude-sidebar:set-file-view-mode-result', requestId, ok, ...extra,
+    }, event.origin);
 
-  function ensureStageStyle() {
-    if (typeof document.createElement !== 'function' || document.getElementById?.('ag-sidebar-review-stage-style')) return;
-    const style = document.createElement('style');
-    style.id = 'ag-sidebar-review-stage-style';
-    style.textContent = `
-      [data-ag-sidebar-review-pill="1"] {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        margin: 0 0 6px 2px;
-        padding: 3px 8px 3px 9px;
-        border-radius: 999px;
-        border: 1px solid color-mix(in srgb, var(--cds-clay, #d97757) 38%, var(--border, rgba(128,128,128,0.28)));
-        background: color-mix(in srgb, var(--cds-clay, #d97757) 10%, var(--card, rgba(252,252,251,0.96)));
-        color: var(--foreground, inherit);
-        font-size: 11.5px;
-        line-height: 1.35;
-        max-width: 100%;
-        user-select: none;
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-main {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        border: 0;
-        background: transparent;
-        color: inherit;
-        font: inherit;
-        font-weight: 500;
-        padding: 0;
-        cursor: pointer;
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 999px;
-        background: var(--cds-clay, #d97757);
-        flex-shrink: 0;
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-send {
-        border: 0;
-        border-radius: 999px;
-        padding: 1px 7px;
-        background: color-mix(in srgb, var(--cds-clay, #d97757) 18%, transparent);
-        color: var(--cds-clay, #d97757);
-        font: inherit;
-        font-size: 11px;
-        font-weight: 500;
-        cursor: pointer;
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-send:hover {
-        background: color-mix(in srgb, var(--cds-clay, #d97757) 28%, transparent);
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-clear {
-        border: 0;
-        background: transparent;
-        color: var(--muted-foreground, currentColor);
-        opacity: 0.72;
-        font-size: 13px;
-        line-height: 1;
-        padding: 0 2px;
-        cursor: pointer;
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-clear:hover {
-        opacity: 1;
-      }
-    `;
-    (document.head || document.documentElement)?.appendChild?.(style);
-  }
-
-  function removeStagePill() {
-    if (stagePillEl) {
-      try { stagePillEl.remove?.(); } catch {}
-      stagePillEl = null;
-    }
-  }
-
-  function clearStagedReview(notifySidebar = false) {
-    const prev = stagedReview;
-    stagedReview = null;
-    removeStagePill();
-    if (notifySidebar && prev?.sourceWin) {
-      try {
-        prev.sourceWin.postMessage({ type: 'claude-sidebar:clear-staged-review' }, prev.sourceOrigin);
-      } catch {}
-    }
-  }
-
-  async function flushStagedAndSubmit(targetOverride = null) {
-    if (!stagedReview || attachingOnSend) return false;
-    attachingOnSend = true;
-    const pending = stagedReview;
+    const mode = event.data?.mode === 'source' ? 'source' : 'preview-studio';
+    const target = buildTargetSpec(event.data);
     try {
-      const target = targetOverride || findTargetComposer(pending.frame);
-      if (!target) return false;
-      clearStagedReview(true);
-      const ok = injectTextIntoEditable(target.editable, pending.markdown);
-      if (!ok) return false;
-      const sendBtn = await waitForSendButton(target.composer, 300);
-      if (sendBtn) sendBtn.click();
-      return Boolean(sendBtn);
-    } finally {
-      attachingOnSend = false;
-    }
-  }
+      const fileView = await waitUntil(() => findActiveFileView(frame, target), 1400, 35);
+      if (!fileView) return reply(false, { reason: 'no-file-view' });
 
-  function renderStagePill() {
-    if (!stagedReview || stagedReview.count <= 0) {
-      removeStagePill();
-      return;
-    }
-    const target = findTargetComposer(stagedReview.frame);
-    if (!target?.composer || typeof document.createElement !== 'function') return;
-    ensureStageStyle();
-    const en = isEnglishUi();
-    const count = stagedReview.count;
-    const labelText = en
-      ? (count === 1 ? '1 comment' : `${count} comments`)
-      : `${count} 条批注`;
-    const sendText = en ? 'Send' : '直接发送';
-    const clearTitle = en ? 'Clear staged comments' : '清空暂存批注';
-
-    if (!stagePillEl || !stagePillEl.isConnected) {
-      const pill = document.createElement('div');
-      pill.setAttribute('data-ag-sidebar-review-pill', '1');
-
-      const mainBtn = document.createElement('button');
-      mainBtn.type = 'button';
-      mainBtn.className = 'ag-srp-main';
-      const dot = document.createElement('span');
-      dot.className = 'ag-srp-dot';
-      const txt = document.createElement('span');
-      txt.className = 'ag-srp-text';
-      mainBtn.append?.(dot, txt);
-      mainBtn.addEventListener?.('click', () => {
-        const curTarget = findTargetComposer(stagedReview?.frame);
-        if (!curTarget) return;
-        const hasDraft = Boolean(String(curTarget.editable.value ?? curTarget.editable.textContent ?? '').trim());
-        if (hasDraft) void flushStagedAndSubmit(curTarget);
-        else curTarget.editable.focus?.({ preventScroll: false });
-      });
-
-      const sendBtn = document.createElement('button');
-      sendBtn.type = 'button';
-      sendBtn.className = 'ag-srp-send';
-      sendBtn.addEventListener?.('click', () => void flushStagedAndSubmit());
-
-      const clearBtn = document.createElement('button');
-      clearBtn.type = 'button';
-      clearBtn.className = 'ag-srp-clear';
-      clearBtn.textContent = '×';
-      clearBtn.addEventListener?.('click', () => clearStagedReview(true));
-
-      pill.append?.(mainBtn, sendBtn, clearBtn);
-      stagePillEl = pill;
-    }
-
-    const txtNode = stagePillEl.querySelector?.('.ag-srp-text');
-    if (txtNode) txtNode.textContent = labelText;
-    const sendNode = stagePillEl.querySelector?.('.ag-srp-send');
-    if (sendNode) sendNode.textContent = sendText;
-    const clearNode = stagePillEl.querySelector?.('.ag-srp-clear');
-    if (clearNode) {
-      clearNode.setAttribute('title', clearTitle);
-      clearNode.setAttribute('aria-label', clearTitle);
-    }
-    if (stagedReview.summary) stagePillEl.setAttribute('title', stagedReview.summary);
-
-    const parent = target.composer.parentElement;
-    if (parent && typeof parent.insertBefore === 'function') {
-      if (stagePillEl.parentElement !== parent || stagePillEl.nextElementSibling !== target.composer) {
-        parent.insertBefore(stagePillEl, target.composer);
+      if (mode === 'preview-studio') {
+        if (isPreviewStudioRenderedInFileView(fileView)) return reply(true, { mode });
+        const switched = await switchFileViewMode(fileView, 'preview-studio');
+        if (!switched) return reply(false, { reason: 'no-preview-studio-toggle' });
+        await waitUntil(() => isPreviewStudioRenderedInFileView(fileView), 700, 30);
+        return reply(true, { mode });
       }
-    } else if (typeof target.composer.insertBefore === 'function') {
-      if (stagePillEl.parentElement !== target.composer || target.composer.firstChild !== stagePillEl) {
-        target.composer.insertBefore(stagePillEl, target.composer.firstChild || null);
+
+      // mode === 'source'
+      if (isPreviewStudioRenderedInFileView(fileView)) {
+        const switched = await switchFileViewMode(fileView, 'source');
+        if (!switched) return reply(false, { reason: 'no-source-toggle' });
+        await waitUntil(() => !isPreviewStudioRenderedInFileView(fileView), 700, 30);
       }
-    } else if (typeof target.composer.appendChild === 'function' && stagePillEl.parentElement !== target.composer) {
-      target.composer.appendChild(stagePillEl);
+      const diffBtn = findDiffToggleInFileView(fileView);
+      if (diffBtn && isDiffActiveInFileView(fileView, diffBtn) && isEnabled(diffBtn)) {
+        diffBtn.click();
+      }
+      return reply(true, { mode });
+    } catch {
+      return reply(false, { reason: 'error' });
     }
-  }
-
-  function handleSyncReviewStage(event, frame) {
-    const count = Number(event.data?.count || 0);
-    const markdown = typeof event.data?.markdown === 'string' ? event.data.markdown : '';
-    if (count <= 0 || !markdown.trim()) {
-      stagedReview = null;
-      removeStagePill();
-      return;
-    }
-    stagedReview = {
-      count,
-      fileCount: Number(event.data?.fileCount || 1),
-      markdown,
-      summary: typeof event.data?.summary === 'string' ? event.data.summary : '',
-      sourceWin: event.source,
-      sourceOrigin: event.origin,
-      frame,
-    };
-    renderStagePill();
-  }
-
-  function onComposerKeyDown(e) {
-    if (!stagedReview || attachingOnSend) return;
-    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-    const target = findTargetComposer(stagedReview.frame);
-    if (!target) return;
-    if (e.target !== target.editable && !target.editable.contains?.(e.target)) return;
-    e.preventDefault?.();
-    e.stopImmediatePropagation?.();
-    void flushStagedAndSubmit(target);
-  }
-
-  function onComposerClick(e) {
-    if (!stagedReview || attachingOnSend || e.isTrusted === false) return;
-    const btn = e.target?.closest?.('button');
-    if (!btn) return;
-    const target = findTargetComposer(stagedReview.frame);
-    if (!target || !target.composer.contains?.(btn)) return;
-    const sendBtn = findEnabledSendButton(target.composer);
-    if (sendBtn !== btn) return;
-    e.preventDefault?.();
-    e.stopImmediatePropagation?.();
-    void flushStagedAndSubmit(target);
   }
 
   async function onRequest(event) {
-    const msgType = event.data?.type;
-    if (msgType === 'claude-sidebar:sync-review-stage') {
-      const frame = panelFrame(event);
-      if (frame) handleSyncReviewStage(event, frame);
-      return;
-    }
+    const type = event.data?.type;
+    if (type === 'claude-sidebar:open-review') return void onOpenReviewRequest(event);
+    if (type === 'claude-sidebar:open-file-diff') return void onOpenFileDiffRequest(event);
+    if (type === 'claude-sidebar:set-file-view-mode') return void onSetFileViewModeRequest(event);
+    if (type !== 'claude-sidebar:open-side-question') return;
     if (typeof event.data?.requestId !== 'string' || event.data.requestId.length > 80) return;
-    if (msgType !== 'claude-sidebar:open-side-question' && msgType !== 'claude-sidebar:send-review') return;
     const frame = panelFrame(event);
     if (!frame) return;
-    if (msgType === 'claude-sidebar:send-review') {
-      await handleSendReview(event, frame);
-      return;
-    }
     const reply = (ok) => event.source.postMessage({
       type: 'claude-sidebar:side-question-result', requestId: event.data.requestId, ok,
     }, event.origin);
@@ -450,14 +611,7 @@
       const button = addButtonFor(frame);
       if (!button) return reply(false);
       const existing = findAskItem();
-      if (!existing && button.getAttribute('aria-expanded') !== 'true') {
-        if (button.getAttribute('aria-haspopup') === 'menu') {
-          button.dispatchEvent(new PointerEvent('pointerdown', {
-            bubbles: true, cancelable: true, pointerType: 'mouse', button: 0, isPrimary: true,
-          }));
-          if (button.getAttribute('aria-expanded') !== 'true' && !findAskItem()) button.click();
-        } else button.click();
-      }
+      if (!existing) openMenuButton(button, () => Boolean(findAskItem()));
       const item = existing || await waitForAskItem();
       if (!item) return reply(false);
       item.click();
@@ -471,29 +625,65 @@
 
   const dispose = () => {
     window.removeEventListener('message', onRequest);
-    document.removeEventListener('keydown', onComposerKeyDown, true);
-    document.removeEventListener('click', onComposerClick, true);
-    removeStagePill();
-    document.getElementById?.('ag-sidebar-review-stage-style')?.remove?.();
-    stagedReview = null;
   };
   window.__claudeSidebarSideQuestionCleanup?.();
   window.__claudeSidebarSideQuestionCleanup = dispose;
   window.addEventListener('message', onRequest);
-  document.addEventListener('keydown', onComposerKeyDown, true);
-  document.addEventListener('click', onComposerClick, true);
   ctx?.onCleanup?.(dispose);
 })(typeof ctx !== "undefined" ? ctx : undefined);
 
 /* __AG_PLUGIN_CLAUDE_SIDEBAR_ENTRY_START__ */
 ;(function (ctx) {
-  const TAB_RE = /^(environment|workspace|环境|工作台|工作区|claude\s*sidebar)$/i;
-  const MENU_RE = /claude\s*sidebar|environment|^workspace$|^环境$|^工作台$|^工作区$/i;
+  const TAB_RE = /^(environment|workspace|环境|工作台|工作区|claude\s*sidebar|claude\s*工作台侧边栏|工作台侧边栏)$/i;
+  const MENU_RE = /claude\s*(sidebar|工作台侧边栏)|工作台侧边栏|environment|^workspace$|^环境$|^工作台$|^工作区$/i;
   const PLUGINS_RE = /^(插件|plugins?)$/i;
   const ADD_RE = /^(add tab|new tab|新建标签页?|新标签页|添加标签页?|\+)$/i;
+  const COMPOSER_SELECTOR = '[data-testid="agent-input-box"], .surface-composer, [id="antigravity.agentSidePanelInputBox"]';
+  const SUB_CONV_SELECTOR = '[data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"]';
+  const SEND_BTN_RE = /(send|submit|发送|提交)/i;
+  const NON_SEND_BTN_RE = /(stop|cancel|abort|attach|upload|mic|voice|record|停止|取消|中止|附件|上传|语音|麦克风)/i;
 
   const visible = (node) => Boolean(node && node.getClientRects().length && !node.closest('[hidden],[inert]'));
   const isEnabled = (node) => Boolean(node && !node.matches(':disabled,[aria-disabled="true"],[data-disabled]'));
+
+  function findMainConversationView(scope) {
+    const root = scope || document;
+    return [...root.querySelectorAll('[data-testid="conversation-view"]')]
+      .find((v) => !v.closest(SUB_CONV_SELECTOR) && visible(v)) || null;
+  }
+
+  function findToggleAuxBtn(scope) {
+    const root = scope || document;
+    const hit = [...root.querySelectorAll('button[data-testid="toggle-aux-sidebar"]')]
+      .find((btn) => visible(btn) && isEnabled(btn));
+    if (hit || root === document) return hit || null;
+    return [...document.querySelectorAll('button[data-testid="toggle-aux-sidebar"]')]
+      .find((btn) => visible(btn) && isEnabled(btn)) || null;
+  }
+
+  function isNewEmptyConversation(pane) {
+    return !findMainConversationView(pane) || !findToggleAuxBtn(pane);
+  }
+
+  function isSendButton(btn) {
+    if (!btn || !visible(btn) || !isEnabled(btn)) return false;
+    if (!btn.closest(COMPOSER_SELECTOR) || btn.closest(SUB_CONV_SELECTOR)) return false;
+    if (btn.type === 'submit') return true;
+    const hints = [
+      btn.dataset?.testid,
+      btn.getAttribute('aria-label'),
+      btn.getAttribute('title'),
+      btn.textContent,
+    ].filter(Boolean).map((s) => s.trim());
+    if (hints.some((s) => NON_SEND_BTN_RE.test(s))) return false;
+    return hints.some((s) => SEND_BTN_RE.test(s));
+  }
+
+  function composerHasPayload(composer) {
+    if (!composer) return false;
+    if ((composer.innerText || composer.value || '').trim().length > 0) return true;
+    return Boolean(composer.querySelector('img,[data-testid*="attachment"],[data-testid*="chip"]'));
+  }
 
   function isStripOpen(strip) {
     if (!strip || !visible(strip)) return false;
@@ -610,18 +800,49 @@
     });
   }
 
+  const EMPTY_TAB_ID_RE = /^(newTab__empty|new[_-]?tab|empty)$/i;
+
+  function hasValidActiveContentTab(pane, strip) {
+    if (!strip) return false;
+    const activeId = String(strip.getAttribute?.('data-active-tab-id') || '').trim();
+    if (activeId && !EMPTY_TAB_ID_RE.test(activeId)) return true;
+    const activeTab = [...(strip.querySelectorAll?.('button,[role="tab"]') || [])].find((el) => {
+      if (!visible(el)) return false;
+      const selected = el.getAttribute?.('aria-selected') === 'true' ||
+        el.getAttribute?.('data-state') === 'active' ||
+        el.getAttribute?.('data-active') === 'true';
+      if (!selected) return false;
+      const tid = String(el.getAttribute?.('data-tab-id') || '').trim();
+      if (tid && !EMPTY_TAB_ID_RE.test(tid)) return true;
+      const label = String(el.textContent || el.getAttribute?.('aria-label') || '').trim();
+      return Boolean(label && !ADD_RE.test(label));
+    });
+    if (activeTab) return true;
+    const scope = pane || document;
+    const auxContent = scope.querySelector?.('[data-testid="file-view"],[data-testid="side-question-tab-conversation"],[data-testid="subagent-tab-conversation"],iframe[data-testid="sidecar-iframe"],iframe[data-testid*="mcp"],.monaco-diff-editor');
+    return Boolean(auxContent && visible(auxContent));
+  }
+
   let busy = false;
-  async function ensureClaudeSidebarOpen(pane) {
+  let autoOpening = false;
+
+  async function ensureClaudeSidebarOpen(pane, options = {}) {
     if (busy) return;
     busy = true;
+    const respectExistingTab = Boolean(options?.respectExistingTab);
     try {
       const strip = await waitFor(() => findOpenStrip(pane), 2400);
       if (!strip) return;
       const activePane = strip.closest('[data-pane-id]') || pane || document;
       if (isClaudeSidebarActive(activePane, strip)) return;
+      if (respectExistingTab) {
+        await new Promise((r) => setTimeout(r, 90));
+        if (isClaudeSidebarActive(activePane, strip) || hasValidActiveContentTab(activePane, strip)) return;
+      }
 
       // Wait until either an existing tab, a new-tab entry/plugins row, or the '+' button is rendered
       await waitFor(() => findExistingTab(strip) || findMenuTarget() || findPluginsRow() || findNewTabButton(strip), 1800);
+      if (respectExistingTab && hasValidActiveContentTab(activePane, strip)) return;
 
       // 1. Existing '环境 / Environment' tab in strip
       const existingTab = findExistingTab(strip);
@@ -651,24 +872,73 @@
     }
   }
 
+  async function scheduleAutoOpenForNewChat(pane) {
+    if (autoOpening || busy) return;
+    autoOpening = true;
+    try {
+      const ready = await waitFor(() => {
+        const view = findMainConversationView(pane) || findMainConversationView(document);
+        const toggleBtn = findToggleAuxBtn(pane);
+        return view && toggleBtn ? toggleBtn : null;
+      }, 6000);
+      if (!ready) return;
+      const activePane = ready.closest('[data-pane-id]') || pane || document;
+      const openStrip = findOpenStrip(activePane);
+      if (openStrip) {
+        if (!isClaudeSidebarActive(activePane, openStrip)) {
+          await ensureClaudeSidebarOpen(activePane);
+        }
+        return;
+      }
+      ready.click();
+      await new Promise((r) => setTimeout(r, 80));
+      await ensureClaudeSidebarOpen(activePane);
+    } finally {
+      setTimeout(() => { autoOpening = false; }, 300);
+    }
+  }
+
   function onCaptureClick(event) {
     if (!event.isTrusted || busy) return;
     const btn = event.target?.closest?.('button[data-testid="toggle-aux-sidebar"]');
-    if (!btn) return;
-    const pane = btn.closest('[data-pane-id]') || document;
-    const wasOpen = Boolean(findOpenStrip(pane));
-    if (!wasOpen) {
-      setTimeout(() => void ensureClaudeSidebarOpen(pane), 60);
+    if (btn) {
+      const pane = btn.closest('[data-pane-id]') || document;
+      const wasOpen = Boolean(findOpenStrip(pane));
+      if (!wasOpen) {
+        setTimeout(() => void ensureClaudeSidebarOpen(pane, { respectExistingTab: true }), 60);
+      }
+      return;
+    }
+    if (autoOpening) return;
+    const sendBtn = event.target?.closest?.('button,[role="button"]');
+    if (!isSendButton(sendBtn)) return;
+    const pane = sendBtn.closest('[data-pane-id]') || document;
+    if (isNewEmptyConversation(pane)) {
+      void scheduleAutoOpenForNewChat(pane);
+    }
+  }
+
+  function onCaptureKeydown(event) {
+    if (!event.isTrusted || busy || autoOpening) return;
+    if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    const composer = event.target?.closest?.(COMPOSER_SELECTOR);
+    if (!composer || event.target?.closest?.(SUB_CONV_SELECTOR)) return;
+    if (!composerHasPayload(composer)) return;
+    const pane = composer.closest('[data-pane-id]') || document;
+    if (isNewEmptyConversation(pane)) {
+      void scheduleAutoOpenForNewChat(pane);
     }
   }
 
   const dispose = () => {
     document.removeEventListener('click', onCaptureClick, true);
+    document.removeEventListener('keydown', onCaptureKeydown, true);
   };
 
   window.__agClaudeSidebarEntryCleanup?.();
   window.__agClaudeSidebarEntryCleanup = dispose;
   ctx?.onCleanup?.(dispose);
   document.addEventListener('click', onCaptureClick, true);
+  document.addEventListener('keydown', onCaptureKeydown, true);
 })(typeof ctx !== 'undefined' ? ctx : undefined);
 /* __AG_PLUGIN_CLAUDE_SIDEBAR_ENTRY_END__ */

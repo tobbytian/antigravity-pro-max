@@ -1,0 +1,6 @@
+# Preserve exact byte-for-byte line endings for manifest-hashed theme-patch core files
+theme-patch/core/i18n.json text eol=lf
+theme-patch/core/daemon.mjs text eol=crlf
+theme-patch/core/runtime.js text eol=crlf
+theme-patch/core/theme.css text eol=crlf
+theme-patch/core/workbench-preferences.mjs text eol=crlf

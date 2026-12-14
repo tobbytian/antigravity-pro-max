@@ -91,6 +91,7 @@ test('daemon.mjs and runtime.js pass syntax checks and include system font hooks
   assert.match(daemonSrc, /enumerateSystemFonts/);
   assert.match(daemonSrc, /customFontSans/);
   assert.match(daemonSrc, /customFontMono/);
+  assert.match(daemonSrc, /customFontComposer/);
   assert.match(runtimeSrc, /applyCustomFontOverride/);
   assert.match(runtimeSrc, /CURATED_FONT_PRESETS/);
   assert.match(runtimeSrc, /ag-workbench-font-select/);
@@ -102,6 +103,8 @@ test('daemon.mjs and runtime.js pass syntax checks and include system font hooks
   assert.match(runtimeSrc, /Cascadia Code/);
   assert.match(runtimeSrc, /addFontRow\('customFontSans', 'sans'\)/);
   assert.match(runtimeSrc, /addFontRow\('customFontMono', 'mono'\)/);
+  assert.match(runtimeSrc, /addFontRow\('customFontComposer', 'composer'\)/);
+  assert.match(runtimeSrc, /__sans__/);
   assert.match(themeCss, /\.ag-workbench-font-controls/);
   assert.match(themeCss, /\.ag-workbench-font-select/);
 });

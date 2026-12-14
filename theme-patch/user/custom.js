@@ -638,7 +638,7 @@
       clickSettings: '设置',
       clickPopoverTip: '点击弹出配额详情浮层',
       clickRefreshTip: '点击静默刷新配额（悬停仍可预览详情）',
-      clickSettingsTip: '点击跳转 Models & Usage（悬停仍可预览详情）'
+      clickSettingsTip: '点击跳转「模型与用量」（悬停仍可预览详情）'
     },
     ja: {
       styleLabel: 'クォータ表示',
@@ -5288,22 +5288,1117 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
 })(typeof ctx !== 'undefined' ? ctx : (typeof boot !== 'undefined' ? boot : undefined));
 // END Chuanban user supplement: archive toast localization
 
-/* 环境侧栏：打开原生侧边提问 */
+// BEGIN Chuanban user supplement: delete confirmation modal localization
+;((ctx) => {
+  if (typeof window === 'undefined' || window.top !== window || window.location.protocol === 'plugin:') return;
+  const slot = '__agUserDeleteModalLocalization';
+  window[slot]?.dispose();
+
+  const SELECTOR =
+    '[role="dialog"] p, [role="alertdialog"] p, [data-testid*="dialog"] p, [data-testid*="modal"] p, div.fixed p';
+
+  const ENTITY_ZH_MAP = {
+    project: '项目',
+    workspace: '工作区',
+    group: '分组',
+    folder: '文件夹',
+    conversation: '对话',
+    'side question': '支线提问',
+  };
+
+  const RE_CONFIRM_COMBINED =
+    /^(Are you sure you want to delete(?:\s+the)?|确定要删除)\s+(project|workspace|group|folder|conversation|side question)(\s*)$/i;
+  const RE_CONFIRM_PREFIX = /^(?:Are you sure you want to delete(?:\s+the)?|确定要删除)$/i;
+  const RE_ENTITY_KIND = /^(project|workspace|group|folder|conversation|side question)$/i;
+  const RE_SINGLE_PERM_DELETE =
+    /^This will permanently delete\s+(\d+)\s+(active|archived)\s+conversations?\s+within it\.?$/i;
+  const RE_PERM_PREFIX = /^This will permanently delete$/i;
+  const RE_PERM_SUFFIX = /^within it\.?$/i;
+
+  const originals = new Map();
+  let isApplying = false;
+
+  function restoreParagraph(paragraph) {
+    const previous = originals.get(paragraph);
+    if (!previous) return;
+    for (const { node, source, output } of previous) {
+      if (node.parentNode === paragraph && node.data === output) {
+        node.data = source;
+      }
+    }
+    originals.delete(paragraph);
+  }
+
+  function localizeDeleteModalParagraph(paragraph, isZh, trackedMap = originals) {
+    if (!paragraph) return false;
+    const previous = trackedMap.get(paragraph);
+    if (!isZh) {
+      if (previous) {
+        for (const { node, source, output } of previous) {
+          if (node.parentNode === paragraph && node.data === output) {
+            node.data = source;
+          }
+        }
+        trackedMap.delete(paragraph);
+      }
+      return false;
+    }
+
+    const textNodes = [...paragraph.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
+    const parts = textNodes
+      .map((node) => {
+        const prev = previous?.find((item) => item.node === node && item.output === node.data);
+        return { node, source: prev?.source ?? node.data };
+      })
+      .filter((part) => part.source.trim());
+
+    if (parts.length === 0) return false;
+
+    const planned = new Map();
+    let matchedConfirm = false;
+
+    // 1a. Combined prefix + entity in one text node (e.g. "Are you sure you want to delete project ")
+    for (let i = 0; i < parts.length; i++) {
+      const mComb = parts[i].source.match(RE_CONFIRM_COMBINED);
+      if (mComb) {
+        const kindZh = ENTITY_ZH_MAP[mComb[2].toLowerCase()];
+        if (kindZh) {
+          const hasFollowingContent =
+            i < parts.length - 1 || parts[i].node.nextSibling !== null;
+          const tailSpace = mComb[3] || (hasFollowingContent ? ' ' : '');
+          planned.set(parts[i].node, {
+            node: parts[i].node,
+            source: parts[i].source,
+            output: '确定要删除' + kindZh + tailSpace,
+          });
+          matchedConfirm = true;
+          break;
+        }
+      }
+    }
+
+    // 1b. Split prefix + entity text nodes (e.g. "Are you sure you want to delete " + "project ")
+    if (!matchedConfirm && parts.length >= 2) {
+      for (let i = 0; i < parts.length - 1; i++) {
+        if (RE_CONFIRM_PREFIX.test(parts[i].source.trim())) {
+          const nextTrimmed = parts[i + 1].source.trim();
+          const mKind = nextTrimmed.match(RE_ENTITY_KIND);
+          if (mKind) {
+            const kindZh = ENTITY_ZH_MAP[mKind[1].toLowerCase()];
+            if (kindZh) {
+              planned.set(parts[i].node, {
+                node: parts[i].node,
+                source: parts[i].source,
+                output: '确定要删除',
+              });
+              planned.set(parts[i + 1].node, {
+                node: parts[i + 1].node,
+                source: parts[i + 1].source,
+                output: kindZh + ' ',
+              });
+              matchedConfirm = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    // 1c. Entity wrapped in an inline element right after prefix text node
+    if (!matchedConfirm && RE_CONFIRM_PREFIX.test(parts[0].source.trim())) {
+      const nextEl = parts[0].node.nextSibling;
+      if (nextEl && nextEl.nodeType === Node.ELEMENT_NODE) {
+        const elText = String(nextEl.textContent || '').trim();
+        const mKind = elText.match(RE_ENTITY_KIND);
+        if (mKind && ENTITY_ZH_MAP[mKind[1].toLowerCase()]) {
+          planned.set(parts[0].node, {
+            node: parts[0].node,
+            source: parts[0].source,
+            output: '确定要删除',
+          });
+          matchedConfirm = true;
+        }
+      }
+    }
+
+    if (matchedConfirm) {
+      const lastPart = parts[parts.length - 1];
+      if (lastPart.source.trim() === '?') {
+        planned.set(lastPart.node, {
+          node: lastPart.node,
+          source: lastPart.source,
+          output: '？',
+        });
+      }
+    }
+
+    // 2a. Single-node permanent-delete warning
+    if (!matchedConfirm && parts.length === 1) {
+      const mSingle = parts[0].source.trim().match(RE_SINGLE_PERM_DELETE);
+      if (mSingle) {
+        const count = mSingle[1];
+        const kindZh = mSingle[2].toLowerCase() === 'archived' ? '个已归档对话' : '个进行中的对话';
+        planned.set(parts[0].node, {
+          node: parts[0].node,
+          source: parts[0].source,
+          output: '这将永久删除其中的 ' + count + ' ' + kindZh + '。',
+        });
+      }
+    }
+
+    // 2b. Split-node permanent-delete warning ("This will permanently delete " + <span>...</span> + " within it.")
+    if (
+      !matchedConfirm &&
+      parts.length >= 2 &&
+      RE_PERM_PREFIX.test(parts[0].source.trim()) &&
+      RE_PERM_SUFFIX.test(parts[parts.length - 1].source.trim())
+    ) {
+      planned.set(parts[0].node, {
+        node: parts[0].node,
+        source: parts[0].source,
+        output: '这将永久删除其中的 ',
+      });
+      for (let i = 1; i < parts.length - 1; i++) {
+        if (/^and$/i.test(parts[i].source.trim())) {
+          planned.set(parts[i].node, {
+            node: parts[i].node,
+            source: parts[i].source,
+            output: ' 和 ',
+          });
+        }
+      }
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: '。',
+      });
+    }
+
+    if (planned.size === 0) return false;
+
+    const entries = [...planned.values()];
+    trackedMap.set(paragraph, entries);
+    for (const { node, output } of entries) {
+      if (node.data !== output) {
+        node.data = output;
+      }
+    }
+    return true;
+  }
+
+  function refresh() {
+    if (isApplying) return;
+    isApplying = true;
+    try {
+      for (const paragraph of originals.keys()) {
+        if (!paragraph.isConnected) originals.delete(paragraph);
+      }
+      const language = document.documentElement.getAttribute('data-ag-lang');
+      const isZh = Boolean(language && language !== 'en');
+      if (!isZh) {
+        for (const paragraph of [...originals.keys()]) {
+          restoreParagraph(paragraph);
+        }
+        return;
+      }
+      document.querySelectorAll(SELECTOR).forEach((paragraph) => {
+        localizeDeleteModalParagraph(paragraph, true, originals);
+      });
+    } finally {
+      isApplying = false;
+    }
+  }
+
+  const observer = new MutationObserver((records) => {
+    if (isApplying) return;
+    const shouldRefresh = records.some(({ target, type, addedNodes, removedNodes }) => {
+      if (type === 'attributes') return true;
+      const el = target.nodeType === Node.TEXT_NODE ? target.parentElement : target;
+      if (el?.closest?.('[role="dialog"], [role="alertdialog"], [data-testid*="dialog"], [data-testid*="modal"], div.fixed')) {
+        return true;
+      }
+      return [...addedNodes, ...removedNodes].some(
+        (node) =>
+          node.nodeType === Node.ELEMENT_NODE &&
+          (node.matches?.(SELECTOR) || node.querySelector?.(SELECTOR))
+      );
+    });
+    if (shouldRefresh) refresh();
+  });
+
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-ag-lang'],
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+
+  window[slot] = {
+    localizeDeleteModalParagraph,
+    refresh,
+    dispose() {
+      observer.disconnect();
+      for (const paragraph of [...originals.keys()]) {
+        restoreParagraph(paragraph);
+      }
+    },
+  };
+
+  refresh();
+  if (typeof ctx?.onCleanup === 'function') ctx.onCleanup(() => window[slot]?.dispose());
+})(typeof ctx !== 'undefined' ? ctx : typeof boot !== 'undefined' ? boot : undefined);
+// END Chuanban user supplement: delete confirmation modal localization
+
+// BEGIN Chuanban user supplement: split UI fragments and dynamic attribute prefix localization
+;((ctx) => {
+  if (typeof window === 'undefined' || window.top !== window || window.location.protocol === 'plugin:') return;
+  const slot = '__agUserUiFragmentsLocalization';
+  window[slot]?.dispose();
+
+  const EXCLUDED_SELECTOR = 'pre, code, .monaco-editor, [data-markdown-root], textarea, input, [contenteditable="true"]';
+  const DETAIL_EXCLUDED_SELECTOR = '[data-testid="conversation-view"], pre, code, .monaco-editor, textarea, input, [contenteditable="true"]';
+  const CONTAINER_SELECTOR = 'p, div, span, li, button, a, label';
+  const DETAIL_HEADING_SELECTOR = 'h1, h2, h3, h4, th';
+  const ATTR_SELECTOR = '[aria-label], [title]';
+
+  const PLUGIN_DETAIL_HEADING_ZH = {
+    "What's included": '包含内容',
+    Skills: '技能',
+    Skill: '技能',
+    Description: '描述',
+    'MCP server': 'MCP 服务器',
+    'MCP servers': 'MCP 服务器',
+    Rules: '规则',
+    Hooks: 'Hooks',
+    Agents: '智能体',
+    Subagents: '子 Agent',
+    Tools: '工具',
+    Prerequisites: '前置条件',
+    'Getting started': '快速开始',
+    Installation: '安装说明',
+    Setup: '配置说明',
+    Authentication: '身份认证',
+    Configuration: '参数配置',
+    Usage: '使用方式',
+    Examples: '使用示例',
+  };
+
+  const ENTITY_KIND_ZH = {
+    project: '项目',
+    workspace: '工作区',
+    group: '分组',
+    folder: '文件夹',
+    conversation: '对话',
+    'side question': '支线提问',
+    hook: 'Hook',
+    rule: '规则',
+    skill: '技能',
+    workflow: '工作流',
+  };
+
+  const ATTR_RULES = [
+    [/^Account this MCP server uses:\s*(.+)$/i, (_, v) => '此 MCP 服务器使用的账号：' + v],
+    [/^Authorization code for\s+(.+)$/i, (_, v) => v + ' 的授权码'],
+    [/^Back to modes,\s*choose model for\s+(.+)$/i, (_, v) => '返回模式，为 ' + v + ' 选择模型'],
+    [/^Build with\s+(.+)$/i, (_, v) => '使用 ' + v + ' 构建'],
+    [/^Clone from\s+(.+)$/i, (_, v) => '从 ' + v + ' 克隆'],
+    [/^Details for\s+(.+)$/i, (_, v) => v + ' 的详情'],
+    [/^Edit comment:\s*(.+)$/i, (_, v) => '编辑评论：' + v],
+    [/^Fix with Agent:\s*(.+)$/i, (_, v) => '使用 Agent 修复：' + v],
+    [/^Go to slide\s+(\d+)$/i, (_, n) => '跳转到第 ' + n + ' 页'],
+    [/^More actions for\s+(.+)$/i, (_, v) => v + ' 的更多操作'],
+    [/^More options for\s+(.+)$/i, (_, v) => v + ' 的更多选项'],
+    [/^Open Subagent:\s*(.+)$/i, (_, v) => '打开子 Agent：' + v],
+    [/^Recording shortcut for\s+(.+)$/i, (_, v) => '正在为 ' + v + ' 录制快捷键'],
+    [/^Remove context from\s+(.+)$/i, (_, v) => '从 ' + v + ' 移除上下文'],
+    [/^Label for\s+(.+)$/i, (_, v) => v + ' 的标签'],
+    [/^Question\s+(\d+)$/i, (_, n) => '问题 ' + n],
+  ];
+
+  const trackedContainers = new Map(); // container -> [{ node, source, output }]
+  const trackedAttrs = new Map(); // el -> { [attrName]: { source, output } }
+  let isApplying = false;
+  let rafId = null;
+  let timerId = null;
+
+  function isExcluded(el) {
+    return Boolean(el && typeof el.closest === 'function' && el.closest(EXCLUDED_SELECTOR));
+  }
+
+  function getParts(container) {
+    const previous = trackedContainers.get(container);
+    const nodes = [...container.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE);
+    return nodes
+      .map((node) => {
+        const prev = previous?.find((item) => item.node === node && item.output === node.data);
+        return { node, source: prev?.source ?? node.data };
+      })
+      .filter((part) => part.source.trim().length > 0);
+  }
+
+  function restoreContainer(container) {
+    const previous = trackedContainers.get(container);
+    if (!previous) return;
+    for (const { node, source, output } of previous) {
+      if (node.parentNode === container && node.data === output) {
+        node.data = source;
+      }
+    }
+    trackedContainers.delete(container);
+  }
+
+  function restoreAttr(el, attrName) {
+    const rec = trackedAttrs.get(el);
+    if (!rec || !rec[attrName]) return;
+    const { source, output } = rec[attrName];
+    if (el.getAttribute(attrName) === output) {
+      el.setAttribute(attrName, source);
+    }
+    delete rec[attrName];
+    if (Object.keys(rec).length === 0) trackedAttrs.delete(el);
+  }
+
+  function restoreAll() {
+    for (const container of [...trackedContainers.keys()]) {
+      restoreContainer(container);
+    }
+    for (const el of [...trackedAttrs.keys()]) {
+      restoreAttr(el, 'aria-label');
+      restoreAttr(el, 'title');
+    }
+  }
+
+  function applyPlanned(container, plannedMap) {
+    if (plannedMap.size === 0) return false;
+    const entries = [...plannedMap.values()];
+    trackedContainers.set(container, entries);
+    for (const { node, output } of entries) {
+      if (node.data !== output) node.data = output;
+    }
+    return true;
+  }
+
+  function planSentenceRules(container, parts, planned) {
+    const first = parts[0].source.trim();
+    const last = parts[parts.length - 1].source.trim();
+
+    // 1. Generic delete confirmation: "Are you sure you want to delete " + <expr> + "? This action cannot be undone."
+    if (
+      parts.length >= 2 &&
+      /^(?:Are you sure you want to delete(?:\s+the)?|确定要删除)$/i.test(first) &&
+      /^\?\s*This action cannot be undone\.?$/i.test(last)
+    ) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '确定要删除 ' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' 吗？此操作无法撤销。',
+      });
+      return true;
+    }
+
+    // 2. Personal skill conflict
+    if (
+      parts.length >= 2 &&
+      /^A personal skill named$/i.test(first) &&
+      /^already exists\.\s*Replace it with the selected folder\?$/i.test(last)
+    ) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '已存在名为 ' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' 的个人技能。是否使用所选文件夹替换？',
+      });
+      return true;
+    }
+
+    // 3. AI Credits restore paragraph & hint
+    if (
+      parts.length >= 3 &&
+      /^This will restore your$/i.test(first) &&
+      parts.some((p) => /^back to 100% using your$/i.test(p.source.trim())) &&
+      /remaining afterwards\.?$/i.test(last)
+    ) {
+      for (const p of parts) {
+        const t = p.source.trim();
+        if (/^This will restore your$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: '这将把你的 ' });
+        } else if (/^back to 100% using your$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: ' 恢复至 100%，消耗你的 ' });
+        } else if (/^\)\.\s*You will have$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: '）。操作后你将剩余 ' });
+        } else if (/^remaining afterwards\.?$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: '。' });
+        }
+      }
+      return planned.size > 0;
+    }
+
+    if (parts.length >= 2 && /^You have$/i.test(first) && /^[—-]\s*use it now to restore 100%\.?$/i.test(last)) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '你有 ' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' — 立即使用以恢复至 100%。',
+      });
+      return true;
+    }
+
+    if (
+      parts.length >= 2 &&
+      /AI Credits are used when you've exceeded your model quota\./i.test(first) &&
+      /Keep track of your current AI Credits in the/i.test(first)
+    ) {
+      planned.set(parts[0].node, {
+        node: parts[0].node,
+        source: parts[0].source,
+        output: '当超出模型配额时，将使用 AI Credits。可在 ',
+      });
+      if (last === '.') {
+        planned.set(parts[parts.length - 1].node, {
+          node: parts[parts.length - 1].node,
+          source: parts[parts.length - 1].source,
+          output: ' 中查看当前余额。',
+        });
+      }
+      return true;
+    }
+
+    // 4. Plugin / account switching notices
+    if (/^Signed in as$/i.test(first)) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '当前登录账号：' });
+      for (let i = 1; i < parts.length; i++) {
+        const t = parts[i].source.trim();
+        if (/^\.\s*To use another account,\s*add it in the$/i.test(t)) {
+          planned.set(parts[i].node, {
+            node: parts[i].node,
+            source: parts[i].source,
+            output: '。如需使用其他账号，请在 ',
+          });
+        } else if (/^and make it the default\.?$/i.test(t)) {
+          planned.set(parts[i].node, {
+            node: parts[i].node,
+            source: parts[i].source,
+            output: ' 中添加并将其设为默认。',
+          });
+        } else if (/^\.\s*To add another account,\s*go to the$/i.test(t)) {
+          planned.set(parts[i].node, {
+            node: parts[i].node,
+            source: parts[i].source,
+            output: '。如需添加其他账号，请前往 ',
+          });
+        }
+      }
+      return true;
+    }
+
+    if (
+      parts.length >= 2 &&
+      /^To switch accounts,\s*sign out in the$/i.test(first) &&
+      /^and sign in again\.?$/i.test(last)
+    ) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '如需切换账号，请先在 ' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' 中退出登录，然后重新登录。',
+      });
+      return true;
+    }
+
+    // 5. Automation & managed project notices
+    if (parts.length >= 2 && /^This project was created for$/i.test(first)) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '此项目为 ' });
+      for (let i = 1; i < parts.length; i++) {
+        if (/^automation\.?$/i.test(parts[i].source.trim())) {
+          planned.set(parts[i].node, { node: parts[i].node, source: parts[i].source, output: ' 自动化创建。' });
+        }
+      }
+      return true;
+    }
+
+    const mManaged = first.match(/^This\s+(project|workspace|group|folder|hook|rule|skill|workflow)\s+is managed by the$/i);
+    if (mManaged && parts.length >= 2 && /^automation and can only be deleted by deleting that automation\.?$/i.test(last)) {
+      const kindZh = ENTITY_KIND_ZH[mManaged[1].toLowerCase()] || mManaged[1];
+      planned.set(parts[0].node, {
+        node: parts[0].node,
+        source: parts[0].source,
+        output: '此' + kindZh + '由 ',
+      });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' 自动化托管，只能通过删除该自动化来移除。',
+      });
+      return true;
+    }
+    if (
+      parts.length >= 3 &&
+      /^This$/i.test(first) &&
+      /^is managed by the$/i.test(parts[1].source.trim()) &&
+      /^automation and can only be deleted by deleting that automation\.?$/i.test(last)
+    ) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '此 ' });
+      planned.set(parts[1].node, { node: parts[1].node, source: parts[1].source, output: ' 由 ' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' 自动化托管，只能通过删除该自动化来移除。',
+      });
+      return true;
+    }
+
+    // 6. Shared list / keybindings / browser / snapshot / upload / privacy split sentences
+    if (parts.length >= 2 && /^Opened from$/i.test(first) && /^[—-]\s*edits here update the single shared list\.?$/i.test(last)) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '打开自 ' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' — 此处的修改会同步更新共享列表。',
+      });
+      return true;
+    }
+
+    if (
+      parts.length >= 2 &&
+      /^Inspect live bindings or record custom key chords filtered to$/i.test(first) &&
+      /^commands\.?$/i.test(last)
+    ) {
+      planned.set(parts[0].node, {
+        node: parts[0].node,
+        source: parts[0].source,
+        output: '查看实时按键绑定或录制自定义组合键（已按 ',
+      });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' 命令筛选）。',
+      });
+      return true;
+    }
+
+    if (
+      parts.length >= 2 &&
+      /^Chrome blocked cookie access while running\.\s*Open$/i.test(first) &&
+      /^in Chrome,\s*turn on remote debugging,\s*then try again\.?$/i.test(last)
+    ) {
+      planned.set(parts[0].node, {
+        node: parts[0].node,
+        source: parts[0].source,
+        output: 'Chrome 在运行时阻止了 Cookie 访问。请在 Chrome 中打开 ',
+      });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: '，开启远程调试后重试。',
+      });
+      return true;
+    }
+
+    if (
+      /^This page is blocked in the built-in browser by your organization's Context-Aware Access policy\.?$/i.test(first)
+    ) {
+      planned.set(parts[0].node, {
+        node: parts[0].node,
+        source: parts[0].source,
+        output: '此页面因你所在组织的情境感知访问权限策略在内置浏览器中被阻止。',
+      });
+      return true;
+    }
+
+    if (
+      parts.length >= 2 &&
+      /^Attackers might be trying to steal your information from$/i.test(first) &&
+      /^\(for example,\s*passwords,\s*messages,\s*or credit cards\)\.?$/i.test(last)
+    ) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '攻击者可能正试图从 ' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' 窃取你的信息（例如密码、消息或信用卡）。',
+      });
+      return true;
+    }
+
+    if (
+      parts.length >= 1 &&
+      /^Long pages like this one will be broken down into outlines and read as needed\.\s*Read more at our$/i.test(first)
+    ) {
+      planned.set(parts[0].node, {
+        node: parts[0].node,
+        source: parts[0].source,
+        output: '此类长页面会自动拆分为大纲按需读取。更多说明请查看我们的 ',
+      });
+      return true;
+    }
+
+    if (parts.length >= 2 && /^Captured DOM tree for$/i.test(first) && last === '.') {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '已捕获 ' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' 的 DOM 树。',
+      });
+      return true;
+    }
+
+    if (
+      parts.length >= 2 &&
+      /^In this case,$/i.test(first) &&
+      /^chunks were collapsed into one\.\s*Chunks included in this read:?$/i.test(last)
+    ) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '在此情况下，' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' 个分块已合并为一个。本次读取包含的分块：',
+      });
+      return true;
+    }
+
+    if (/^A snapshot was saved before running\.\s*To restore your previous output:?$/i.test(first)) {
+      planned.set(parts[0].node, {
+        node: parts[0].node,
+        source: parts[0].source,
+        output: '运行前已保存快照。如需恢复先前输出：',
+      });
+      return true;
+    }
+
+    if (parts.length >= 2 && /^Go to$/i.test(first) && /^in the top menu\.?$/i.test(last)) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '前往顶部菜单中的 ' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: '。',
+      });
+      return true;
+    }
+
+    if (parts.length >= 2 && /^Select the latest snapshot from the$/i.test(first) && last === '.') {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '在 ' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' 中选择最新快照。',
+      });
+      return true;
+    }
+
+    if (parts.length >= 2 && /^Hold$/i.test(first) && /^to upload$/i.test(last)) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '按住 ' });
+      planned.set(parts[parts.length - 1].node, {
+        node: parts[parts.length - 1].node,
+        source: parts[parts.length - 1].source,
+        output: ' 上传',
+      });
+      return true;
+    }
+
+    if (/^Waiting for you to finish signing in(?:\u2026|\.\.\.)$/i.test(first)) {
+      planned.set(parts[0].node, {
+        node: parts[0].node,
+        source: parts[0].source,
+        output: '正在等待你完成登录… ',
+      });
+      return true;
+    }
+
+    if (/^\(opens in your browser\)$/i.test(first)) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '（在浏览器中打开）' });
+      return true;
+    }
+
+    if (/^Terms and Privacy:$/i.test(first)) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '条款与隐私：' });
+      return true;
+    }
+
+    if (/^Previous chats live under a deprecated Google3 Project$/i.test(first)) {
+      planned.set(parts[0].node, {
+        node: parts[0].node,
+        source: parts[0].source,
+        output: '历史对话归属在已弃用的 Google3 项目下',
+      });
+      if (/^New chats will be grouped by workspace\.?$/i.test(last)) {
+        planned.set(parts[parts.length - 1].node, {
+          node: parts[parts.length - 1].node,
+          source: parts[parts.length - 1].source,
+          output: '）。新对话将按工作区归类。',
+        });
+      }
+      return true;
+    }
+
+    if (parts.length === 1) {
+      const mEnvSec = first.match(
+        /^Configure global network secrets and environment variables for your\s+(.+?)\s+environments\.?$/i
+      );
+      if (mEnvSec) {
+        const surfMap = { remote: '远程', cloud: '云端', local: '本地' };
+        const surfZh = surfMap[mEnvSec[1].toLowerCase()] || mEnvSec[1];
+        planned.set(parts[0].node, {
+          node: parts[0].node,
+          source: parts[0].source,
+          output: '为你的' + surfZh + '环境配置全局网络密钥和环境变量。',
+        });
+        return true;
+      }
+
+      const mNetSec = first.match(
+        /^Configure global network secrets for your\s+(.+?)\s+environments\.?$/i
+      );
+      if (mNetSec) {
+        const surfMap = { remote: '远程', cloud: '云端', local: '本地' };
+        const surfZh = surfMap[mNetSec[1].toLowerCase()] || mNetSec[1];
+        planned.set(parts[0].node, {
+          node: parts[0].node,
+          source: parts[0].source,
+          output: '为你的' + surfZh + '环境配置全局网络密钥。',
+        });
+        return true;
+      }
+
+      const mSandbox = first.match(
+        /^(.+?)\s+needs?\s+the terminal sandbox,\s*which isn['\u2019]t available on this host\.?$/i
+      );
+      if (mSandbox) {
+        const modeMap = { auto: '自动模式', ask: '询问模式', plan: '计划模式' };
+        const modesZh = mSandbox[1]
+          .split(/\s+and\s+/i)
+          .map((item) => modeMap[item.trim().toLowerCase()] || item.trim())
+          .join('和');
+        planned.set(parts[0].node, {
+          node: parts[0].node,
+          source: parts[0].source,
+          output: modesZh + '需要终端沙箱，但当前主机不支持此功能。',
+        });
+        return true;
+      }
+
+      const mQuotaSwitch = first.match(
+        /^Your quota for\s+(.+?)\s+will reset on\s+(.+?)\.\s*Switch to another available model to continue\.?$/i
+      );
+      if (mQuotaSwitch) {
+        planned.set(parts[0].node, {
+          node: parts[0].node,
+          source: parts[0].source,
+          output: '你的 ' + mQuotaSwitch[1] + ' 配额将于 ' + mQuotaSwitch[2] + ' 重置，请切换至其他可用模型继续。',
+        });
+        return true;
+      }
+
+      const mQuotaReset = first.match(
+        /^Your quota for\s+(.+?)\s+resets\s+(?:at|on)\s+(.+?)\.?$/i
+      );
+      if (mQuotaReset) {
+        planned.set(parts[0].node, {
+          node: parts[0].node,
+          source: parts[0].source,
+          output: '你的 ' + mQuotaReset[1] + ' 配额将于 ' + mQuotaReset[2] + ' 重置。',
+        });
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  function planInlineCounterRules(container, parts, planned) {
+    // Handles split counters like ["Show ", {EXPR}, " more..."] or [{EXPR}, " selected"]
+    if (parts.length === 2) {
+      const a = parts[0].source.trim();
+      const b = parts[1].source.trim();
+      if (/^Show$/i.test(a) && /^more(?:\.\.\.|\u2026)?$/i.test(b) && parts[0].node.nextSibling) {
+        planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '再显示 ' });
+        planned.set(parts[1].node, {
+          node: parts[1].node,
+          source: parts[1].source,
+          output: b.includes('...') || b.includes('…') ? ' 项…' : ' 项',
+        });
+        return true;
+      }
+      if (a === '+' && /^more$/i.test(b) && parts[0].node.nextSibling) {
+        planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '另 ' });
+        planned.set(parts[1].node, { node: parts[1].node, source: parts[1].source, output: ' 项' });
+        return true;
+      }
+    }
+
+    if (parts.length === 1) {
+      const p = parts[0];
+      const t = p.source.trim();
+      const hasPrev = p.node.previousSibling !== null;
+      const hasNext = p.node.nextSibling !== null;
+
+      if (hasPrev) {
+        if (/^selected$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: ' 项已选' });
+          return true;
+        }
+        if (/^waiting$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: ' 项等待中' });
+          return true;
+        }
+        if (/^projects$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: ' 个项目' });
+          return true;
+        }
+        if (/^subagents$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: ' 个子 Agent' });
+          return true;
+        }
+        if (/^questions?$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: ' 个问题' });
+          return true;
+        }
+        if (/^results?$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: ' 条结果' });
+          return true;
+        }
+        if (/^lines$/i.test(t) && p.node.previousSibling) {
+          planned.set(p.node, { node: p.node, source: p.source, output: ' 行' });
+          return true;
+        }
+      }
+
+      if (hasNext) {
+        if (/^Modified in$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: '修改于 ' });
+          return true;
+        }
+        if (/^Wait for$/i.test(t)) {
+          planned.set(p.node, { node: p.node, source: p.source, output: '等待 ' });
+          return true;
+        }
+        if (/^and$/i.test(t) && container.tagName === 'LI') {
+          planned.set(p.node, { node: p.node, source: p.source, output: '以及另外 ' });
+          return true;
+        }
+      }
+
+      // Single text node with embedded number (when React merged static parts)
+      const mShow = t.match(/^Show\s+(\d+)\s+more(\.\.\.|\u2026)?$/i);
+      if (mShow) {
+        planned.set(p.node, {
+          node: p.node,
+          source: p.source,
+          output: '再显示 ' + mShow[1] + ' 项' + (mShow[2] ? '…' : ''),
+        });
+        return true;
+      }
+      const mLines = t.match(/^\.\.\.\s*(\d+)\s+lines$/i);
+      if (mLines) {
+        planned.set(p.node, { node: p.node, source: p.source, output: '… ' + mLines[1] + ' 行' });
+        return true;
+      }
+      const mRev = t.match(/^Review\s+(\d+)\s+comments?$/i);
+      if (mRev) {
+        planned.set(p.node, { node: p.node, source: p.source, output: '审阅 ' + mRev[1] + ' 条评论' });
+        return true;
+      }
+    }
+
+    if (parts.length === 2 && /^and$/i.test(parts[0].source.trim()) && /^more$/i.test(parts[1].source.trim())) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '以及另外 ' });
+      planned.set(parts[1].node, { node: parts[1].node, source: parts[1].source, output: ' 项' });
+      return true;
+    }
+
+    if (parts.length === 2 && /^\.\.\.$/.test(parts[0].source.trim()) && /^lines$/i.test(parts[1].source.trim())) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '… ' });
+      planned.set(parts[1].node, { node: parts[1].node, source: parts[1].source, output: ' 行' });
+      return true;
+    }
+
+    if (parts.length === 2 && /^Review$/i.test(parts[0].source.trim()) && /^comments?$/i.test(parts[1].source.trim())) {
+      planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '审阅 ' });
+      planned.set(parts[1].node, { node: parts[1].node, source: parts[1].source, output: ' 条评论' });
+      return true;
+    }
+
+    return false;
+  }
+
+  function localizeContainer(container, isZh) {
+    if (!container || isExcluded(container)) return false;
+    if (!isZh) {
+      restoreContainer(container);
+      return false;
+    }
+    const parts = getParts(container);
+    if (parts.length === 0) return false;
+    const planned = new Map();
+    if (!planSentenceRules(container, parts, planned)) {
+      planInlineCounterRules(container, parts, planned);
+    }
+    return applyPlanned(container, planned);
+  }
+
+  function localizeAttr(el, attrName, isZh) {
+    if (!el || isExcluded(el)) return;
+    if (!isZh) {
+      restoreAttr(el, attrName);
+      return;
+    }
+    const cur = el.getAttribute(attrName);
+    if (!cur) return;
+    const rec = trackedAttrs.get(el) || {};
+    const prev = rec[attrName];
+    const source = prev && prev.output === cur ? prev.source : cur;
+    const trimmed = source.trim();
+    for (const [re, fmt] of ATTR_RULES) {
+      const m = trimmed.match(re);
+      if (m) {
+        const nextVal = fmt(...m);
+        if (nextVal && nextVal !== cur) {
+          rec[attrName] = { source, output: nextVal };
+          trackedAttrs.set(el, rec);
+          el.setAttribute(attrName, nextVal);
+        }
+        return;
+      }
+    }
+  }
+
+  function localizePluginDetailHeading(el) {
+    if (!el || (typeof el.closest === 'function' && el.closest(DETAIL_EXCLUDED_SELECTOR))) return false;
+    if (Array.from(el.childNodes || []).some((n) => n.nodeType !== Node.TEXT_NODE)) return false;
+    const parts = getParts(el);
+    if (parts.length !== 1) return false;
+    const norm = parts[0].source.trim().replace(/[\u2018\u2019]/g, "'");
+    const zh = PLUGIN_DETAIL_HEADING_ZH[norm];
+    if (typeof zh !== 'string') return false;
+    const planned = new Map();
+    planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: zh });
+    return applyPlanned(el, planned);
+  }
+
+  function refresh() {
+    if (isApplying) return;
+    isApplying = true;
+    try {
+      for (const container of trackedContainers.keys()) {
+        if (!container.isConnected) trackedContainers.delete(container);
+      }
+      for (const el of trackedAttrs.keys()) {
+        if (!el.isConnected) trackedAttrs.delete(el);
+      }
+      const language = document.documentElement.getAttribute('data-ag-lang');
+      const isZh = Boolean(language && language !== 'en');
+      if (!isZh) {
+        restoreAll();
+        return;
+      }
+      document.querySelectorAll(CONTAINER_SELECTOR).forEach((el) => {
+        localizeContainer(el, true);
+      });
+      document.querySelectorAll(DETAIL_HEADING_SELECTOR).forEach((el) => {
+        localizePluginDetailHeading(el);
+      });
+      document.querySelectorAll(ATTR_SELECTOR).forEach((el) => {
+        localizeAttr(el, 'aria-label', true);
+        localizeAttr(el, 'title', true);
+      });
+    } finally {
+      isApplying = false;
+    }
+  }
+
+  function scheduleRefresh() {
+    if (rafId !== null || timerId !== null) return;
+    if (typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        refresh();
+      });
+    } else {
+      timerId = setTimeout(() => {
+        timerId = null;
+        refresh();
+      }, 0);
+    }
+  }
+
+  const observer = new MutationObserver((records) => {
+    if (isApplying) return;
+    const relevant = records.some(({ target, type }) => {
+      if (type === 'attributes') return true;
+      const el = target.nodeType === Node.TEXT_NODE ? target.parentElement : target;
+      return !isExcluded(el);
+    });
+    if (relevant) scheduleRefresh();
+  });
+
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-ag-lang', 'aria-label', 'title'],
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+
+  window[slot] = {
+    localizeContainer,
+    localizeAttr,
+    refresh,
+    dispose() {
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      observer.disconnect();
+      restoreAll();
+    },
+  };
+
+  refresh();
+  if (typeof ctx?.onCleanup === 'function') ctx.onCleanup(() => window[slot]?.dispose());
+})(typeof ctx !== 'undefined' ? ctx : typeof boot !== 'undefined' ? boot : undefined);
+// END Chuanban user supplement: split UI fragments and dynamic attribute prefix localization
+
+/* 环境侧栏：打开原生侧边提问与官方审查跳转 */
 (function(ctx) {
   if (window !== window.top || !document.documentElement) return;
   const names = {
     add: /^(New Tab|Add Tab|新标签页|新建标签页|添加标签页)$/i,
     ask: /^(Side Question|New Side Question|侧边提问|新建侧边提问|支线提问|新建支线提问)$/i,
+    reviewTab: /^(Review|Review Changes|Changes|Diff|审阅|审查|审阅更改|审查更改|更改|变更)$/i,
+    reviewTrigger: /^(Review Changes|审阅更改|审查更改)$/i,
+    stagedScope: /^(Staged Changes|Staged|已暂存的更改|已暂存变更|已暂存)$/i,
+    allChangesScope: /^(Changes|All Changes|Working Tree|更改|全部更改|工作区更改)$/i,
+    diffToggle: /^(Open Diff|Toggle file diff|Show Diff|Diff|打开差异对比|切换文件差异视图|查看差异|差异对比|差异)$/i,
+    previewStudioToggle: /Preview\s*Studio/i,
+    nativeSourceToggle: /^(Code|Source|Raw|Text|Editor|Native|File View|源码|源代码|代码|纯文本|原生视图|默认视图)$/i,
+    viewSwitcherMenu: /^(Open with|View as|Viewer|Switch view|打开方式|切换视图|查看器)$/i,
+    noDiffText: /(No file diff available|Binary file\s*[—-]\s*cannot display diff|No file changes|暂无文件差异对比|二进制文件\s*[—-]\s*无法显示差异对比|无文件变更)/i,
   };
+  const OFFICE_BINARY_EXT_RE = /\.(docx|xlsx|xls|pptx)$/i;
+  const CLOSE_RE = /^(close\b|关闭)/i;
+  const CLAUDE_TAB_ID_RE = /^sidecar__claude-sidebar\//i;
+  const REVIEW_TAB_ID_RE = /(review|changes|git[_-]?diff|file[_-]?diff)/i;
   const nameOf = (node) => [node.getAttribute('aria-label'), node.getAttribute('title'), node.textContent]
     .some(label => label && names.add.test(label.trim()));
-  const visible = (node) => node.getClientRects().length && !node.closest('[hidden],[inert]');
-  const isEnabled = (node) => !node.matches(':disabled,[aria-disabled="true"],[data-disabled]');
+  const visible = (node) => Boolean(node && node.getClientRects?.().length && !node.closest?.('[hidden],[inert]'));
+  const isEnabled = (node) => Boolean(node && !node.matches?.(':disabled,[aria-disabled="true"],[data-disabled]'));
+  const labelTextsOf = (node) => [
+    node.getAttribute?.('aria-label'),
+    node.getAttribute?.('title'),
+    node.textContent,
+    ...[...(node.querySelectorAll?.('span') || [])].map(span => span.textContent),
+  ].filter(Boolean).map(s => String(s).trim()).filter(Boolean);
   let working = false;
+  let reviewWorking = false;
 
-  function panelFrame(event) {
+  function panelFrame(event, requireVisible = true) {
     return [...document.querySelectorAll('iframe[data-testid="sidecar-iframe"]')].find((frame) => {
-      if (frame.contentWindow !== event.source || !visible(frame)) return false;
+      if (frame.contentWindow !== event.source) return false;
+      if (requireVisible && !visible(frame)) return false;
       try {
         const url = new URL(frame.src);
         return url.origin === event.origin && url.protocol === 'plugin:' &&
@@ -5313,17 +6408,51 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     });
   }
 
-  function addButtonFor(frame) {
-    const hostedPane = frame.closest('[data-pane-id]');
+  function hostPaneOf(frame) {
+    return frame?.closest?.('[data-pane-id]') || document;
+  }
+
+  function stripsFor(frame) {
+    const hostedPane = frame?.closest?.('[data-pane-id]');
     const matching = hostedPane ? [...hostedPane.querySelectorAll('[data-side-panel-strip]')].filter(visible) : [];
-    const strips = matching.length ? matching : [...document.querySelectorAll('[data-side-panel-strip]')].filter(visible);
+    return matching.length ? matching : [...document.querySelectorAll('[data-side-panel-strip]')].filter(visible);
+  }
+
+  function addButtonFor(frame) {
+    const strips = stripsFor(frame);
     const controlsIn = (elements) => [...new Set(elements.flatMap(element =>
       element ? [...element.querySelectorAll('button,[role="button"]')] : []))]
       .filter(button => visible(button) && isEnabled(button) &&
-        (button.dataset.testid === 'side-panel-new-tab-button' || nameOf(button)));
+        (button.dataset?.testid === 'side-panel-new-tab-button' || nameOf(button)));
     const direct = controlsIn(strips);
     const controls = direct.length ? direct : controlsIn(strips.map(strip => strip.parentElement));
     return controls.length === 1 ? controls[0] : null;
+  }
+
+  function openMenuButton(button, hasOpenItem) {
+    if (!button) return;
+    if (button.getAttribute('aria-expanded') === 'true') return;
+    if (button.getAttribute('aria-haspopup') === 'menu') {
+      button.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, cancelable: true, pointerType: 'mouse', button: 0, isPrimary: true,
+      }));
+      if (button.getAttribute('aria-expanded') !== 'true' && !hasOpenItem()) button.click();
+    } else {
+      button.click();
+    }
+  }
+
+  function waitUntil(fn, timeoutMs = 900, intervalMs = 30) {
+    return new Promise(resolve => {
+      const start = performance.now();
+      const look = () => {
+        let hit = null;
+        try { hit = fn(); } catch {}
+        if (hit || performance.now() - start > timeoutMs) resolve(hit || null);
+        else setTimeout(look, intervalMs);
+      };
+      look();
+    });
   }
 
   function findAskItem() {
@@ -5332,405 +6461,511 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     if (card) return card;
     const candidates = [...document.querySelectorAll('[role="menuitem"],[role="menu"] button,[data-radix-popper-content-wrapper] button')];
     return candidates.find(item => visible(item) && isEnabled(item) &&
-      [item.getAttribute('aria-label'), item.getAttribute('title'), item.textContent,
-        ...[...item.querySelectorAll('span')].map(span => span.textContent)]
-        .some(label => label && names.ask.test(label.trim())));
+      labelTextsOf(item).some(label => names.ask.test(label)));
   }
 
   function waitForAskItem() {
-    return new Promise(resolve => {
-      const start = performance.now();
-      const look = () => {
-        const item = findAskItem();
-        if (item || performance.now() - start > 750) resolve(item);
-        else setTimeout(look, 25);
-      };
-      look();
-    });
+    return waitUntil(findAskItem, 750, 25);
   }
 
-  const COMPOSER_SEL = '[data-testid="agent-input-box"], .surface-composer, [id="antigravity.agentSidePanelInputBox"]';
-  const EDITABLE_SEL = '[data-lexical-editor="true"], [contenteditable="true"], textarea';
-
-  function findTargetComposer(frame) {
-    const hostedPane = frame.closest?.('[data-pane-id]');
-    const scopes = hostedPane ? [hostedPane, document] : [document];
-    for (const scope of scopes) {
-      const candidates = [...scope.querySelectorAll(COMPOSER_SEL)]
-        .filter((el) => !el.closest?.('[data-testid="subagent-tab-conversation"]') && visible(el));
-      for (const composer of candidates) {
-        const editable = [...composer.querySelectorAll(EDITABLE_SEL)].find(visible);
-        if (editable) return { composer, editable };
+  function normPath(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^file:\/\//i.test(s)) {
+      try {
+        const u = new URL(s);
+        s = decodeURIComponent(u.pathname || '');
+      } catch {
+        s = s.replace(/^file:\/\//i, '');
       }
+    }
+    s = s.replace(/\\/g, '/').replace(/^\/([A-Za-z]:\/)/, '$1').replace(/^\.\//, '');
+    if (/^[A-Za-z]:\//.test(s)) s = s.toLowerCase();
+    return s;
+  }
+
+  function buildTargetSpec(data) {
+    const full = normPath(data?.filePath || data?.fileUri || '');
+    const rel = normPath(data?.relPath || '');
+    const parts = (rel || full).split('/').filter(Boolean);
+    const base = parts[parts.length - 1] || '';
+    const parent = parts.length >= 2 ? parts[parts.length - 2] : '';
+    const uri = String(data?.fileUri || '').trim();
+    return {
+      full,
+      fullLower: full.toLowerCase(),
+      rel,
+      relLower: rel.toLowerCase(),
+      base,
+      baseLower: base.toLowerCase(),
+      parent,
+      parentLower: parent.toLowerCase(),
+      uriLower: uri.toLowerCase(),
+      staged: Boolean(data?.staged),
+    };
+  }
+
+  function isActiveTabReview(frame) {
+    for (const strip of stripsFor(frame)) {
+      const activeId = String(strip.getAttribute?.('data-active-tab-id') || '');
+      if (!activeId || CLAUDE_TAB_ID_RE.test(activeId) || activeId.startsWith('file__')) continue;
+      if (REVIEW_TAB_ID_RE.test(activeId)) return true;
+      const activeTab = [...strip.querySelectorAll('button,[role="tab"]')]
+        .find(el => visible(el) && (
+          el.getAttribute('aria-selected') === 'true' ||
+          el.getAttribute('data-state') === 'active' ||
+          el.getAttribute('data-active') === 'true'
+        ));
+      if (activeTab && !CLAUDE_TAB_ID_RE.test(String(activeTab.getAttribute('data-tab-id') || ''))) {
+        if (labelTextsOf(activeTab).some(label => names.reviewTab.test(label))) return true;
+      }
+    }
+    return false;
+  }
+
+  function findExistingReviewTab(frame) {
+    for (const strip of stripsFor(frame)) {
+      const tabs = [...strip.querySelectorAll('button,[role="tab"],[role="button"]')];
+      const hit = tabs.find(el => {
+        if (!visible(el) || !isEnabled(el)) return false;
+        const aria = String(el.getAttribute('aria-label') || '').trim();
+        if (CLOSE_RE.test(aria)) return false;
+        const tabId = String(el.getAttribute('data-tab-id') || el.dataset?.testid || '');
+        if (CLAUDE_TAB_ID_RE.test(tabId) || tabId.startsWith('file__')) return false;
+        if (REVIEW_TAB_ID_RE.test(tabId)) return true;
+        return labelTextsOf(el).some(label => names.reviewTab.test(label));
+      });
+      if (hit) return hit;
     }
     return null;
   }
 
-  function injectTextIntoEditable(editable, rawText) {
-    try { editable.focus?.({ preventScroll: false }); } catch {}
-    const tag = String(editable.tagName || '').toUpperCase();
-    if (tag === 'TEXTAREA' || tag === 'INPUT') {
-      const cur = String(editable.value || '');
-      const nextVal = cur + (cur.trim() ? '\n\n' : '') + rawText;
-      const proto = tag === 'TEXTAREA' ? window.HTMLTextAreaElement?.prototype : window.HTMLInputElement?.prototype;
-      const setter = proto && Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-      if (setter) setter.call(editable, nextVal);
-      else editable.value = nextVal;
-      try { editable.setSelectionRange?.(nextVal.length, nextVal.length); } catch {}
-      try { editable.dispatchEvent(new Event('input', { bubbles: true })); } catch {}
+  function findReviewTriggerButton(pane) {
+    const scope = pane || document;
+    const direct = [...scope.querySelectorAll('[data-testid*="review-changes"],[data-testid*="open-review"],[data-testid*="changes-review"]')]
+      .find(el => visible(el) && isEnabled(el) && !el.closest('[data-testid="conversation-view"]'));
+    if (direct) return direct;
+    return [...scope.querySelectorAll('button,[role="button"]')]
+      .find(el => visible(el) && isEnabled(el) &&
+        !el.closest('[data-testid="conversation-view"],[data-side-panel-strip]') &&
+        labelTextsOf(el).some(label => names.reviewTrigger.test(label))) || null;
+  }
+
+  function findReviewMenuItem() {
+    const cards = [...document.querySelectorAll(
+      '[data-testid="new-tab-card-review"],[data-testid="new-tab-card-changes"],[data-testid="new-tab-card-review-changes"],[data-testid="new-tab-card-diff"],[data-testid="new-tab-card-git-changes"]'
+    )].find(el => visible(el) && isEnabled(el));
+    if (cards) return cards;
+    const candidates = [...document.querySelectorAll('[data-testid^="new-tab-card-"],[role="menuitem"],[role="menu"] button,[data-radix-popper-content-wrapper] button')];
+    return candidates.find(el => {
+      if (!visible(el) || !isEnabled(el)) return false;
+      const aria = String(el.getAttribute('aria-label') || '').trim();
+      if (CLOSE_RE.test(aria)) return false;
+      const tid = String(el.dataset?.testid || '');
+      if (CLAUDE_TAB_ID_RE.test(tid) || /claude-sidebar/i.test(tid)) return false;
+      return labelTextsOf(el).some(label => names.reviewTab.test(label));
+    }) || null;
+  }
+
+  async function ensureReviewPanelOpen(frame) {
+    const pane = hostPaneOf(frame);
+    if (isActiveTabReview(frame)) return true;
+
+    const existingTab = findExistingReviewTab(frame);
+    if (existingTab) {
+      existingTab.click();
+      await waitUntil(() => isActiveTabReview(frame) || !visible(frame), 900, 30);
       return true;
     }
 
-    const existing = String(editable.textContent || '').trim();
-    const payload = existing ? `\n\n${rawText}` : rawText;
-    const beforeLen = String(editable.textContent || '').length;
-
-    if (typeof document.createRange === 'function' && typeof window.getSelection === 'function') {
-      try {
-        const range = document.createRange();
-        range.selectNodeContents(editable);
-        range.collapse(false);
-        const sel = window.getSelection();
-        if (sel) {
-          sel.removeAllRanges();
-          sel.addRange(range);
-        }
-      } catch {}
+    const triggerBtn = findReviewTriggerButton(pane);
+    if (triggerBtn) {
+      triggerBtn.click();
+      await waitUntil(() => isActiveTabReview(frame) || !visible(frame), 900, 30);
+      return true;
     }
 
-    let handled = false;
-    try {
-      if (typeof DataTransfer === 'function' && typeof ClipboardEvent === 'function') {
-        const dt = new DataTransfer();
-        dt.setData('text/plain', payload);
-        const ev = new ClipboardEvent('paste', {
-          clipboardData: dt,
-          bubbles: true,
-          cancelable: true,
-        });
-        const dispatched = editable.dispatchEvent(ev);
-        handled = !dispatched || ev.defaultPrevented || String(editable.textContent || '').length > beforeLen;
-      }
-    } catch {}
-
-    if (!handled && typeof document.execCommand === 'function') {
-      try {
-        handled = Boolean(document.execCommand('insertText', false, payload));
-      } catch {}
-    }
-
-    return handled || String(editable.textContent || '').length > beforeLen;
+    const addBtn = addButtonFor(frame);
+    if (!addBtn) return false;
+    const existingItem = findReviewMenuItem();
+    if (!existingItem) openMenuButton(addBtn, () => Boolean(findReviewMenuItem()));
+    const menuItem = existingItem || await waitUntil(findReviewMenuItem, 900, 25);
+    if (!menuItem) return false;
+    menuItem.click();
+    await waitUntil(() => isActiveTabReview(frame) || !visible(frame), 1100, 30);
+    return true;
   }
 
-  function findEnabledSendButton(composer) {
-    if (!composer) return null;
-    const buttons = [...composer.querySelectorAll('button[data-testid="send-button"], button[type="submit"], button[aria-label], button[title]')];
-    for (const btn of buttons) {
-      if (!visible(btn) || !isEnabled(btn)) continue;
-      const tid = String(btn.dataset?.testid || '').toLowerCase();
-      const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''}`;
-      if (tid.includes('stop') || tid.includes('cancel') || tid.includes('abort') ||
-          /\b(stop|cancel|abort)\b|停止|取消|中断/i.test(label)) {
-        continue;
-      }
-      if (tid === 'send-button' || btn.type === 'submit' || /\bsend\b|发送|submit/i.test(label)) {
-        return btn;
-      }
-    }
-    return null;
+  function reviewSearchRoots(frame) {
+    const pane = hostPaneOf(frame);
+    const auxSplit = pane.querySelector?.('[data-testid="aux-pane-split"]') || document.querySelector?.('[data-testid="aux-pane-split"]');
+    const roots = [];
+    if (auxSplit && visible(auxSplit)) roots.push(auxSplit);
+    if (pane && pane !== document && !roots.includes(pane)) roots.push(pane);
+    if (!roots.length) roots.push(document);
+    return roots;
   }
 
-  function waitForSendButton(composer, timeoutMs = 300) {
-    return new Promise((resolve) => {
-      const start = performance.now();
-      const poll = () => {
-        const btn = findEnabledSendButton(composer);
-        if (btn || performance.now() - start >= timeoutMs) resolve(btn || null);
-        else setTimeout(poll, 40);
-      };
-      setTimeout(poll, 80);
+  function scoreFileRow(el, target) {
+    if (!el || !visible(el)) return 0;
+    if (el.closest?.('[data-side-panel-strip],[data-testid="conversation-view"],[data-testid="file-view"]')) return 0;
+    const attrs = [
+      el.getAttribute?.('data-uri'),
+      el.getAttribute?.('data-file-uri'),
+      el.getAttribute?.('data-path'),
+      el.getAttribute?.('data-file-path'),
+      el.getAttribute?.('title'),
+      el.getAttribute?.('aria-label'),
+      el.getAttribute?.('href'),
+    ].filter(Boolean).map(normPath);
+
+    for (const a of attrs) {
+      const al = a.toLowerCase();
+      if (target.fullLower && (al === target.fullLower || al.endsWith('/' + target.fullLower))) return 4;
+      if (target.relLower && (al === target.relLower || al.endsWith('/' + target.relLower))) return 3;
+    }
+
+    const rawText = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!rawText || rawText.length > 260) return 0;
+    const normText = rawText.replace(/\\/g, '/').toLowerCase();
+    if (target.relLower && normText.includes(target.relLower)) return 3;
+    if (target.baseLower) {
+      const escaped = target.baseLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const baseRe = new RegExp(`(?:^|[\\s/\\\\:])${escaped}(?:$|[\\s/\\\\:·(])`, 'i');
+      if (baseRe.test(normText)) {
+        if (target.parentLower && normText.includes(target.parentLower)) return 2;
+        return 1;
+      }
+    }
+    return 0;
+  }
+
+  function findReviewFileTarget(frame, target) {
+    const roots = reviewSearchRoots(frame);
+    const selector = [
+      '[data-file-path]',
+      '[data-path]',
+      '[data-file-uri]',
+      '[data-uri]',
+      '[role="treeitem"]',
+      '[role="option"]',
+      '[role="listitem"] button',
+      '[role="listitem"]',
+      'button[aria-expanded]',
+      '[data-testid*="diff-file"]',
+      '[data-testid*="review-file"]',
+      '[data-testid*="change-file"]',
+      'button',
+    ].join(',');
+
+    const scored = [];
+    const seen = new Set();
+    for (const root of roots) {
+      for (const el of root.querySelectorAll(selector)) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        const score = scoreFileRow(el, target);
+        if (score > 0) scored.push({ el, score });
+      }
+      if (scored.length) break;
+    }
+    if (!scored.length) return null;
+    scored.sort((a, b) => b.score - a.score);
+    const topScore = scored[0].score;
+    const topMatches = scored.filter(item => item.score === topScore);
+    if (topScore === 1 && topMatches.length > 1) return null;
+    return topMatches[0].el;
+  }
+
+  function switchReviewScopeIfNeeded(frame, target) {
+    const scopeRe = target.staged ? names.stagedScope : names.allChangesScope;
+    for (const root of reviewSearchRoots(frame)) {
+      const btn = [...root.querySelectorAll('button,[role="tab"],[role="menuitem"]')]
+        .find(el => visible(el) && isEnabled(el) &&
+          !el.closest('[data-side-panel-strip],[data-testid="conversation-view"]') &&
+          el.getAttribute('aria-selected') !== 'true' &&
+          el.getAttribute('data-state') !== 'active' &&
+          labelTextsOf(el).some(label => scopeRe.test(label)));
+      if (btn) {
+        btn.click();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function activateReviewFileElement(el) {
+    try { el.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); } catch {}
+    const expandable = el.getAttribute?.('aria-expanded') === 'false' || el.getAttribute?.('data-state') === 'closed';
+    const selectable = el.matches?.('button,[role="button"],[role="treeitem"],[role="option"],a');
+    if (expandable || selectable) {
+      el.click();
+      return;
+    }
+    const innerBtn = el.querySelector?.('button,[role="button"]');
+    if (innerBtn && visible(innerBtn) && isEnabled(innerBtn)) innerBtn.click();
+    else el.click?.();
+  }
+
+  function findActiveFileView(frame, target) {
+    const pane = hostPaneOf(frame);
+    const candidates = [
+      ...(pane.querySelectorAll?.('[data-testid="file-view"]') || []),
+      ...(document.querySelectorAll?.('[data-testid="file-view"]') || []),
+    ].filter((el, idx, arr) => arr.indexOf(el) === idx && visible(el));
+    if (!candidates.length) return null;
+    if (candidates.length === 1) return candidates[0];
+    const matched = candidates.find(fv => {
+      const probe = fv.querySelector?.('[data-uri^="file://"], a[href^="file://"], [data-file-path]');
+      const raw = probe?.getAttribute?.('data-uri') || probe?.getAttribute?.('href') || probe?.getAttribute?.('data-file-path') || '';
+      const np = normPath(raw).toLowerCase();
+      return (target.fullLower && np === target.fullLower) || (target.relLower && np.endsWith('/' + target.relLower));
     });
+    return matched || candidates[0];
   }
 
-  async function handleSendReview(event, frame) {
+  function findDiffToggleInFileView(fileView) {
+    if (!fileView) return null;
+    const direct = [...fileView.querySelectorAll('button,[role="button"]')]
+      .find(el => visible(el) && isEnabled(el) && /diff/i.test(String(el.dataset?.testid || '')));
+    if (direct) return direct;
+    return [...fileView.querySelectorAll('button,[role="button"]')]
+      .find(el => visible(el) && isEnabled(el) && labelTextsOf(el).some(label => names.diffToggle.test(label))) || null;
+  }
+
+  function isDiffActiveInFileView(fileView, toggleBtn) {
+    if (!fileView) return false;
+    const diffEditor = fileView.querySelector?.('.monaco-diff-editor');
+    if (diffEditor && visible(diffEditor)) return true;
+    if (toggleBtn && (
+      toggleBtn.getAttribute('aria-pressed') === 'true' ||
+      toggleBtn.getAttribute('aria-selected') === 'true' ||
+      toggleBtn.getAttribute('data-state') === 'on' ||
+      toggleBtn.getAttribute('data-active') === 'true'
+    )) return true;
+    return false;
+  }
+
+  function hasNoDiffNotice(fileView) {
+    if (!fileView) return false;
+    const text = String(fileView.textContent || '');
+    return names.noDiffText.test(text);
+  }
+
+  function isToggleActive(el) {
+    if (!el) return false;
+    return el.getAttribute?.('aria-pressed') === 'true' ||
+      el.getAttribute?.('aria-selected') === 'true' ||
+      el.getAttribute?.('data-state') === 'on' ||
+      el.getAttribute?.('data-state') === 'active' ||
+      el.getAttribute?.('data-active') === 'true';
+  }
+
+  function findPreviewStudioToggleInFileView(fileView) {
+    if (!fileView) return null;
+    const direct = [...fileView.querySelectorAll('button,[role="button"],[role="tab"]')]
+      .find(el => visible(el) && isEnabled(el) && (
+        /preview[_-]?studio|html[_-]?viewer/i.test(String(el.dataset?.testid || '')) ||
+        labelTextsOf(el).some(label => names.previewStudioToggle.test(label))
+      ));
+    if (direct) return direct;
+    return [...document.querySelectorAll('[role="menuitem"],[role="option"],[data-radix-popper-content-wrapper] button')]
+      .find(el => visible(el) && isEnabled(el) && labelTextsOf(el).some(label => names.previewStudioToggle.test(label))) || null;
+  }
+
+  function findNativeSourceToggleInFileView(fileView) {
+    if (!fileView) return null;
+    const direct = [...fileView.querySelectorAll('button,[role="button"],[role="tab"]')]
+      .find(el => visible(el) && isEnabled(el) &&
+        !/diff/i.test(String(el.dataset?.testid || '')) &&
+        !labelTextsOf(el).some(label => names.diffToggle.test(label) || names.previewStudioToggle.test(label)) &&
+        labelTextsOf(el).some(label => names.nativeSourceToggle.test(label)));
+    if (direct) return direct;
+    return [...document.querySelectorAll('[role="menuitem"],[role="option"],[data-radix-popper-content-wrapper] button')]
+      .find(el => visible(el) && isEnabled(el) && labelTextsOf(el).some(label => names.nativeSourceToggle.test(label))) || null;
+  }
+
+  function findViewSwitcherMenuInFileView(fileView) {
+    if (!fileView) return null;
+    return [...fileView.querySelectorAll('button,[role="button"]')]
+      .find(el => visible(el) && isEnabled(el) && (
+        /open[_-]?with|view[_-]?switch|viewer/i.test(String(el.dataset?.testid || '')) ||
+        labelTextsOf(el).some(label => names.viewSwitcherMenu.test(label))
+      )) || null;
+  }
+
+  function isPreviewStudioRenderedInFileView(fileView) {
+    if (!fileView) return false;
+    const toggle = findPreviewStudioToggleInFileView(fileView);
+    if (toggle && isToggleActive(toggle)) return true;
+    const embedded = fileView.querySelector?.('iframe,[data-testid*="mcp-app"],[data-testid*="custom-viewer"]');
+    if (embedded && visible(embedded)) return true;
+    return false;
+  }
+
+  async function switchFileViewMode(fileView, targetMode) {
+    const finder = targetMode === 'preview-studio' ? findPreviewStudioToggleInFileView : findNativeSourceToggleInFileView;
+    let btn = finder(fileView);
+    if (!btn) {
+      const menuBtn = findViewSwitcherMenuInFileView(fileView);
+      if (menuBtn) {
+        openMenuButton(menuBtn, () => Boolean(finder(fileView)));
+        btn = await waitUntil(() => finder(fileView), 500, 25);
+      }
+    }
+    if (!btn) return false;
+    if (!isToggleActive(btn)) btn.click();
+    return true;
+  }
+
+  async function onOpenReviewRequest(event) {
+    if (typeof event.data?.requestId !== 'string' || event.data.requestId.length > 80) return;
+    const frame = panelFrame(event);
+    if (!frame) return;
     const requestId = event.data.requestId;
-    const text = event.data.text;
-    const reply = (ok, submitted = false) => event.source.postMessage({
-      type: 'claude-sidebar:send-review-result', requestId, ok, submitted,
+    event.source.postMessage({ type: 'claude-sidebar:open-review-ack', requestId }, event.origin);
+
+    const reply = (ok, extra = {}) => event.source.postMessage({
+      type: 'claude-sidebar:open-review-result', requestId, ok, ...extra,
     }, event.origin);
-    if (typeof text !== 'string' || !text.trim() || text.length > 60000) return reply(false, false);
-    if (working) return reply(false, false);
-    working = true;
+
+    const target = buildTargetSpec(event.data);
+    if (!target.full && !target.rel) return reply(false, { reason: 'invalid-target' });
+    if (reviewWorking) return reply(false, { reason: 'busy' });
+    reviewWorking = true;
     try {
-      const target = findTargetComposer(frame);
-      if (!target) return reply(false, false);
-      const ok = injectTextIntoEditable(target.editable, text);
-      if (!ok) return reply(false, false);
-      if (event.data.submit === true) {
-        const sendBtn = await waitForSendButton(target.composer, 300);
-        if (sendBtn) {
-          sendBtn.click();
-          return reply(true, true);
+      const opened = await ensureReviewPanelOpen(frame);
+      if (!opened) return reply(false, { reason: 'no-review-panel' });
+
+      let match = await waitUntil(() => findReviewFileTarget(frame, target), 950, 35);
+      if (!match && switchReviewScopeIfNeeded(frame, target)) {
+        match = await waitUntil(() => findReviewFileTarget(frame, target), 650, 35);
+      }
+      if (!match) return reply(false, { reason: 'not-in-review' });
+
+      activateReviewFileElement(match);
+      return reply(true, { mode: 'review' });
+    } catch {
+      return reply(false, { reason: 'error' });
+    } finally {
+      reviewWorking = false;
+    }
+  }
+
+  async function onOpenFileDiffRequest(event) {
+    if (typeof event.data?.requestId !== 'string' || event.data.requestId.length > 80) return;
+    const frame = panelFrame(event, false);
+    if (!frame) return;
+    const requestId = event.data.requestId;
+    event.source.postMessage({ type: 'claude-sidebar:open-file-diff-ack', requestId }, event.origin);
+
+    const reply = (ok, extra = {}) => event.source.postMessage({
+      type: 'claude-sidebar:open-file-diff-result', requestId, ok, ...extra,
+    }, event.origin);
+
+    const target = buildTargetSpec(event.data);
+    const isOfficeBinary = Boolean(event.data?.isOfficeBinary) || OFFICE_BINARY_EXT_RE.test(target.full || target.rel);
+    const previewStudioInstalled = Boolean(event.data?.previewStudioInstalled);
+
+    try {
+      const fileView = await waitUntil(() => findActiveFileView(frame, target), 1400, 35);
+      if (!fileView) return reply(false, { reason: 'no-file-view' });
+
+      // Office binary formats have no text diff — hand off cleanly to Preview Studio when available
+      if (isOfficeBinary && (previewStudioInstalled || isPreviewStudioRenderedInFileView(fileView))) {
+        if (!isPreviewStudioRenderedInFileView(fileView)) {
+          await switchFileViewMode(fileView, 'preview-studio');
+        }
+        return reply(true, { mode: 'preview-studio-office' });
+      }
+
+      let toggleBtn = await waitUntil(() => findDiffToggleInFileView(fileView), 450, 30);
+      // Text formats taken over by Preview Studio: try switching back to native file view first so Diff is reachable
+      if (!toggleBtn && isPreviewStudioRenderedInFileView(fileView)) {
+        const switched = await switchFileViewMode(fileView, 'source');
+        if (switched) {
+          toggleBtn = await waitUntil(() => findDiffToggleInFileView(fileView), 650, 30);
         }
       }
-      return reply(true, false);
+
+      if (isDiffActiveInFileView(fileView, toggleBtn)) {
+        if (hasNoDiffNotice(fileView)) {
+          if (toggleBtn && isEnabled(toggleBtn)) toggleBtn.click();
+          return reply(false, { reason: 'no-diff' });
+        }
+        return reply(true, { mode: 'file-diff' });
+      }
+      if (!toggleBtn) return reply(false, { reason: 'no-diff' });
+
+      toggleBtn.click();
+      const outcome = await waitUntil(() => {
+        if (hasNoDiffNotice(fileView)) return 'no-diff';
+        if (isDiffActiveInFileView(fileView, toggleBtn)) return 'diff-on';
+        return null;
+      }, 750, 30);
+
+      if (outcome === 'diff-on' && !hasNoDiffNotice(fileView)) {
+        return reply(true, { mode: 'file-diff' });
+      }
+      if (outcome === 'no-diff' && toggleBtn && isEnabled(toggleBtn) && isDiffActiveInFileView(fileView, toggleBtn)) {
+        toggleBtn.click();
+      }
+      return reply(false, { reason: 'no-diff' });
     } catch {
-      return reply(false, false);
-    } finally {
-      working = false;
+      return reply(false, { reason: 'error' });
     }
   }
 
-  let stagedReview = null;
-  let stagePillEl = null;
-  let attachingOnSend = false;
+  async function onSetFileViewModeRequest(event) {
+    if (typeof event.data?.requestId !== 'string' || event.data.requestId.length > 80) return;
+    const frame = panelFrame(event, false);
+    if (!frame) return;
+    const requestId = event.data.requestId;
+    event.source.postMessage({ type: 'claude-sidebar:set-file-view-mode-ack', requestId }, event.origin);
 
-  function isEnglishUi() {
-    const lang = window.__ag_runtime_ui_lang || document.documentElement?.lang || 'zh';
-    return String(lang).toLowerCase().startsWith('en');
-  }
+    const reply = (ok, extra = {}) => event.source.postMessage({
+      type: 'claude-sidebar:set-file-view-mode-result', requestId, ok, ...extra,
+    }, event.origin);
 
-  function ensureStageStyle() {
-    if (typeof document.createElement !== 'function' || document.getElementById?.('ag-sidebar-review-stage-style')) return;
-    const style = document.createElement('style');
-    style.id = 'ag-sidebar-review-stage-style';
-    style.textContent = `
-      [data-ag-sidebar-review-pill="1"] {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        margin: 0 0 6px 2px;
-        padding: 3px 8px 3px 9px;
-        border-radius: 999px;
-        border: 1px solid color-mix(in srgb, var(--cds-clay, #d97757) 38%, var(--border, rgba(128,128,128,0.28)));
-        background: color-mix(in srgb, var(--cds-clay, #d97757) 10%, var(--card, rgba(252,252,251,0.96)));
-        color: var(--foreground, inherit);
-        font-size: 11.5px;
-        line-height: 1.35;
-        max-width: 100%;
-        user-select: none;
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-main {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        border: 0;
-        background: transparent;
-        color: inherit;
-        font: inherit;
-        font-weight: 500;
-        padding: 0;
-        cursor: pointer;
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 999px;
-        background: var(--cds-clay, #d97757);
-        flex-shrink: 0;
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-send {
-        border: 0;
-        border-radius: 999px;
-        padding: 1px 7px;
-        background: color-mix(in srgb, var(--cds-clay, #d97757) 18%, transparent);
-        color: var(--cds-clay, #d97757);
-        font: inherit;
-        font-size: 11px;
-        font-weight: 500;
-        cursor: pointer;
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-send:hover {
-        background: color-mix(in srgb, var(--cds-clay, #d97757) 28%, transparent);
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-clear {
-        border: 0;
-        background: transparent;
-        color: var(--muted-foreground, currentColor);
-        opacity: 0.72;
-        font-size: 13px;
-        line-height: 1;
-        padding: 0 2px;
-        cursor: pointer;
-      }
-      [data-ag-sidebar-review-pill="1"] .ag-srp-clear:hover {
-        opacity: 1;
-      }
-    `;
-    (document.head || document.documentElement)?.appendChild?.(style);
-  }
-
-  function removeStagePill() {
-    if (stagePillEl) {
-      try { stagePillEl.remove?.(); } catch {}
-      stagePillEl = null;
-    }
-  }
-
-  function clearStagedReview(notifySidebar = false) {
-    const prev = stagedReview;
-    stagedReview = null;
-    removeStagePill();
-    if (notifySidebar && prev?.sourceWin) {
-      try {
-        prev.sourceWin.postMessage({ type: 'claude-sidebar:clear-staged-review' }, prev.sourceOrigin);
-      } catch {}
-    }
-  }
-
-  async function flushStagedAndSubmit(targetOverride = null) {
-    if (!stagedReview || attachingOnSend) return false;
-    attachingOnSend = true;
-    const pending = stagedReview;
+    const mode = event.data?.mode === 'source' ? 'source' : 'preview-studio';
+    const target = buildTargetSpec(event.data);
     try {
-      const target = targetOverride || findTargetComposer(pending.frame);
-      if (!target) return false;
-      clearStagedReview(true);
-      const ok = injectTextIntoEditable(target.editable, pending.markdown);
-      if (!ok) return false;
-      const sendBtn = await waitForSendButton(target.composer, 300);
-      if (sendBtn) sendBtn.click();
-      return Boolean(sendBtn);
-    } finally {
-      attachingOnSend = false;
-    }
-  }
+      const fileView = await waitUntil(() => findActiveFileView(frame, target), 1400, 35);
+      if (!fileView) return reply(false, { reason: 'no-file-view' });
 
-  function renderStagePill() {
-    if (!stagedReview || stagedReview.count <= 0) {
-      removeStagePill();
-      return;
-    }
-    const target = findTargetComposer(stagedReview.frame);
-    if (!target?.composer || typeof document.createElement !== 'function') return;
-    ensureStageStyle();
-    const en = isEnglishUi();
-    const count = stagedReview.count;
-    const labelText = en
-      ? (count === 1 ? '1 comment' : `${count} comments`)
-      : `${count} 条批注`;
-    const sendText = en ? 'Send' : '直接发送';
-    const clearTitle = en ? 'Clear staged comments' : '清空暂存批注';
-
-    if (!stagePillEl || !stagePillEl.isConnected) {
-      const pill = document.createElement('div');
-      pill.setAttribute('data-ag-sidebar-review-pill', '1');
-
-      const mainBtn = document.createElement('button');
-      mainBtn.type = 'button';
-      mainBtn.className = 'ag-srp-main';
-      const dot = document.createElement('span');
-      dot.className = 'ag-srp-dot';
-      const txt = document.createElement('span');
-      txt.className = 'ag-srp-text';
-      mainBtn.append?.(dot, txt);
-      mainBtn.addEventListener?.('click', () => {
-        const curTarget = findTargetComposer(stagedReview?.frame);
-        if (!curTarget) return;
-        const hasDraft = Boolean(String(curTarget.editable.value ?? curTarget.editable.textContent ?? '').trim());
-        if (hasDraft) void flushStagedAndSubmit(curTarget);
-        else curTarget.editable.focus?.({ preventScroll: false });
-      });
-
-      const sendBtn = document.createElement('button');
-      sendBtn.type = 'button';
-      sendBtn.className = 'ag-srp-send';
-      sendBtn.addEventListener?.('click', () => void flushStagedAndSubmit());
-
-      const clearBtn = document.createElement('button');
-      clearBtn.type = 'button';
-      clearBtn.className = 'ag-srp-clear';
-      clearBtn.textContent = '×';
-      clearBtn.addEventListener?.('click', () => clearStagedReview(true));
-
-      pill.append?.(mainBtn, sendBtn, clearBtn);
-      stagePillEl = pill;
-    }
-
-    const txtNode = stagePillEl.querySelector?.('.ag-srp-text');
-    if (txtNode) txtNode.textContent = labelText;
-    const sendNode = stagePillEl.querySelector?.('.ag-srp-send');
-    if (sendNode) sendNode.textContent = sendText;
-    const clearNode = stagePillEl.querySelector?.('.ag-srp-clear');
-    if (clearNode) {
-      clearNode.setAttribute('title', clearTitle);
-      clearNode.setAttribute('aria-label', clearTitle);
-    }
-    if (stagedReview.summary) stagePillEl.setAttribute('title', stagedReview.summary);
-
-    const parent = target.composer.parentElement;
-    if (parent && typeof parent.insertBefore === 'function') {
-      if (stagePillEl.parentElement !== parent || stagePillEl.nextElementSibling !== target.composer) {
-        parent.insertBefore(stagePillEl, target.composer);
+      if (mode === 'preview-studio') {
+        if (isPreviewStudioRenderedInFileView(fileView)) return reply(true, { mode });
+        const switched = await switchFileViewMode(fileView, 'preview-studio');
+        if (!switched) return reply(false, { reason: 'no-preview-studio-toggle' });
+        await waitUntil(() => isPreviewStudioRenderedInFileView(fileView), 700, 30);
+        return reply(true, { mode });
       }
-    } else if (typeof target.composer.insertBefore === 'function') {
-      if (stagePillEl.parentElement !== target.composer || target.composer.firstChild !== stagePillEl) {
-        target.composer.insertBefore(stagePillEl, target.composer.firstChild || null);
+
+      // mode === 'source'
+      if (isPreviewStudioRenderedInFileView(fileView)) {
+        const switched = await switchFileViewMode(fileView, 'source');
+        if (!switched) return reply(false, { reason: 'no-source-toggle' });
+        await waitUntil(() => !isPreviewStudioRenderedInFileView(fileView), 700, 30);
       }
-    } else if (typeof target.composer.appendChild === 'function' && stagePillEl.parentElement !== target.composer) {
-      target.composer.appendChild(stagePillEl);
+      const diffBtn = findDiffToggleInFileView(fileView);
+      if (diffBtn && isDiffActiveInFileView(fileView, diffBtn) && isEnabled(diffBtn)) {
+        diffBtn.click();
+      }
+      return reply(true, { mode });
+    } catch {
+      return reply(false, { reason: 'error' });
     }
-  }
-
-  function handleSyncReviewStage(event, frame) {
-    const count = Number(event.data?.count || 0);
-    const markdown = typeof event.data?.markdown === 'string' ? event.data.markdown : '';
-    if (count <= 0 || !markdown.trim()) {
-      stagedReview = null;
-      removeStagePill();
-      return;
-    }
-    stagedReview = {
-      count,
-      fileCount: Number(event.data?.fileCount || 1),
-      markdown,
-      summary: typeof event.data?.summary === 'string' ? event.data.summary : '',
-      sourceWin: event.source,
-      sourceOrigin: event.origin,
-      frame,
-    };
-    renderStagePill();
-  }
-
-  function onComposerKeyDown(e) {
-    if (!stagedReview || attachingOnSend) return;
-    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-    const target = findTargetComposer(stagedReview.frame);
-    if (!target) return;
-    if (e.target !== target.editable && !target.editable.contains?.(e.target)) return;
-    e.preventDefault?.();
-    e.stopImmediatePropagation?.();
-    void flushStagedAndSubmit(target);
-  }
-
-  function onComposerClick(e) {
-    if (!stagedReview || attachingOnSend || e.isTrusted === false) return;
-    const btn = e.target?.closest?.('button');
-    if (!btn) return;
-    const target = findTargetComposer(stagedReview.frame);
-    if (!target || !target.composer.contains?.(btn)) return;
-    const sendBtn = findEnabledSendButton(target.composer);
-    if (sendBtn !== btn) return;
-    e.preventDefault?.();
-    e.stopImmediatePropagation?.();
-    void flushStagedAndSubmit(target);
   }
 
   async function onRequest(event) {
-    const msgType = event.data?.type;
-    if (msgType === 'claude-sidebar:sync-review-stage') {
-      const frame = panelFrame(event);
-      if (frame) handleSyncReviewStage(event, frame);
-      return;
-    }
+    const type = event.data?.type;
+    if (type === 'claude-sidebar:open-review') return void onOpenReviewRequest(event);
+    if (type === 'claude-sidebar:open-file-diff') return void onOpenFileDiffRequest(event);
+    if (type === 'claude-sidebar:set-file-view-mode') return void onSetFileViewModeRequest(event);
+    if (type !== 'claude-sidebar:open-side-question') return;
     if (typeof event.data?.requestId !== 'string' || event.data.requestId.length > 80) return;
-    if (msgType !== 'claude-sidebar:open-side-question' && msgType !== 'claude-sidebar:send-review') return;
     const frame = panelFrame(event);
     if (!frame) return;
-    if (msgType === 'claude-sidebar:send-review') {
-      await handleSendReview(event, frame);
-      return;
-    }
     const reply = (ok) => event.source.postMessage({
       type: 'claude-sidebar:side-question-result', requestId: event.data.requestId, ok,
     }, event.origin);
@@ -5740,14 +6975,7 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
       const button = addButtonFor(frame);
       if (!button) return reply(false);
       const existing = findAskItem();
-      if (!existing && button.getAttribute('aria-expanded') !== 'true') {
-        if (button.getAttribute('aria-haspopup') === 'menu') {
-          button.dispatchEvent(new PointerEvent('pointerdown', {
-            bubbles: true, cancelable: true, pointerType: 'mouse', button: 0, isPrimary: true,
-          }));
-          if (button.getAttribute('aria-expanded') !== 'true' && !findAskItem()) button.click();
-        } else button.click();
-      }
+      if (!existing) openMenuButton(button, () => Boolean(findAskItem()));
       const item = existing || await waitForAskItem();
       if (!item) return reply(false);
       item.click();
@@ -5761,29 +6989,65 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
 
   const dispose = () => {
     window.removeEventListener('message', onRequest);
-    document.removeEventListener('keydown', onComposerKeyDown, true);
-    document.removeEventListener('click', onComposerClick, true);
-    removeStagePill();
-    document.getElementById?.('ag-sidebar-review-stage-style')?.remove?.();
-    stagedReview = null;
   };
   window.__claudeSidebarSideQuestionCleanup?.();
   window.__claudeSidebarSideQuestionCleanup = dispose;
   window.addEventListener('message', onRequest);
-  document.addEventListener('keydown', onComposerKeyDown, true);
-  document.addEventListener('click', onComposerClick, true);
   ctx?.onCleanup?.(dispose);
 })(typeof ctx !== "undefined" ? ctx : undefined);
 
 /* __AG_PLUGIN_CLAUDE_SIDEBAR_ENTRY_START__ */
 ;(function (ctx) {
-  const TAB_RE = /^(environment|workspace|环境|工作台|工作区|claude\s*sidebar)$/i;
-  const MENU_RE = /claude\s*sidebar|environment|^workspace$|^环境$|^工作台$|^工作区$/i;
+  const TAB_RE = /^(environment|workspace|环境|工作台|工作区|claude\s*sidebar|claude\s*工作台侧边栏|工作台侧边栏)$/i;
+  const MENU_RE = /claude\s*(sidebar|工作台侧边栏)|工作台侧边栏|environment|^workspace$|^环境$|^工作台$|^工作区$/i;
   const PLUGINS_RE = /^(插件|plugins?)$/i;
   const ADD_RE = /^(add tab|new tab|新建标签页?|新标签页|添加标签页?|\+)$/i;
+  const COMPOSER_SELECTOR = '[data-testid="agent-input-box"], .surface-composer, [id="antigravity.agentSidePanelInputBox"]';
+  const SUB_CONV_SELECTOR = '[data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"]';
+  const SEND_BTN_RE = /(send|submit|发送|提交)/i;
+  const NON_SEND_BTN_RE = /(stop|cancel|abort|attach|upload|mic|voice|record|停止|取消|中止|附件|上传|语音|麦克风)/i;
 
   const visible = (node) => Boolean(node && node.getClientRects().length && !node.closest('[hidden],[inert]'));
   const isEnabled = (node) => Boolean(node && !node.matches(':disabled,[aria-disabled="true"],[data-disabled]'));
+
+  function findMainConversationView(scope) {
+    const root = scope || document;
+    return [...root.querySelectorAll('[data-testid="conversation-view"]')]
+      .find((v) => !v.closest(SUB_CONV_SELECTOR) && visible(v)) || null;
+  }
+
+  function findToggleAuxBtn(scope) {
+    const root = scope || document;
+    const hit = [...root.querySelectorAll('button[data-testid="toggle-aux-sidebar"]')]
+      .find((btn) => visible(btn) && isEnabled(btn));
+    if (hit || root === document) return hit || null;
+    return [...document.querySelectorAll('button[data-testid="toggle-aux-sidebar"]')]
+      .find((btn) => visible(btn) && isEnabled(btn)) || null;
+  }
+
+  function isNewEmptyConversation(pane) {
+    return !findMainConversationView(pane) || !findToggleAuxBtn(pane);
+  }
+
+  function isSendButton(btn) {
+    if (!btn || !visible(btn) || !isEnabled(btn)) return false;
+    if (!btn.closest(COMPOSER_SELECTOR) || btn.closest(SUB_CONV_SELECTOR)) return false;
+    if (btn.type === 'submit') return true;
+    const hints = [
+      btn.dataset?.testid,
+      btn.getAttribute('aria-label'),
+      btn.getAttribute('title'),
+      btn.textContent,
+    ].filter(Boolean).map((s) => s.trim());
+    if (hints.some((s) => NON_SEND_BTN_RE.test(s))) return false;
+    return hints.some((s) => SEND_BTN_RE.test(s));
+  }
+
+  function composerHasPayload(composer) {
+    if (!composer) return false;
+    if ((composer.innerText || composer.value || '').trim().length > 0) return true;
+    return Boolean(composer.querySelector('img,[data-testid*="attachment"],[data-testid*="chip"]'));
+  }
 
   function isStripOpen(strip) {
     if (!strip || !visible(strip)) return false;
@@ -5900,18 +7164,49 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     });
   }
 
+  const EMPTY_TAB_ID_RE = /^(newTab__empty|new[_-]?tab|empty)$/i;
+
+  function hasValidActiveContentTab(pane, strip) {
+    if (!strip) return false;
+    const activeId = String(strip.getAttribute?.('data-active-tab-id') || '').trim();
+    if (activeId && !EMPTY_TAB_ID_RE.test(activeId)) return true;
+    const activeTab = [...(strip.querySelectorAll?.('button,[role="tab"]') || [])].find((el) => {
+      if (!visible(el)) return false;
+      const selected = el.getAttribute?.('aria-selected') === 'true' ||
+        el.getAttribute?.('data-state') === 'active' ||
+        el.getAttribute?.('data-active') === 'true';
+      if (!selected) return false;
+      const tid = String(el.getAttribute?.('data-tab-id') || '').trim();
+      if (tid && !EMPTY_TAB_ID_RE.test(tid)) return true;
+      const label = String(el.textContent || el.getAttribute?.('aria-label') || '').trim();
+      return Boolean(label && !ADD_RE.test(label));
+    });
+    if (activeTab) return true;
+    const scope = pane || document;
+    const auxContent = scope.querySelector?.('[data-testid="file-view"],[data-testid="side-question-tab-conversation"],[data-testid="subagent-tab-conversation"],iframe[data-testid="sidecar-iframe"],iframe[data-testid*="mcp"],.monaco-diff-editor');
+    return Boolean(auxContent && visible(auxContent));
+  }
+
   let busy = false;
-  async function ensureClaudeSidebarOpen(pane) {
+  let autoOpening = false;
+
+  async function ensureClaudeSidebarOpen(pane, options = {}) {
     if (busy) return;
     busy = true;
+    const respectExistingTab = Boolean(options?.respectExistingTab);
     try {
       const strip = await waitFor(() => findOpenStrip(pane), 2400);
       if (!strip) return;
       const activePane = strip.closest('[data-pane-id]') || pane || document;
       if (isClaudeSidebarActive(activePane, strip)) return;
+      if (respectExistingTab) {
+        await new Promise((r) => setTimeout(r, 90));
+        if (isClaudeSidebarActive(activePane, strip) || hasValidActiveContentTab(activePane, strip)) return;
+      }
 
       // Wait until either an existing tab, a new-tab entry/plugins row, or the '+' button is rendered
       await waitFor(() => findExistingTab(strip) || findMenuTarget() || findPluginsRow() || findNewTabButton(strip), 1800);
+      if (respectExistingTab && hasValidActiveContentTab(activePane, strip)) return;
 
       // 1. Existing '环境 / Environment' tab in strip
       const existingTab = findExistingTab(strip);
@@ -5941,25 +7236,74 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     }
   }
 
+  async function scheduleAutoOpenForNewChat(pane) {
+    if (autoOpening || busy) return;
+    autoOpening = true;
+    try {
+      const ready = await waitFor(() => {
+        const view = findMainConversationView(pane) || findMainConversationView(document);
+        const toggleBtn = findToggleAuxBtn(pane);
+        return view && toggleBtn ? toggleBtn : null;
+      }, 6000);
+      if (!ready) return;
+      const activePane = ready.closest('[data-pane-id]') || pane || document;
+      const openStrip = findOpenStrip(activePane);
+      if (openStrip) {
+        if (!isClaudeSidebarActive(activePane, openStrip)) {
+          await ensureClaudeSidebarOpen(activePane);
+        }
+        return;
+      }
+      ready.click();
+      await new Promise((r) => setTimeout(r, 80));
+      await ensureClaudeSidebarOpen(activePane);
+    } finally {
+      setTimeout(() => { autoOpening = false; }, 300);
+    }
+  }
+
   function onCaptureClick(event) {
     if (!event.isTrusted || busy) return;
     const btn = event.target?.closest?.('button[data-testid="toggle-aux-sidebar"]');
-    if (!btn) return;
-    const pane = btn.closest('[data-pane-id]') || document;
-    const wasOpen = Boolean(findOpenStrip(pane));
-    if (!wasOpen) {
-      setTimeout(() => void ensureClaudeSidebarOpen(pane), 60);
+    if (btn) {
+      const pane = btn.closest('[data-pane-id]') || document;
+      const wasOpen = Boolean(findOpenStrip(pane));
+      if (!wasOpen) {
+        setTimeout(() => void ensureClaudeSidebarOpen(pane, { respectExistingTab: true }), 60);
+      }
+      return;
+    }
+    if (autoOpening) return;
+    const sendBtn = event.target?.closest?.('button,[role="button"]');
+    if (!isSendButton(sendBtn)) return;
+    const pane = sendBtn.closest('[data-pane-id]') || document;
+    if (isNewEmptyConversation(pane)) {
+      void scheduleAutoOpenForNewChat(pane);
+    }
+  }
+
+  function onCaptureKeydown(event) {
+    if (!event.isTrusted || busy || autoOpening) return;
+    if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    const composer = event.target?.closest?.(COMPOSER_SELECTOR);
+    if (!composer || event.target?.closest?.(SUB_CONV_SELECTOR)) return;
+    if (!composerHasPayload(composer)) return;
+    const pane = composer.closest('[data-pane-id]') || document;
+    if (isNewEmptyConversation(pane)) {
+      void scheduleAutoOpenForNewChat(pane);
     }
   }
 
   const dispose = () => {
     document.removeEventListener('click', onCaptureClick, true);
+    document.removeEventListener('keydown', onCaptureKeydown, true);
   };
 
   window.__agClaudeSidebarEntryCleanup?.();
   window.__agClaudeSidebarEntryCleanup = dispose;
   ctx?.onCleanup?.(dispose);
   document.addEventListener('click', onCaptureClick, true);
+  document.addEventListener('keydown', onCaptureKeydown, true);
 })(typeof ctx !== 'undefined' ? ctx : undefined);
 /* __AG_PLUGIN_CLAUDE_SIDEBAR_ENTRY_END__ */
 
@@ -6017,13 +7361,18 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
     return format.replace(/\[([^\]]*)\]|YYYY|YY|MM|DD|HH|hh|mm|ss|A/g, (token, literal) => literal ?? fields[token]);
   }
 
-  function formatDuration(ms) {
+  function formatDuration(ms, english) {
     const seconds = Math.floor(ms / 1000);
     const hours = Math.floor(seconds / 3600);
     const minutes = Math.floor(seconds / 60) % 60;
-    if (seconds === 0) return '<1s';
-    return [hours && `${hours}h`, (hours || minutes) ? `${minutes}m` : '', `${seconds % 60}s`]
-      .filter(Boolean).join(' ');
+    if (english) {
+      if (seconds === 0) return '<1s';
+      return [hours && `${hours}h`, (hours || minutes) ? `${minutes}m` : '', `${seconds % 60}s`]
+        .filter(Boolean).join(' ');
+    }
+    if (seconds === 0) return '<1秒';
+    return [hours && `${hours}小时`, (hours || minutes) ? `${minutes}分` : '', `${seconds % 60}秒`]
+      .filter(Boolean).join('');
   }
 
   function stepKind(step) {
@@ -6156,7 +7505,7 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
         label.replaceChildren(time);
       } else {
         time.title = `${english ? 'Finished at' : '完成时间'} ${fullTime}`;
-        label.replaceChildren(`${english ? 'Took' : '用时'} ${formatDuration(duration)}`, time);
+        label.replaceChildren(`${english ? 'Took' : '用时'} ${formatDuration(duration, english)}`, time);
       }
       labels.set(anchor, { element: label, at, duration, english });
     }
@@ -6233,6 +7582,518 @@ return { CRAB_FRAME_MS, CRAB_GUTTER, CRAB_SHEETS, CRAB_SHEET_URLS };
 })(typeof ctx !== 'undefined' ? ctx : undefined);
 /* __AG_PLUGIN_TURN_TIMING_END__ */
 
+/* __AG_PLUGIN_CORNER_DOTS_START__ */
+/**
+ * corner-dots: Zero-dependency, pure-SVG, continuous-time semantic loader
+ * built from analytical parametric equations, with seam-aware hub transitions.
+ * Adapted from https://github.com/sentacraft/corner-dots (MIT License).
+ */
+const agCornerDots = (() => {
+  const STATE_CONFIGS = {
+    default: { period: 1.3333, seams: [0, 0.5],             dots: 3 },
+    search:  { period: 0.6667, seams: [0, 0.5],             dots: 3 },
+    write:   { period: 2.0000, seams: [0, 0.333, 0.667],    dots: 3 },
+    read:    { period: 2.0000, seams: [0, 0.5],             dots: 3 },
+    code:    { period: 2.5000, seams: [0, 0.25, 0.5, 0.75], dots: 4 },
+    think:   { period: 3.6667, seams: [0, 0.5],             dots: 3 },
+  };
+
+  const HUB = Object.freeze({
+    cx: 24,
+    cy: 24,
+    rx: 4.1,
+    ry: 4.1,
+    opacity: 1,
+  });
+
+  function normalizeState(state) {
+    if (state === 'idle') return 'default';
+    if (!Object.hasOwn(STATE_CONFIGS, state)) {
+      throw new RangeError(`Unknown CornerDots state: "${String(state)}"`);
+    }
+    return state;
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const TAU = 2 * Math.PI;
+
+  function lerp(a, b, t) {
+    return (1 - t) * a + t * b;
+  }
+
+  function dot(cx, cy, rx, ry = rx) {
+    return { cx, cy, rx, ry, opacity: 1 };
+  }
+
+  const MODELS = {
+    // Depth breath: the outer dots glide inward and shrink while the center dot grows
+    default(u) {
+      let w = 0.5 - 0.5 * Math.cos(TAU * u);
+      w = w * w * (3 - 2 * w);
+      const spread = lerp(16.2, 11.2, w);
+      const r = lerp(4.2, 2.85, w);
+      return [dot(24 - spread, 24, r), dot(24, 24, lerp(2.85, 4.15, w)), dot(24 + spread, 24, r)];
+    },
+
+    // Carousel: one large dot sweeps right in front while two small ones return behind
+    search(u) {
+      return [0, 2 / 3, 1 / 3].map((offset) => {
+        const a = TAU * (u / 3 + offset);
+        const orbit =
+          a + (Math.PI / 6) * (1 - Math.cos(a)) + (Math.PI / (6 * Math.sqrt(3))) * Math.sin(a);
+        const back = (1 - Math.sin(orbit)) / 2;
+        return dot(24 - 15.8 * Math.cos(orbit), 24, 4.15 - 2 * back ** 3);
+      });
+    },
+
+    // Keycaps: tight left-to-right double-hop ripple with mid-air stretch and landing squash
+    write(u) {
+      const r0 = 4.34;
+      const floor = 28.65;
+      const t1 = 0.345;
+      const t2 = 0.686;
+      return [0, 1, 2].map((k) => {
+        const x = 6.95 + 17.05 * k;
+        const t = (u + 0.026 - k / 12 + 1) % 1;
+        if (t < t1) {
+          const q = t / t1;
+          const s = Math.sin(Math.PI * q);
+          const sq = Math.max(0, (q - 0.72) / 0.28);
+          return dot(x, floor - 15.48 * Math.pow(s, 1.35), r0, r0 + 1.29 * s - 1.09 * sq * sq);
+        }
+        if (t < t2) {
+          const q = (t - t1) / (t2 - t1);
+          const s = Math.sin(Math.PI * q);
+          const sq = Math.max(0, (0.22 - q) / 0.22);
+          return dot(x, floor - 13.5 * Math.pow(s, 1.35), r0, r0 + 1.24 * s - 1.09 * sq * sq);
+        }
+        return dot(x, floor, r0, r0);
+      });
+    },
+
+    // Star: three dots swing along axes 60 degrees apart, shrinking sharply through the center
+    read(u) {
+      return [30, 90, -30].map((degrees, k) => {
+        const th = TAU * (u + 0.67 - k / 6);
+        const swing = Math.sin(th);
+        const axis = (degrees * Math.PI) / 180;
+        const rad = 0.7 + 4.18 * Math.abs(Math.sin(th + 0.134));
+        return dot(24 + 15.24 * swing * Math.cos(axis), 24 + 15.24 * swing * Math.sin(axis), rad);
+      });
+    },
+
+    // Square: four beats, each swapping one diagonal pair along bowed arcs while the other rests
+    code(u) {
+      const beat = Math.floor(u * 4);
+      const t = Math.min(1, Math.max(0, u * 4 - beat));
+      const eased = t * t * t * (t * (6 * t - 15) + 10);
+      const corners = [[-11.73, -11.9], [11.73, -11.9], [11.73, 11.9], [-11.73, 11.9]];
+      return corners.map(([x, y], k) => {
+        const pair = k % 2;
+        const done = Math.floor((beat + 1 - pair) / 2);
+        const sign = done % 2 === 1 ? -1 : 1;
+        const sx = x * sign;
+        const sy = y * sign;
+        const theta = beat % 2 === pair ? Math.PI * eased : 0;
+        const rot = pair === 0 ? -1 : 1;
+        const ca = Math.cos(theta);
+        const sa = Math.sin(theta);
+        return dot(
+          24 + sx * ca - rot * 0.1 * sy * sa,
+          24 + sy * ca + rot * 0.81 * sx * sa,
+          4.4 + 0.34 * sa * sa
+        );
+      });
+    },
+
+    // Gyroscope ring: three dots 120 degrees apart on one 3D ring
+    think(u) {
+      const R = 16.26;
+      const d = 64.27;
+      const r0 = 3.62;
+      const half = u < 0.5 ? 0 : 1;
+      const s = (u * 2) % 1;
+      const spin = 2.475 - TAU * (half + s - (0.383 * Math.sin(TAU * s)) / TAU);
+      const bell = Math.sin(Math.PI * s) ** 2 * Math.exp(-0.5 * ((s - 0.365) / 0.182) ** 2);
+      const alpha = ((half === 0 ? -37.37 : 32.05) * Math.PI * bell) / 180;
+      const sa = Math.sin(alpha);
+      const ca = Math.cos(alpha);
+      return [0, 1, 2].map((k) => {
+        const ph = spin + (k * TAU) / 3;
+        const X = R * Math.cos(ph);
+        const Zp = R * Math.sin(ph);
+        const Y = -Zp * sa;
+        const Z = Zp * ca;
+        const sc = d / (d - Z);
+        return dot(24 + X * sc, 24 + Y * sc, r0 * sc);
+      });
+    },
+  };
+
+  function identityLoops(state) {
+    return state === 'search' ? 3 : 1;
+  }
+
+  function easeInOutCubic(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
+  function easeOutCubic(t) {
+    return 1 - Math.pow(1 - t, 3);
+  }
+
+  function lerpSample(a, b, t) {
+    return {
+      cx: lerp(a.cx, b.cx, t),
+      cy: lerp(a.cy, b.cy, t),
+      rx: lerp(a.rx, b.rx, t),
+      ry: lerp(a.ry, b.ry, t),
+      opacity: lerp(a.opacity, b.opacity, t),
+    };
+  }
+
+  function evaluateState(state, u) {
+    const name = normalizeState(state);
+    const loops = identityLoops(name);
+    return MODELS[name](u - Math.floor(u / loops) * loops);
+  }
+
+  function evaluateHubTransition(state, direction, progress, seamPhase = 0) {
+    const t = Math.min(1, Math.max(0, progress));
+    if (direction === 'out') {
+      const e = easeInOutCubic(t);
+      return evaluateState(state, seamPhase).map((pose) => lerpSample(pose, HUB, e));
+    }
+    const e = easeOutCubic(t);
+    return evaluateState(state, 0).map((pose) => lerpSample(HUB, pose, e));
+  }
+
+  function nextSeamAfter(phase, seams) {
+    let best = Infinity;
+    for (const seam of seams) {
+      const candidate = Math.floor(phase - seam + 1e-9) + 1 + seam;
+      if (candidate < best) best = candidate;
+    }
+    return best;
+  }
+
+  function nowMs() {
+    if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+      return performance.now();
+    }
+    return Date.now();
+  }
+
+  function scheduleFrame(fn) {
+    return typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : null;
+  }
+
+  function cancelFrameHandle(id) {
+    if (id != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
+  }
+
+  class CornerDots {
+    constructor(container, options = {}) {
+      this.currentState = normalizeState(options.state ?? 'default');
+      this.queuedState = null;
+      this.queuedImmediate = false;
+      this.speed = 1;
+      this.setSpeed(options.speed ?? 1);
+      this.transitionMode = options.transitionMode ?? 'hub';
+      this.outDuration = Math.max(0, options.outDuration ?? 0.18);
+      this.inDuration = Math.max(0, options.inDuration ?? 0.22);
+      this.reducedMotion = false;
+      this.motionQuery = undefined;
+      this.onStateChange = options.onStateChange;
+      this.onPhaseChange = options.onPhaseChange;
+      this.ariaHidden = options.ariaHidden === true;
+
+      this.phase = 0;
+      this.transitionPhase = 'loop';
+      this.elapsed = 0;
+      this.rafId = null;
+      this.lastTs = 0;
+      this.stopped = false;
+      this.destroyed = false;
+      this.dotEls = [];
+      this.lastRendered = [];
+
+      const color = options.color ?? 'currentColor';
+      const size = options.size ?? 48;
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 48 48');
+      svg.setAttribute('width', String(size));
+      svg.setAttribute('height', String(size));
+      if (this.ariaHidden) {
+        svg.setAttribute('aria-hidden', 'true');
+      } else {
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', `Loading: ${this.currentState}`);
+      }
+      if (svg.style) {
+        svg.style.overflow = 'hidden';
+        svg.style.display = 'block';
+      }
+      this.svg = svg;
+
+      for (let i = 0; i < 4; i++) {
+        const el = document.createElementNS(SVG_NS, 'ellipse');
+        el.setAttribute('fill', color);
+        svg.appendChild(el);
+        this.dotEls.push(el);
+        this.lastRendered.push({ cx: '', cy: '', rx: '', ry: '', opacity: '' });
+      }
+
+      container.appendChild(svg);
+
+      this.onMotionChange = (event) => {
+        this.reducedMotion = Boolean(event?.matches);
+        if (!this.reducedMotion) {
+          if (!this.stopped) this.start();
+        } else if (this.rafId !== null) {
+          this.cancelFrame();
+          this.showStatic(this.queuedState ?? this.currentState);
+        }
+      };
+
+      if ((options.respectReducedMotion ?? true) && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+        this.motionQuery?.addEventListener?.('change', this.onMotionChange);
+        this.reducedMotion = this.motionQuery?.matches === true;
+      }
+
+      this.render();
+      if (!this.reducedMotion) this.start();
+    }
+
+    setState(next, immediate = false) {
+      const state = normalizeState(next);
+
+      if (this.reducedMotion && this.rafId === null) {
+        this.showStatic(state);
+        return;
+      }
+
+      this.queuedState = state === this.currentState ? null : state;
+      this.queuedImmediate = immediate && this.queuedState !== null;
+
+      if (this.queuedImmediate && this.transitionPhase === 'loop') {
+        this.beginTransition();
+        this.render();
+      }
+    }
+
+    setSpeed(speed) {
+      if (!Number.isFinite(speed)) return;
+      this.speed = Math.max(0.05, speed);
+    }
+
+    setTransitionMode(mode) {
+      this.transitionMode = mode;
+    }
+
+    setSize(size) {
+      this.svg.setAttribute('width', String(size));
+      this.svg.setAttribute('height', String(size));
+    }
+
+    setColor(color) {
+      for (const el of this.dotEls) el.setAttribute('fill', color);
+    }
+
+    getState() {
+      return this.currentState;
+    }
+
+    getQueuedState() {
+      return this.queuedState;
+    }
+
+    getPhase() {
+      return this.phase - Math.floor(this.phase);
+    }
+
+    getTransitionPhase() {
+      return this.transitionPhase;
+    }
+
+    start() {
+      if (this.destroyed) return;
+      this.stopped = false;
+      if (this.rafId !== null || this.reducedMotion) return;
+      this.lastTs = nowMs();
+      const tick = (now) => {
+        if (this.destroyed || this.stopped) {
+          this.rafId = null;
+          return;
+        }
+        this.rafId = scheduleFrame(tick);
+        const raw = Number.isFinite(now) ? now : nowMs();
+        const dt = Math.min(0.1, Math.max(0, (raw - this.lastTs) / 1000));
+        this.lastTs = raw;
+        this.step(dt);
+      };
+      this.rafId = scheduleFrame(tick);
+    }
+
+    stop() {
+      this.stopped = true;
+      this.cancelFrame();
+    }
+
+    destroy() {
+      this.destroyed = true;
+      this.stop();
+      this.motionQuery?.removeEventListener?.('change', this.onMotionChange);
+      this.svg.remove();
+    }
+
+    step(dt) {
+      let remaining = Number.isFinite(dt) ? Math.max(0, dt) * this.speed : 0;
+
+      for (;;) {
+        if (this.transitionPhase === 'loop') {
+          const { period, seams } = STATE_CONFIGS[this.currentState];
+          const end = this.phase + remaining / period;
+          if (this.queuedState === null) {
+            this.phase = end;
+            break;
+          }
+          const start = this.queuedImmediate ? this.phase : nextSeamAfter(this.phase, seams);
+          if (start > end + 1e-9) {
+            this.phase = end;
+            break;
+          }
+          remaining = Math.max(0, remaining - (start - this.phase) * period);
+          this.phase = start;
+          const cut = this.transitionMode === 'cut';
+          this.beginTransition();
+          if (cut) break;
+        } else {
+          const duration = this.transitionPhase === 'out' ? this.outDuration : this.inDuration;
+          const left = duration - this.elapsed;
+          if (remaining < left) {
+            this.elapsed += remaining;
+            break;
+          }
+          remaining -= left;
+          if (this.transitionPhase === 'out') this.enterIn();
+          else this.enterLoop();
+        }
+      }
+
+      this.render();
+    }
+
+    cancelFrame() {
+      if (this.rafId !== null) {
+        cancelFrameHandle(this.rafId);
+        this.rafId = null;
+      }
+    }
+
+    beginTransition() {
+      const next = this.queuedState;
+      if (next === null) return;
+      this.queuedImmediate = false;
+
+      if (this.transitionMode === 'cut') {
+        this.queuedState = null;
+        this.currentState = next;
+        this.phase = 0;
+        this.announceState();
+        return;
+      }
+
+      this.elapsed = 0;
+      this.transitionPhase = 'out';
+      this.onPhaseChange?.('out');
+    }
+
+    enterIn() {
+      const next = this.queuedState ?? this.currentState;
+      const changed = next !== this.currentState;
+      this.currentState = next;
+      this.queuedState = null;
+      this.queuedImmediate = false;
+      this.phase = 0;
+      this.elapsed = 0;
+      this.transitionPhase = 'in';
+      if (changed) this.announceState();
+      this.onPhaseChange?.('in');
+    }
+
+    enterLoop() {
+      this.phase = 0;
+      this.elapsed = 0;
+      this.transitionPhase = 'loop';
+      this.onPhaseChange?.('loop');
+    }
+
+    showStatic(state) {
+      const changed = state !== this.currentState;
+      const wasTransitioning = this.transitionPhase !== 'loop';
+      this.currentState = state;
+      this.queuedState = null;
+      this.queuedImmediate = false;
+      this.phase = 0;
+      this.elapsed = 0;
+      this.transitionPhase = 'loop';
+      this.render();
+      if (changed) this.announceState();
+      if (wasTransitioning) this.onPhaseChange?.('loop');
+    }
+
+    announceState() {
+      if (!this.ariaHidden) {
+        this.svg.setAttribute('aria-label', `Loading: ${this.currentState}`);
+      }
+      this.onStateChange?.(this.currentState);
+    }
+
+    currentPose() {
+      if (this.transitionPhase === 'loop') {
+        return evaluateState(this.currentState, this.phase);
+      }
+      const duration = this.transitionPhase === 'out' ? this.outDuration : this.inDuration;
+      const progress = duration > 0 ? this.elapsed / duration : 1;
+      return evaluateHubTransition(this.currentState, this.transitionPhase, progress, this.phase);
+    }
+
+    render() {
+      const pose = this.currentPose().sort((a, b) => a.rx - b.rx);
+      const unused = this.dotEls.length - pose.length;
+
+      for (let i = 0; i < this.dotEls.length; i++) {
+        const el = this.dotEls[i];
+        const prev = this.lastRendered[i];
+        const sample = i < unused ? { ...HUB, rx: 0, ry: 0, opacity: 0 } : pose[i - unused];
+        const cx = sample.cx.toFixed(2);
+        const cy = sample.cy.toFixed(2);
+        const rx = sample.rx.toFixed(2);
+        const ry = sample.ry.toFixed(2);
+        const opacity = sample.opacity.toFixed(3);
+        if (prev.cx !== cx) { el.setAttribute('cx', cx); prev.cx = cx; }
+        if (prev.cy !== cy) { el.setAttribute('cy', cy); prev.cy = cy; }
+        if (prev.rx !== rx) { el.setAttribute('rx', rx); prev.rx = rx; }
+        if (prev.ry !== ry) { el.setAttribute('ry', ry); prev.ry = ry; }
+        if (prev.opacity !== opacity) { el.setAttribute('opacity', opacity); prev.opacity = opacity; }
+      }
+    }
+  }
+
+  return {
+    CornerDots,
+    HUB,
+    STATE_CONFIGS,
+    evaluateHubTransition,
+    evaluateState,
+    nextSeamAfter,
+    normalizeState,
+  };
+})();
+/* __AG_PLUGIN_CORNER_DOTS_END__ */
+
 /* __AG_PLUGIN_TURN_ACTIVITY_MODEL_START__ */
 const agTurnActivityModel = (() => {
   const NUMERIC_STATES = new Map([[1, 'pending'], [2, 'running'], [3, 'done'], [4, 'invalid'], [5, 'cleared'], [6, 'canceled'], [7, 'error'], [8, 'generating'], [9, 'waiting'], [11, 'queued'], [12, 'interrupted']]);
@@ -6242,7 +8103,7 @@ const agTurnActivityModel = (() => {
     search: new Set(['grep', 'grep_search', 'search', 'search_code', 'code_search', 'find_by_name', 'find_files', 'glob', 'search_web', 'web_search']),
     command: new Set(['run_command', 'execute_command', 'bash', 'powershell', 'shell_command']),
   };
-  const PROCESS_NAMES = new Set(['update_focus', 'command_status', 'check_command_status', 'wait_for_command']);
+  const PROCESS_NAMES = new Set(['update_focus', 'command_status', 'check_command_status', 'wait_for_command', 'enter_plan_mode', 'exit_plan_mode']);
   const PRESERVE_NAMES = /^(?:update_steps|update_plan|update_plan_file|task_list|manage_task|ask(?:_user)?_question|notify_user|request_approval|request_user_input|send_user_input|send_command_input|task_completion|open_artifact)$/;
   const ACTIVE = new Set(['pending', 'running', 'generating', 'queued']);
 
@@ -6278,6 +8139,16 @@ const agTurnActivityModel = (() => {
 
   function finalTextOrMedia(value) {
     return Boolean(value?.response?.trim?.() || value?.modifiedResponse?.trim?.() || value?.media?.length);
+  }
+
+  function isNarrationCandidate(step) {
+    if (!step) return false;
+    const isPlanner = step.step?.case === 'plannerResponse' || step.type === 15 || step.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
+    if (!isPlanner || statusOf(step) !== 'done') return false;
+    const value = step.step?.value ?? step.plannerResponse;
+    const hasText = Boolean(value?.response?.trim?.() || value?.modifiedResponse?.trim?.());
+    if (!hasText) return false;
+    return !step.error && !step.attachments?.length && !value?.media?.length && !value?.citations?.length && !step.citations?.length;
   }
 
   function extractSkill(step, name) {
@@ -6328,7 +8199,7 @@ const agTurnActivityModel = (() => {
     if (!name || PRESERVE_NAMES.test(name) || step.attachments?.length || value?.media?.length || value?.result?.media?.length) return null;
     if (kind === 'planner_response' || step.type === 15) {
       if (finalTextOrMedia(value)) return null;
-      return value?.thinking || value?.rawThinking || value?.thinkingRedacted || ACTIVE.has(state)
+      return value?.thinking || value?.thought || value?.rawThinking || value?.thinkingRedacted || ACTIVE.has(state)
         ? { kind: 'thinking', name, state }
         : null;
     }
@@ -6502,6 +8373,9 @@ const agTurnActivityModel = (() => {
       parseArgs(step?.metadata?.toolCall?.originalArgumentsJson),
       parseArgs(value?.args),
       value,
+      value?.actionSpec,
+      value?.file,
+      value?.target,
       value?.viewFile,
       value?.readFile,
       value?.editFile,
@@ -6510,6 +8384,19 @@ const agTurnActivityModel = (() => {
       value?.grepSearch,
       value?.findByName,
       value?.searchWeb,
+      step?.codeAction?.actionSpec,
+      step?.viewFile,
+      step?.readFile,
+      step?.editFile,
+      step?.createFile,
+      step?.writeToFile,
+      step?.replaceFileContent,
+      step?.multiReplaceFileContent,
+      step?.runCommand,
+      step?.grepSearch,
+      step?.findByName,
+      step?.listDir,
+      step?.searchWeb,
       step?.metadata?.toolCall,
     ];
     for (const obj of candidates) {
@@ -6548,14 +8435,17 @@ const agTurnActivityModel = (() => {
     s = s.replace(/\\/g, '/').replace(/\/+$/, '');
     if (!s) return '';
     const idx = s.lastIndexOf('/');
-    return (idx >= 0 ? s.slice(idx + 1) : s).slice(0, 60);
+    let name = idx >= 0 ? s.slice(idx + 1) : s;
+    try { name = decodeURIComponent(name); } catch {}
+    return name.slice(0, 60);
   }
 
   function extractTarget(step, kind, editKey) {
     if (kind === 'read' || kind === 'edit') {
       const raw = pickArgString(step, [
-        'Path', 'path', 'AbsolutePath', 'absolutePath', 'filePath', 'file_path',
-        'TargetFile', 'target_file', 'DirectoryPath', 'dir', 'uri', 'absoluteUri', 'fileUri', 'targetUri',
+        'Path', 'path', 'AbsolutePath', 'absolutePath', 'absolutePathUri', 'AbsolutePathUri',
+        'filePath', 'file_path', 'filePathUri', 'TargetFile', 'target_file', 'targetFileUri',
+        'DirectoryPath', 'directoryPathUri', 'searchPathUri', 'dir', 'uri', 'absoluteUri', 'fileUri', 'targetUri',
       ]) || (kind === 'edit' ? (editKey || '') : '');
       return basenameOf(raw);
     }
@@ -6606,7 +8496,8 @@ const agTurnActivityModel = (() => {
     const editFiles = new Set();
     const searchTerms = new Set();
     const commands = new Set();
-    let unknownEdits = 0, successfulEdits = 0, patchCount = 0, added = 0, removed = 0, current = null, latest = null, phase = null;
+    let unknownEdits = 0, successfulEdits = 0, patchCount = 0, added = 0, removed = 0, current = null, latest = null, phase = null, thinkingActive = false;
+    let firstActivityIndex = null, lastActivityIndex = null;
     const seenCalls = new Set();
     const images = [];
     const seenImages = new Set();
@@ -6614,6 +8505,8 @@ const agTurnActivityModel = (() => {
       const index = indexOfStep(step);
       if (isToolStep(step) && index != null) {
         toolSteps.add(index);
+        if (firstActivityIndex == null || index < firstActivityIndex) firstActivityIndex = index;
+        if (lastActivityIndex == null || index > lastActivityIndex) lastActivityIndex = index;
         const stepKind = nameOf(step.step?.case || String(step.type || '').replace(/^CORTEX_STEP_TYPE_/, '').toLowerCase());
         const stepName = nameOf(step.metadata?.toolCall?.name) || stepKind;
         stepMeta.set(index, {
@@ -6629,9 +8522,14 @@ const agTurnActivityModel = (() => {
       const item = classify(step);
       if (item && index != null && !collisions.has(index)) {
         if (activity.has(index)) { activity.delete(index); collisions.add(index); }
-        else activity.set(index, item);
+        else {
+          activity.set(index, item);
+          if (firstActivityIndex == null || index < firstActivityIndex) firstActivityIndex = index;
+          if (lastActivityIndex == null || index > lastActivityIndex) lastActivityIndex = index;
+        }
       }
       if (!item) continue;
+      if (item.kind === 'thinking' && ACTIVE.has(item.state)) thinkingActive = true;
       const isConcrete = item.kind !== 'process' && item.kind !== 'thinking';
       const summary = isConcrete ? toolSummaryOf(step) : '';
       const editInfo = item.kind === 'edit' ? findEdit(step) : null;
@@ -6667,40 +8565,155 @@ const agTurnActivityModel = (() => {
       if (key) files.add(key); else unknownEdits++;
       if (patch) { patchCount++; added += patch.added; removed += patch.removed; }
     }
+    const narrationSteps = new Set();
+    if (activity.size > 0) {
+      for (const step of after) {
+        const index = indexOfStep(step);
+        if (index == null || collisions.has(index) || activity.has(index)) continue;
+        if (startIndex != null && index <= startIndex) continue;
+        if (!running && answerIndex != null) {
+          if (index < answerIndex && isNarrationCandidate(step)) narrationSteps.add(index);
+        } else if (running && firstActivityIndex != null && lastActivityIndex != null) {
+          if (index > firstActivityIndex && index < lastActivityIndex && isNarrationCandidate(step)) narrationSteps.add(index);
+        }
+      }
+    }
+    const phaseLogs = [];
+    if (running && activity.size > 0 && narrationSteps.size > 0 && firstActivityIndex != null) {
+      const makeBucket = () => ({
+        counts: { edit: 0, read: 0, search: 0, command: 0, mcp: 0, skill: 0, other: 0, failed: 0, stopped: 0 },
+        files: new Set(), mcps: new Set(), skills: new Set(),
+        readFiles: new Set(), editFiles: new Set(), searchTerms: new Set(), commands: new Set(),
+        unknownEdits: 0, hasAny: false,
+      });
+      const flushBucket = b => ({
+        type: 'summary',
+        counts: b.counts,
+        files: b.files.size,
+        unknownEdits: b.unknownEdits,
+        mcps: [...b.mcps],
+        skills: [...b.skills],
+        readFiles: [...b.readFiles],
+        editFiles: [...b.editFiles],
+        searchTerms: [...b.searchTerms],
+        commands: [...b.commands],
+      });
+      let bucket = makeBucket();
+      const segSeen = new Set();
+      for (const step of after) {
+        const index = indexOfStep(step);
+        if (index == null || index < firstActivityIndex) continue;
+        if (narrationSteps.has(index)) {
+          if (bucket.hasAny) {
+            phaseLogs.push(flushBucket(bucket));
+            bucket = makeBucket();
+          }
+          const v = step?.step?.value ?? step?.plannerResponse;
+          const text = (v?.response?.trim?.() || v?.modifiedResponse?.trim?.() || '').trim();
+          if (text) phaseLogs.push({ type: 'prose', text });
+          continue;
+        }
+        const item = activity.get(index);
+        if (!item || item.kind === 'process' || item.kind === 'thinking') continue;
+        const id = step.metadata?.toolCall?.id || index;
+        if (segSeen.has(id)) continue;
+        segSeen.add(id);
+        if (item.state === 'canceled' || item.state === 'interrupted') { bucket.counts.stopped++; bucket.hasAny = true; continue; }
+        if (item.state === 'error' || item.state === 'invalid' || step.error) { bucket.counts.failed++; bucket.hasAny = true; continue; }
+        if (item.state !== 'done') continue;
+        bucket.counts[item.kind]++;
+        bucket.hasAny = true;
+        const editInfo = item.kind === 'edit' ? findEdit(step) : null;
+        const target = extractTarget(step, item.kind, editInfo?.key);
+        if (item.kind === 'read' && target) bucket.readFiles.add(target);
+        if (item.kind === 'search' && target) bucket.searchTerms.add(target);
+        if (item.kind === 'command' && target) bucket.commands.add(target);
+        if (item.kind === 'mcp') {
+          const label = item.server || item.tool || item.name;
+          if (label) bucket.mcps.add(label);
+        } else if (item.kind === 'skill') {
+          if (item.skill) bucket.skills.add(item.skill);
+        } else if (item.kind === 'edit') {
+          if (target) bucket.editFiles.add(target);
+          if (editInfo?.key) bucket.files.add(editInfo.key); else bucket.unknownEdits++;
+        }
+      }
+    }
     return {
-      identity, startIndex, lastIndex, answerIndex, activity, stepMeta, toolSteps, counts, current, latest,
+      identity, startIndex, lastIndex, answerIndex, firstActivityIndex, activity, narrationSteps, phaseLogs, stepMeta, toolSteps, counts, current, latest,
       mcps: [...mcps], skills: [...skills],
       readFiles: [...readFiles], editFiles: [...editFiles], searchTerms: [...searchTerms], commands: [...commands],
       phase: running && !waiting ? phase : null,
-      running, waiting, hasAnswer, sentAt, images,
+      running, waiting, thinking: thinkingActive, hasAnswer, sentAt, images,
       files: files.size, unknownEdits,
       patch: successfulEdits > 0 && patchCount === successfulEdits ? { added, removed } : null,
     };
   }
 
-  return { classify, describeTurn, indexOfStep, statusOf };
+  const DOT_SEARCH_WORDS = new Set(['search', 'web', 'fetch', 'web_fetch', 'image_search']);
+  const DOT_WRITE_WORDS = new Set(['write', 'edit', 'create', 'update', 'delete', 'remove', 'append', 'insert', 'replace', 'patch', 'send', 'post', 'add', 'save', 'upload', 'comment', 'artifacts']);
+  const DOT_CODE_WORDS = new Set(['bash', 'exec', 'execute', 'run', 'shell', 'python', 'repl', 'script', 'eval', 'javascript', 'code']);
+  const DOT_READ_WORDS = new Set(['read', 'view', 'get', 'list', 'find', 'query', 'retrieve', 'lookup', 'load', 'open', 'ls']);
+
+  function dotStateForTurn(turn) {
+    if (!turn || !turn.running) return null;
+    const cur = turn.current;
+    if (cur) {
+      if (cur.kind === 'search') return 'search';
+      if (cur.kind === 'read' || cur.kind === 'skill') return 'read';
+      if (cur.kind === 'edit') return 'write';
+      if (cur.kind === 'command') return 'code';
+      if (cur.kind === 'mcp' || cur.kind === 'other') {
+        const tokens = `${cur.tool || ''} ${cur.name || ''}`.toLowerCase().split(/[\s:_-]+/).filter(Boolean);
+        for (const token of tokens) {
+          if (DOT_SEARCH_WORDS.has(token)) return 'search';
+          if (DOT_WRITE_WORDS.has(token)) return 'write';
+          if (DOT_CODE_WORDS.has(token)) return 'code';
+          if (DOT_READ_WORDS.has(token)) return 'read';
+        }
+        return 'default';
+      }
+    }
+    if (turn.thinking) return 'think';
+    return 'default';
+  }
+
+  return { classify, describeTurn, dotStateForTurn, indexOfStep, statusOf };
 })();
 /* __AG_PLUGIN_TURN_ACTIVITY_MODEL_END__ */
 
 /* __AG_PLUGIN_TURN_ACTIVITY_START__ */
-((ctx, model) => {
+((ctx, model, cornerDotsLib) => {
   if (typeof window === 'undefined' || window.top !== window || window.location.protocol === 'plugin' || !model ||
       ctx?.config?.enabled === false || ctx?.modules?.customCss === false || ctx?.modules?.turnActivity === false) return;
-  const VIEW = '[data-testid="conversation-view"]';
+  const VIEW = '[data-testid="conversation-view"], [data-testid="side-question-tab-conversation"]';
   const RESPONSE = '[data-testid="agent-response"]';
-  const AUX = '[data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
+  const VIEW_RESPONSE = '[data-testid="conversation-view"] [data-testid="agent-response"], [data-testid="side-question-tab-conversation"] [data-testid="agent-response"]';
+  const AUX = '[data-testid="subagent-tab-conversation"]';
   const WORK = 'worked-for-collapsible';
   const TOOLS = 'tool-group-collapsible';
   const WORK_BUTTON = `button[data-testid="${WORK}"]`;
   const TOOL_BUTTON = `button[data-testid="${TOOLS}"]`;
   const DISCLOSURES = `${WORK_BUTTON}, ${TOOL_BUTTON}`;
   const NATIVE_STATUS = '[data-testid="ephemeral-tool-status"]';
-  const CONTROL = '[data-testid="step-plan"], [data-testid="step-plan-chip"], [data-testid="running-items-panel"], [data-testid="interaction-takeover-card"], [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid*="artifact"], [data-testid*="mcp-app"], [data-testid*="preview"], [data-testid*="widget"], [role="alert"], [role="alertdialog"], [role="dialog"], iframe, video, audio, canvas, form, input, textarea, select';
+  const THINKING_INDICATOR = '[data-testid="thinking-indicator"]';
+  const PENDING_WORKING_RE = /^(?:正在工作|Working)\s*(?:\.{0,3}|…)?$/i;
+  const PENDING_THINK_THRESHOLD_MS = 5000;
+  const THINKING_CAPTION_RE = /^(?:正在思考|思考中?|Thinking(?:\b|$))/i;
+  const THINKING_BUTTON_RE = /^(?:已思考|正在思考|Thought for|Thinking)(?:\s+[\d<]+.*)?$/i;
+  const PLAN_CONTROL = '[data-testid="step-plan"], [data-testid="step-plan-chip"]';
+  const NON_PLAN_CONTROL = '[data-testid="running-items-panel"], [data-testid="interaction-takeover-card"], [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid*="artifact"], [data-testid*="mcp-app"], [data-testid*="preview"], [data-testid*="widget"], [role="alert"], [role="alertdialog"], [role="dialog"], iframe, video, audio, canvas, form, input, textarea, select';
+  const CONTROL = `${PLAN_CONTROL}, ${NON_PLAN_CONTROL}`;
   const TAKEOVER = '[data-testid="interaction-takeover-card"]';
   const ATTENTION = `${TAKEOVER}, [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"]`;
-  const UI = '[data-ag-turn-activity-bar], [data-ag-turn-activity-spotlights], [data-ag-turn-activity-ui], [data-ag-turn-activity-lightbox], [data-ag-turn-activity-output-toggle]';
+  const UI = '[data-ag-turn-activity-bar], [data-ag-turn-activity-spotlights], [data-ag-turn-activity-phases], [data-ag-turn-activity-ui], [data-ag-turn-activity-lightbox]';
   const ROW = 'data-ag-turn-activity-row';
+  const NARRATION = 'data-ag-turn-activity-narration';
   const FOLD = 'data-ag-turn-activity-fold';
+  const HOST = 'data-ag-turn-activity-host';
+  const PROSE = 'data-ag-turn-activity-prose';
+  const PLAN = 'data-ag-turn-activity-plan';
+  const DETAIL = 'data-ag-turn-activity-detail';
   const CONTAINER = 'data-ag-turn-activity-container';
   const TIMELINE = 'data-ag-turn-activity-timeline';
   const USED = 'data-ag-turn-activity-managed';
@@ -6708,14 +8721,11 @@ const agTurnActivityModel = (() => {
   const PREVIEW_SCROLL = 'data-ag-turn-activity-preview-scroll';
   const OVERFLOW = 'data-ag-turn-activity-overflow';
   const SCROLLED_END = 'data-ag-turn-activity-scrolled-end';
-  const OUTPUT_EXPANDED = 'data-ag-turn-activity-output-expanded';
-  const OUTPUT_TOGGLE = 'data-ag-turn-activity-output-toggle';
   const NATIVE_SCROLLBAR = 'data-native-scrollbar';
   const TERMINAL_PROMPT = '[class~="group/terminal-card"] > .font-mono > span.whitespace-pre-wrap.break-all';
   const summaries = new Map();
   const preferences = new Map();
   const viewKeys = new WeakMap();
-  const expandedOutputs = new WeakSet();
   let nextView = 0;
   const runningResponses = new Set();
   const dirtyResponses = new Set();
@@ -6724,6 +8734,7 @@ const agTurnActivityModel = (() => {
   let disposed = false;
   let timer = null;
   let timerIsRaf = false;
+  let sendSettleUntil = 0;
   let lightbox = null;
   const resolvedImages = new Map();
   const pendingImages = new Map();
@@ -6796,6 +8807,24 @@ const agTurnActivityModel = (() => {
   const ownSteps = (response, selector) => [...response.querySelectorAll(selector)]
     .filter(el => el.closest(RESPONSE) === response && !el.closest(AUX) && !el.closest(UI));
   const hasControl = node => Boolean(node.matches(CONTROL) || node.querySelector(CONTROL));
+  const hasBlockingControl = (node, turn) => turn?.running
+    ? hasControl(node)
+    : Boolean(node.matches(NON_PLAN_CONTROL) || node.querySelector(NON_PLAN_CONTROL));
+
+  function extractWorkGroups(children, depth = 0) {
+    if (!children || depth > 3) return null;
+    if (Array.isArray(children)) {
+      for (const child of children) {
+        const found = extractWorkGroups(child, depth + 1);
+        if (found) return found;
+      }
+      return null;
+    }
+    if (Array.isArray(children?.props?.node?.groups)) return children.props.node.groups;
+    if (Array.isArray(children?.props?.groups)) return children.props.groups;
+    if (children?.props?.children) return extractWorkGroups(children.props.children, depth + 1);
+    return null;
+  }
 
   function nativeProps(el, predicate) {
     const key = Object.keys(el).find(name => name.startsWith('__reactFiber$'));
@@ -6812,10 +8841,18 @@ const agTurnActivityModel = (() => {
     if (!disclosure) return null;
     const header = button.parentElement;
     const shell = header?.classList.contains('relative') ? header : header?.parentElement;
-    if (!shell?.classList.contains('relative') || header.firstElementChild !== button ||
+    const isLeadingPlanOnly = () => {
+      if (turn?.running || !header) return false;
+      for (const child of header.children) {
+        if (child === button) return true;
+        if (!child.matches?.(PLAN_CONTROL)) return false;
+      }
+      return false;
+    };
+    if (!shell?.classList.contains('relative') || (header.firstElementChild !== button && !isLeadingPlanOnly()) ||
         (shell !== header && shell.firstElementChild !== header)) return null;
     const body = [...shell.children].find(el => el.classList.contains('bleed-contain')) || null;
-    const bodyHasControl = Boolean(body && hasControl(body));
+    const bodyHasControl = Boolean(body && hasBlockingControl(body, turn));
     const safeStep = step => turn.activity.has(model.indexOfStep(step)) && Boolean(model.classify(step));
     const safeSteps = steps => Array.isArray(steps) && steps.length > 0 && steps.every(safeStep);
     const hasFoldableRowInBody = () => Boolean(body && [...body.querySelectorAll('div[data-step-index]')].some(row => {
@@ -6824,19 +8861,51 @@ const agTurnActivityModel = (() => {
     }));
     let partial = bodyHasControl;
     if (type === WORK) {
-      const groups = disclosure.children?.props?.node?.groups;
+      const groups = extractWorkGroups(disclosure.children);
       // Only host-grouped prose strictly before a separate, identified final answer is treated as narration.
       const workNarration = step => {
         const index = model.indexOfStep(step);
+        if (index != null && turn.narrationSteps?.has(index)) return true;
         const value = step?.step?.value ?? step?.plannerResponse;
-        return !turn.running && turn.startIndex != null && turn.answerIndex != null && index != null &&
-          index > turn.startIndex && index < turn.answerIndex &&
-          (step.step?.case === 'plannerResponse' || step.type === 15 || step.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE') &&
-          model.statusOf(step) === 'done' && Boolean(value?.response?.trim?.() || value?.modifiedResponse?.trim?.()) &&
-          !step.error && !step.attachments?.length && !value?.media?.length && !value?.citations?.length && !step.citations?.length;
+        const isPlanner = step?.step?.case === 'plannerResponse' || step?.type === 15 || step?.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
+        if (!isPlanner || model.statusOf(step) !== 'done') return false;
+        if (step.error || step.attachments?.length || value?.media?.length || value?.citations?.length || step.citations?.length) return false;
+        const hasText = Boolean(value?.response?.trim?.() || value?.modifiedResponse?.trim?.());
+        if (!hasText) {
+          return (turn.startIndex == null || (index != null && index > turn.startIndex)) &&
+            (turn.answerIndex == null || index !== turn.answerIndex);
+        }
+        return turn.startIndex != null && index != null && index > turn.startIndex &&
+          (turn.running ? (turn.lastIndex != null && index < turn.lastIndex) : (turn.answerIndex != null && index < turn.answerIndex));
       };
-      if (!Array.isArray(groups) || !groups.length || !groups.every(item => item?.type === 'step' ? safeStep(item.step) || workNarration(item.step) :
-        item?.type === 'toolGroupCollapsible' ? safeSteps(item.steps) : item?.type === 'thinkingIndicator' && !item.stepHasNonThinkingContent)) return null;
+      const settledWorkTool = step => {
+        const index = model.indexOfStep(step);
+        if (index == null || !turn.toolSteps?.has(index)) return false;
+        if (turn.startIndex != null && index <= turn.startIndex) return false;
+        if (model.statusOf(step) !== 'done') return false;
+        const value = step?.step?.value ?? step?.codeAction;
+        if (step?.attachments?.length || value?.media?.length || value?.result?.media?.length) return false;
+        const toolName = String(step?.metadata?.toolCall?.name || '').toLowerCase();
+        if (/^(?:open_artifact|notify_user)$/.test(toolName)) return false;
+        return true;
+      };
+      const workItemStep = step => safeStep(step) || workNarration(step) || settledWorkTool(step);
+      const safeThinkingItem = item => {
+        if (!item.stepHasNonThinkingContent) return true;
+        if (item.step && workNarration(item.step)) return true;
+        const idx = model.indexOfStep(item.step) ??
+          model.indexOfStep(item.steps?.[0]) ??
+          (Number.isSafeInteger(item.stepIndex) ? item.stepIndex :
+            Number.isSafeInteger(item.originalIndex) ? item.originalIndex :
+            Number.isSafeInteger(item.index) ? item.index : null);
+        return idx != null && (Boolean(turn.narrationSteps?.has(idx)) ||
+          (!turn.running && turn.startIndex != null && turn.answerIndex != null && idx > turn.startIndex && idx < turn.answerIndex));
+      };
+      const settledPlanItem = item => !turn.running && /^(?:stepPlan|step_plan|plan|checklist|taskList|task_list)$/i.test(String(item?.type || ''));
+      if (!Array.isArray(groups) || !groups.length || !groups.every(item => item?.type === 'step' ? workItemStep(item.step) :
+        item?.type === 'toolGroupCollapsible' ? Array.isArray(item.steps) && item.steps.length > 0 && item.steps.every(workItemStep) :
+        item?.type === 'thinkingIndicator' ? safeThinkingItem(item) :
+        settledPlanItem(item))) return null;
     } else {
       const props = nativeProps(button, p => Array.isArray(p.steps) && typeof p.isRunning === 'boolean');
       if (!safeSteps(props?.steps)) {
@@ -6846,7 +8915,7 @@ const agTurnActivityModel = (() => {
     }
     if (partial && !hasFoldableRowInBody()) return null;
     // A plan chip or expanded native checklist can be a sibling of the work body.
-    const standalone = !partial && shell === header && !disclosure.trailing && !disclosure.belowTrigger && !hasControl(shell);
+    const standalone = !partial && shell === header && !disclosure.trailing && !disclosure.belowTrigger && !hasBlockingControl(shell, turn);
     const visible = disclosure.triggerVisible !== false && !button.hidden && !button.classList.contains('hidden');
     if (!visible && !body) return null;
     return { button, shell, body, standalone, partial, visible };
@@ -6855,7 +8924,16 @@ const agTurnActivityModel = (() => {
   function rowsFor(steps, turn) {
     return steps.filter(row => {
       const index = Number(row.getAttribute('data-step-index'));
-      if (!row.getAttribute('data-step-index')?.trim() || !turn.activity.has(index) || hasControl(row) || row.querySelector(DISCLOSURES)) return false;
+      if (!row.getAttribute('data-step-index')?.trim() || hasControl(row) || row.querySelector(DISCLOSURES)) return false;
+      const inActivity = turn.activity.has(index);
+      const inNarration = Boolean(turn.narrationSteps?.has(index));
+      if (!inActivity && !inNarration) return false;
+      if (inNarration && !inActivity) {
+        const hasNonDecorativeImg = [...row.querySelectorAll('img')].some(img =>
+          !img.closest(UI) && !img.closest(AUX) &&
+          !isDecorativeOrIconImage(img, img.currentSrc || img.getAttribute('src') || img.src || ''));
+        if (hasNonDecorativeImg) return false;
+      }
       const ancestor = row.parentElement?.closest('div[data-step-index]');
       return !ancestor || ancestor.getAttribute('data-step-index') !== row.getAttribute('data-step-index');
     });
@@ -6873,12 +8951,17 @@ const agTurnActivityModel = (() => {
       (!window.__ag_runtime_ui_lang && ctx?.config?.installedLocale === 'en');
   }
 
-  function elapsed(ms) {
+  function elapsed(ms, english) {
     const seconds = Math.max(0, Math.floor(ms / 1000));
-    if (seconds < 1) return '<1s';
-    if (seconds < 60) return `${seconds}s`;
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-    return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`;
+    if (seconds < 1) return '';
+    if (english) {
+      if (seconds < 60) return `${seconds}s`;
+      if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+      return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`;
+    }
+    if (seconds < 60) return `${seconds}秒`;
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+    return `${Math.floor(seconds / 3600)}小时${Math.floor(seconds % 3600 / 60)}分${seconds % 60}秒`;
   }
 
   function closeLightbox() {
@@ -7159,7 +9242,7 @@ const agTurnActivityModel = (() => {
     let best = '';
     for (let i = nodes.length - 1; i >= 0; i--) {
       const el = nodes[i];
-      if (!el || el.closest?.('[data-ag-turn-activity-bar], [data-ag-turn-activity-ui], [data-ag-turn-activity-spotlights]')) continue;
+      if (!el || el.closest?.('[data-ag-turn-activity-bar], [data-ag-turn-activity-ui], [data-ag-turn-activity-spotlights], [data-testid="step-plan"], [data-testid="step-plan-chip"]')) continue;
       const raw = String(el.getAttribute?.('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
       if (!raw || raw.length > 140) continue;
       if (/^(?:thinking|thought|正在思考|已思考|思考|正在处理|working)/i.test(raw)) continue;
@@ -7169,7 +9252,17 @@ const agTurnActivityModel = (() => {
         .replace(/\s*[›>]\s*$/, '')
         .trim();
       if (!cleaned) continue;
-      if (/^(?:正在|running|reading|editing|searching|calling|using)/i.test(cleaned)) {
+      const enProgressive = cleaned.match(/^(Running|Reading|Editing|Searching|Calling|Using)\s+(.+)$/i);
+      if (enProgressive) {
+        if (!english) {
+          const zhVerbs = { running: '正在运行', reading: '正在读取', editing: '正在编辑', searching: '正在搜索', calling: '正在调用', using: '正在使用' };
+          best = `${zhVerbs[enProgressive[1].toLowerCase()] || '正在处理'} ${enProgressive[2]}`;
+        } else {
+          best = cleaned;
+        }
+        break;
+      }
+      if (/^正在/.test(cleaned)) {
         best = cleaned;
         break;
       }
@@ -7194,7 +9287,26 @@ const agTurnActivityModel = (() => {
     return best;
   }
 
-  function liveCaption(response, turn, english) {
+  function nativeEphemeralCaption(response) {
+    let best = '';
+    for (const el of ownSteps(response, NATIVE_STATUS)) {
+      if (hasControl(el)) continue;
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || PENDING_WORKING_RE.test(text) || THINKING_CAPTION_RE.test(text)) continue;
+      best = text.slice(0, 140);
+    }
+    return best;
+  }
+
+  function hasLiveDomThinking(response) {
+    return ownSteps(response, `${NATIVE_STATUS}, ${THINKING_INDICATOR}, [data-testid="thinking-block"]`).some(el => {
+      if (hasControl(el)) return false;
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      return THINKING_CAPTION_RE.test(text);
+    });
+  }
+
+  function liveCaption(response, turn, english, { ephemeralText = '', liveThinking = false } = {}) {
     let caption = '';
     // 1. Confirmed phase phrase scoped to this turn and current phase.
     if (turn.phase?.text) {
@@ -7214,8 +9326,14 @@ const agTurnActivityModel = (() => {
       const domStep = domConcreteStepCaption(response, english);
       if (domStep) {
         caption = domStep;
+      } else if (turn.current?.kind && turn.current.kind !== 'other') {
+        caption = actionLabel(turn.current, english);
+      } else if (ephemeralText) {
+        caption = ephemeralText;
       } else if (turn.current?.kind) {
         caption = actionLabel(turn.current, english);
+      } else if (turn.thinking || liveThinking) {
+        caption = english ? 'Thinking' : '思考';
       } else if (turn.latest?.kind) {
         caption = actionLabel(turn.latest, english);
       } else {
@@ -7293,7 +9411,30 @@ const agTurnActivityModel = (() => {
     if (el.hidden !== !value) el.hidden = !value;
   }
 
-  function placeSummary(response, bar, spotlights, groups) {
+  function directChildOf(ancestor, el) {
+    let cur = el;
+    while (cur && cur.parentElement !== ancestor) cur = cur.parentElement;
+    return cur || null;
+  }
+
+  function findStepHost(response, groups, steps, planEl) {
+    const explicit = ownSteps(response, '[data-step-list]')[0];
+    if (explicit) return explicit;
+    const items = [planEl, ...groups.map(g => g.shell), ...steps].filter(el => el && el.isConnected && response.contains(el));
+    if (items.length >= 2) {
+      let lca = items[0].parentElement;
+      while (lca && lca !== response && !items.every(el => lca.contains(el))) {
+        lca = lca.parentElement;
+      }
+      if (lca && response.contains(lca)) return lca;
+    }
+    if (items.length === 1 && items[0].parentElement && response.contains(items[0].parentElement)) {
+      return items[0].parentElement;
+    }
+    return ownSteps(response, '[data-step-rows]')[0] || response;
+  }
+
+  function placeSummary(response, bar, spotlights, groups, host = findStepHost(response, groups, [], null)) {
     const visibleControl = selector => ownSteps(response, selector)
       .find(el => !el.closest('[role="dialog"]') && !el.closest(`[${FOLD}]`) && el.getClientRects().length > 0);
     const plan = visibleControl('[data-testid="step-plan"]');
@@ -7301,35 +9442,27 @@ const agTurnActivityModel = (() => {
     const chipHeader = chip
       ? groups.find(g => g.button.parentElement !== g.shell && g.button.parentElement?.contains(chip))?.button.parentElement
       : null;
-    const anchor = plan || chipHeader || chip;
+    const trailingAnchor = (plan && groups.some(g => g.shell === plan.parentElement || g.shell.contains(plan)) ? plan : null) || chipHeader || chip;
     const focused = bar.contains(document.activeElement)
       ? document.activeElement
       : (spotlights?.contains(document.activeElement) ? document.activeElement : null);
-    if (anchor) {
-      if (anchor.nextElementSibling !== bar) {
-        anchor.after(bar);
+    if (trailingAnchor) {
+      if (trailingAnchor.nextElementSibling !== bar) {
+        trailingAnchor.after(bar);
         focused?.focus?.({ preventScroll: true });
       }
-    } else {
-      const host = ownSteps(response, '[data-step-list]')[0] || ownSteps(response, '[data-step-rows]')[0] || response;
-      if (host.firstElementChild !== bar) {
-        host.prepend(bar);
-        focused?.focus?.({ preventScroll: true });
-      }
+    } else if (bar.parentElement !== host) {
+      host.prepend(bar);
+      focused?.focus?.({ preventScroll: true });
     }
     if (spotlights && bar.nextElementSibling !== spotlights) {
       bar.after(spotlights);
       focused?.focus?.({ preventScroll: true });
     }
+    return host;
   }
 
-  function ensureSummary(response, key, groups) {
-    let record = summaries.get(response);
-    if (record?.key === key && record.bar.isConnected) {
-      placeSummary(response, record.bar, record.spotlights, groups);
-      return record;
-    }
-    if (record) removeSummary(response, record);
+  function createBarElements() {
     const bar = document.createElement('div');
     bar.setAttribute('data-ag-turn-activity-bar', '');
     const button = document.createElement('button');
@@ -7350,6 +9483,10 @@ const agTurnActivityModel = (() => {
     const status = make('span', 'status');
     status.setAttribute('aria-hidden', 'true');
     status.append(make('span', 'dot'));
+    const mark = make('span', 'mark');
+    mark.setAttribute('data-cds', 'WorkingMark');
+    mark.setAttribute('aria-hidden', 'true');
+    mark.hidden = true;
     if (typeof document.createElementNS === 'function') {
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
@@ -7370,19 +9507,34 @@ const agTurnActivityModel = (() => {
       svg.append(box, check);
       status.append(svg);
     }
-    button.append(caption, age, added, removed, icon, status);
+    button.append(caption, age, added, removed, icon, status, mark);
     const thumbs = make('div', 'thumbs');
     thumbs.hidden = true;
     bar.append(button, thumbs);
+    return { bar, button, caption, age, added, removed, icon, status, mark, thumbs };
+  }
+
+  function ensureSummary(response, key, groups, host) {
+    let record = summaries.get(response);
+    if (record?.key === key && record.bar.isConnected) {
+      placeSummary(response, record.bar, record.spotlights, groups, host);
+      return record;
+    }
+    if (record) removeSummary(response, record);
+    const { bar, button, thumbs, caption, age, added, removed, icon, mark } = createBarElements();
     const spotlights = document.createElement('div');
     spotlights.setAttribute('data-ag-turn-activity-spotlights', '');
     spotlights.hidden = true;
-    record = { key, bar, spotlights, button, thumbs, caption, age, added, removed, images: [], thumbSig: '', spotlightSig: '', attempted: new WeakSet(),
-      marks: new Map(), outputToggles: new Map(), scrollListeners: new Map(), resize: null };
+    const phases = document.createElement('div');
+    phases.setAttribute('data-ag-turn-activity-phases', '');
+    phases.hidden = true;
+    record = { key, bar, spotlights, phases, button, thumbs, caption, age, added, removed, icon, mark, dots: null, images: [], thumbSig: '', spotlightSig: '', phasesSig: '', attempted: new WeakSet(),
+      marks: new Map(), scrollListeners: new Map(), resize: null };
     // The native checklist sometimes sits inside the detail body. Preserve it rather than moving React nodes.
-    placeSummary(response, bar, spotlights, groups);
+    placeSummary(response, bar, spotlights, groups, host);
     summaries.set(response, record);
     button.addEventListener('click', () => {
+      if (button.getAttribute('data-ag-turn-pending') === '1' || icon.hidden) return;
       const open = !preferences.get(key);
       preferences.set(key, open);
       if (preferences.size > 180) preferences.delete(preferences.keys().next().value);
@@ -7470,12 +9622,10 @@ const agTurnActivityModel = (() => {
     return filtered.filter(el => !filtered.some(other => other !== el && el.contains(other)));
   }
 
-  function syncRowOutputs(row, mark, desired, english, activeToggleRows, activeOverflowEls, entry) {
-    const { outputToggles, scrollListeners } = entry;
+  function syncRowOutputs(row, mark, desired, activeOverflowEls, entry) {
+    const { scrollListeners } = entry;
     const targets = findOutputTargets(row, desired);
-    const expanded = expandedOutputs.has(row);
     const overflowing = targets.filter(isOutputOverflowing);
-    if (expanded) mark(row, OUTPUT_EXPANDED);
     for (const el of overflowing) {
       mark(el, OVERFLOW);
       activeOverflowEls.add(el);
@@ -7497,40 +9647,9 @@ const agTurnActivityModel = (() => {
         scrollListeners.set(el, onScroll);
       }
     }
-    if (!overflowing.length && !expanded) return;
-    activeToggleRows.add(row);
-    let toggle = outputToggles.get(row);
-    if (!toggle) {
-      toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'ag-turn-activity-output-toggle';
-      toggle.setAttribute(OUTPUT_TOGGLE, '');
-      toggle.addEventListener('click', ev => {
-        ev.stopPropagation();
-        if (expandedOutputs.has(row)) expandedOutputs.delete(row);
-        else expandedOutputs.add(row);
-        render([row.closest(RESPONSE)]);
-      });
-      outputToggles.set(row, toggle);
-    }
-    const label = expanded ? (english ? 'Collapse' : '收起') : (english ? 'Expand all' : '展开全部');
-    if (toggle.textContent !== label) toggle.textContent = label;
-    setAttr(toggle, 'aria-expanded', String(expanded));
-    const anchor = overflowing[overflowing.length - 1] || targets[targets.length - 1];
-    if (anchor && anchor.parentElement === row) {
-      if (anchor.nextElementSibling !== toggle) anchor.after(toggle);
-    } else if (toggle.parentElement !== row) {
-      row.append(toggle);
-    }
   }
 
-  function pruneOutputs({ outputToggles, scrollListeners }, activeToggleRows, activeOverflowEls) {
-    for (const [row, toggle] of outputToggles) {
-      if (!activeToggleRows?.has(row)) {
-        toggle.remove();
-        outputToggles.delete(row);
-      }
-    }
+  function pruneOutputs({ scrollListeners }, activeOverflowEls) {
     for (const [el, handler] of scrollListeners) {
       if (!activeOverflowEls?.has(el)) {
         el.removeEventListener?.('scroll', handler);
@@ -7542,44 +9661,265 @@ const agTurnActivityModel = (() => {
 
   function removeSummary(response, entry) {
     runningResponses.delete(response);
+    entry.dots?.destroy?.();
+    entry.dots = null;
     entry.resize?.disconnect();
     pruneOutputs(entry);
     applyMarks(entry, new Map());
     entry.bar.remove();
     entry.spotlights.remove();
+    entry.phases.remove();
     summaries.delete(response);
+  }
+
+  function pendingWorkingNodes(response, view, scanLeaves = true) {
+    const matches = [];
+    const seen = new Set();
+    const matchedStatuses = new Set();
+    const excludedLeaf = '[data-testid="user-input-step"], [data-markdown-root], .prose, .markdown, pre, code, button, a, input, textarea, [role="dialog"], [role="alert"], [role="alertdialog"]';
+    const isEligible = (el) => {
+      if (!el || !el.isConnected) return false;
+      const raw = el.textContent || '';
+      if (raw.length > 32) return false;
+      const text = raw.replace(/\s+/g, ' ').trim();
+      if (!PENDING_WORKING_RE.test(text)) return false;
+      if (el.closest(AUX) || el.closest(UI) || el.closest(excludedLeaf)) return false;
+      return Boolean(el.closest(`[${FOLD}]`) || el.getClientRects().length > 0);
+    };
+    const pushTarget = (target) => {
+      if (!target || seen.has(target)) return;
+      seen.add(target);
+      matches.push(target);
+    };
+    for (const el of ownSteps(response, `${NATIVE_STATUS}, ${THINKING_INDICATOR}`)) {
+      if (!isEligible(el)) continue;
+      matchedStatuses.add(el);
+      pushTarget(el);
+    }
+    if (view) {
+      for (const el of view.querySelectorAll(`${NATIVE_STATUS}, ${THINKING_INDICATOR}`)) {
+        const owner = el.closest(RESPONSE);
+        if (owner && owner !== response) continue;
+        if (matchedStatuses.has(el) || !isEligible(el)) continue;
+        matchedStatuses.add(el);
+        pushTarget(el);
+      }
+    }
+    if (scanLeaves) {
+      const roots = [response];
+      let sib = response.nextElementSibling;
+      for (let i = 0; i < 2 && sib; i++, sib = sib.nextElementSibling) {
+        if (!sib.matches?.(`${RESPONSE}, [data-testid="user-input-step"]`)) roots.push(sib);
+      }
+      for (const root of roots) {
+        for (const leaf of root.querySelectorAll('span, div, p')) {
+          if (leaf.children.length > 0) continue;
+          const statusAncestor = leaf.closest(`${NATIVE_STATUS}, ${THINKING_INDICATOR}`);
+          if (statusAncestor && matchedStatuses.has(statusAncestor)) continue;
+          if (!isEligible(leaf)) continue;
+          let target = leaf;
+          const parent = leaf.parentElement;
+          if (parent && parent !== view && !parent.matches?.(`${VIEW}, ${RESPONSE}, [data-step-list], [data-step-rows]`) &&
+              parent.children.length === 1 && !parent.closest(excludedLeaf) &&
+              PENDING_WORKING_RE.test((parent.textContent || '').replace(/\s+/g, ' ').trim())) {
+            target = parent;
+          }
+          pushTarget(target);
+        }
+      }
+    }
+    return matches;
+  }
+
+  function thinkingBlocksFor(response, rows) {
+    const blocks = ownSteps(response, '[data-testid="thinking-block"]').filter(el =>
+      !hasControl(el) && !rows.some(r => r === el || r.contains(el)));
+    const out = [...blocks];
+    const seen = new Set(out);
+    for (const btn of ownSteps(response, 'button[aria-expanded]')) {
+      if (btn.matches?.(DISCLOSURES) || btn.closest?.(DISCLOSURES) || hasControl(btn)) continue;
+      if (rows.some(r => r === btn || r.contains(btn)) || blocks.some(b => b === btn || b.contains(btn))) continue;
+      const text = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!THINKING_BUTTON_RE.test(text)) continue;
+      let target = btn;
+      const parent = btn.parentElement;
+      if (parent && parent !== response && !parent.matches?.('[data-step-list], [data-step-rows], div[data-step-index]') &&
+          !hasControl(parent) && !parent.querySelector?.('[data-markdown-root], .prose') &&
+          !rows.some(r => r === parent || parent.contains(r))) {
+        target = parent;
+      }
+      if (!seen.has(target)) {
+        seen.add(target);
+        out.push(target);
+      }
+    }
+    return out;
+  }
+
+  function syncPhases(entry, host, turn, english) {
+    const show = Boolean(turn.running && Array.isArray(turn.phaseLogs) && turn.phaseLogs.length > 0);
+    if (!show) {
+      if (!entry.phases.hidden || entry.phasesSig !== '') {
+        entry.phasesSig = '';
+        while (entry.phases.firstElementChild) entry.phases.firstElementChild.remove();
+        entry.phases.hidden = true;
+      }
+      return;
+    }
+    if (entry.phases.parentElement !== host) host.append(entry.phases);
+    const items = [];
+    for (const seg of turn.phaseLogs) {
+      if (seg.type === 'summary') {
+        const text = finishedCaption(seg, english, null);
+        if (text) items.push({ cls: 'ag-turn-activity-phase-summary', text });
+      } else if (seg.type === 'prose' && seg.text) {
+        items.push({ cls: 'ag-turn-activity-phase-prose', text: seg.text });
+      }
+    }
+    const sig = `${english}|${items.map(i => `${i.cls}:${i.text}`).join('\n')}`;
+    if (entry.phasesSig === sig) return;
+    entry.phasesSig = sig;
+    while (entry.phases.firstElementChild) entry.phases.firstElementChild.remove();
+    entry.phases.hidden = !items.length;
+    for (const item of items) {
+      const node = document.createElement('div');
+      node.className = item.cls;
+      node.textContent = item.text;
+      entry.phases.append(node);
+    }
   }
 
   // A response owns its marks and listeners. Updating one turn must never clear a sibling.
   function renderResponse(response, view, english, hasBlockingAttention) {
     const props = nativeProps(response, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
     const turn = model.describeTurn(props);
-    if (!turn || turn.waiting || !turn.activity.size || (turn.running ? hasBlockingAttention(view) : !turn.hasAnswer) || response.querySelector(TAKEOVER)) return;
+    const ephemeralText = turn?.running ? nativeEphemeralCaption(response) : '';
+    const domThinking = Boolean(turn?.running && hasLiveDomThinking(response));
+    const elapsedMs = turn?.running && Number.isFinite(turn.sentAt) ? Math.max(0, Date.now() - turn.sentAt) : 0;
+    const rawHasRealActivity = Boolean(turn && (turn.current || turn.latest || turn.phase?.text || turn.thinking || domThinking || ephemeralText || [...turn.activity.values()].some(item => item.kind !== 'process')));
+    const pendingTimedOut = Boolean(turn?.running && !turn.waiting && !rawHasRealActivity && elapsedMs >= PENDING_THINK_THRESHOLD_MS);
+    const liveThinking = Boolean(turn?.thinking || domThinking || pendingTimedOut);
+    const hasRealActivity = rawHasRealActivity || pendingTimedOut;
+    const pendingOnly = Boolean(turn?.running && !turn.waiting && !hasRealActivity && !hasBlockingAttention(view) && !response.querySelector(TAKEOVER));
+    const pendingNodes = turn?.running ? pendingWorkingNodes(response, view, true) : [];
+    if (!turn || turn.waiting || (!turn.activity.size && !pendingOnly && !liveThinking && !ephemeralText) || (turn.running ? hasBlockingAttention(view) : !turn.hasAnswer) || response.querySelector(TAKEOVER)) return;
     const key = turnKey(view, turn);
     const open = preferences.get(key) === true;
     const groups = ownSteps(response, DISCLOSURES).map(button => groupFor(button, turn)).filter(Boolean);
     const steps = ownSteps(response, 'div[data-step-index]');
     const rows = rowsFor(steps, turn);
-    const thinking = ownSteps(response, '[data-testid="thinking-block"]').filter(row => !hasControl(row) && !row.closest('div[data-step-index]'));
-    if (!groups.length && !rows.length && !thinking.length) return;
+    const thinking = thinkingBlocksFor(response, rows);
+    if (!pendingOnly && !liveThinking && !ephemeralText && !groups.length && !rows.length && !thinking.length) return;
+    const hasDetails = groups.length > 0 || rows.length > 0 || thinking.length > 0;
     const nativeDiff = turn.running ? null : nativeDiffFor(response, view, turn);
     const patch = nativeDiff?.patch ?? turn.patch;
-    const caption = turn.running ? liveCaption(response, turn, english) : finishedCaption(turn, english, nativeDiff);
-    if (!caption) return;
-    const entry = ensureSummary(response, key, groups);
+    const caption = pendingOnly ? '' : (turn.running ? liveCaption(response, turn, english, { ephemeralText, liveThinking }) : finishedCaption(turn, english, nativeDiff));
+    if (!pendingOnly && !caption) return;
+    const planEl = ownSteps(response, '[data-testid="step-plan"]').find(el => !el.closest('[role="dialog"]') && !el.closest(`[${FOLD}]`)) || null;
+    const host = findStepHost(response, groups, [...steps, ...thinking], planEl);
+    const isNestedInProseStep = el => {
+      const stepRow = el.closest?.('div[data-step-index]');
+      if (!stepRow || stepRow === el || rows.includes(stepRow)) return false;
+      const idx = Number(stepRow.getAttribute('data-step-index'));
+      return Number.isFinite(idx) && !turn.activity.has(idx) && !turn.narrationSteps?.has(idx);
+    };
+    const layoutThinking = thinking.filter(el => !isNestedInProseStep(el));
+    const detailItems = [...groups.map(g => g.shell), ...rows, ...layoutThinking];
+    const planTop = planEl ? directChildOf(host, planEl) : null;
+    const nestedPlan = Boolean(planTop && detailItems.some(d => planTop.contains(d)));
+    let barHost = host;
+    if (nestedPlan) {
+      let cur = planEl.parentElement;
+      while (cur && cur !== host && !detailItems.some(d => cur.contains(d))) cur = cur.parentElement;
+      if (cur && cur !== host) barHost = cur;
+    }
+    const entry = ensureSummary(response, key, groups, barHost);
     const desired = new Map();
     const nativeToOpen = [];
-    const activeToggleRows = new Set();
     const activeOverflowEls = new Set();
     const mark = (el, flag) => {
       let flags = desired.get(el);
       if (!flags) desired.set(el, flags = new Set());
       flags.add(flag);
     };
+    if (nestedPlan) {
+      mark(host, HOST);
+      if (planTop && planTop !== entry.bar && planTop !== entry.spotlights) mark(planTop, PLAN);
+      for (const el of detailItems) {
+        const top = directChildOf(host, el);
+        if (top && top !== entry.bar && top !== entry.spotlights && top !== planTop && !top.matches?.('[data-testid="step-plan"]')) {
+          mark(top, DETAIL);
+        }
+      }
+      if (barHost !== host && entry.bar.parentElement === barHost) {
+        mark(barHost, HOST);
+        const planChild = directChildOf(barHost, planEl);
+        if (planChild && planChild !== entry.bar && planChild !== entry.spotlights) mark(planChild, PLAN);
+        for (const el of [...detailItems, ...ownSteps(barHost, '.bleed-contain')]) {
+          if (!barHost.contains(el)) continue;
+          const child = directChildOf(barHost, el);
+          if (child && child !== entry.bar && child !== entry.spotlights && child !== planChild && !child.matches?.('[data-testid="step-plan"]')) {
+            mark(child, DETAIL);
+          }
+        }
+      }
+    } else if (entry.bar.parentElement === host) {
+      mark(host, HOST);
+      if (planTop && planTop !== entry.bar && planTop !== entry.spotlights) {
+        mark(planTop, PLAN);
+      }
+      for (const el of detailItems) {
+        const top = directChildOf(host, el);
+        if (top && top !== entry.bar && top !== entry.spotlights && top !== planTop && !top.matches?.('[data-testid="step-plan"]')) {
+          mark(top, DETAIL);
+        }
+      }
+    }
+    if (turn.running) {
+      const firstWorkIdx = turn.firstActivityIndex ?? (turn.activity.size ? Math.min(...turn.activity.keys()) : Infinity);
+      const markOpeningIn = (container, excludedPlan) => {
+        for (const stepEl of steps) {
+          if (!container.contains(stepEl)) continue;
+          if (stepEl.closest('[role="dialog"]') || stepEl.closest(`[${FOLD}]`) || stepEl.closest('.bleed-contain')) continue;
+          const idx = Number(stepEl.getAttribute('data-step-index'));
+          if (!Number.isFinite(idx) || idx >= firstWorkIdx) continue;
+          if (turn.activity.has(idx) || turn.narrationSteps?.has(idx) || hasControl(stepEl) || !stepEl.textContent?.trim()) continue;
+          const child = directChildOf(container, stepEl);
+          if (child && child !== entry.bar && child !== entry.spotlights && child !== excludedPlan && !detailItems.some(d => child.contains(d))) {
+            mark(child, PROSE);
+          }
+        }
+      };
+      markOpeningIn(host, planTop);
+      if (barHost !== host) markOpeningIn(barHost, planEl ? directChildOf(barHost, planEl) : null);
+    }
     setAttr(entry.button, 'aria-expanded', String(open));
     setAttr(entry.button, 'data-ag-turn-running', turn.running ? '1' : '0');
+    setAttr(entry.button, 'data-ag-turn-pending', pendingOnly ? '1' : '0');
+    entry.icon.hidden = pendingOnly || !hasDetails;
+    let dotState = turn.running ? (model.dotStateForTurn?.(turn) || 'default') : null;
+    if (dotState === 'default' && liveThinking) dotState = 'think';
+    if (dotState && cornerDotsLib && typeof document.createElementNS === 'function') {
+      if (!entry.dots) {
+        entry.dots = new cornerDotsLib.CornerDots(entry.mark, {
+          state: dotState,
+          size: 16,
+          color: 'currentColor',
+          ariaHidden: true,
+        });
+      } else {
+        entry.dots.setState(dotState);
+        if (!document.hidden) entry.dots.start();
+      }
+      entry.mark.hidden = false;
+      setAttr(entry.mark, 'data-ag-dot-state', dotState);
+    } else {
+      entry.dots?.stop?.();
+      entry.mark.hidden = true;
+      entry.mark.removeAttribute('data-ag-dot-state');
+    }
     field(entry.caption, caption);
-    field(entry.age, turn.running && Number.isFinite(turn.sentAt) ? elapsed(Date.now() - turn.sentAt) : '');
+    field(entry.age, turn.running && Number.isFinite(turn.sentAt) ? elapsed(Date.now() - turn.sentAt, english) : '');
     field(entry.added, !turn.running && patch ? `+${patch.added}` : '');
     field(entry.removed, !turn.running && patch ? `−${patch.removed}` : '');
     const toolSteps = toolStepElements(steps, turn);
@@ -7594,10 +9934,23 @@ const agTurnActivityModel = (() => {
     const spotlitSrcs = syncSpotlights(entry, turn, images, { open, english });
     const visibleSrcs = open && images.length ? visibleToolImageSrcs(toolSteps) : spotlitSrcs;
     syncThumbs(entry, images, { english, visibleSrcs });
+    syncPhases(entry, host, turn, english);
     if (turn.running) {
       runningResponses.add(response);
       for (const native of ownSteps(response, NATIVE_STATUS)) if (!hasControl(native)) mark(native, FOLD);
-    } else runningResponses.delete(response);
+      for (const pending of pendingNodes) if (!hasControl(pending)) mark(pending, FOLD);
+    } else {
+      runningResponses.delete(response);
+      for (const ctrl of ownSteps(response, '[data-testid="step-plan-chip"], [data-testid="step-plan"]')) {
+        mark(ctrl, FOLD);
+        const chipHeader = ctrl.getAttribute?.('data-testid') === 'step-plan-chip'
+          ? groups.find(g => g.button.parentElement !== g.shell && g.button.parentElement?.contains(ctrl))?.button.parentElement
+          : null;
+        if (chipHeader && [...chipHeader.children].every(ch => ch === ctrl || groups.some(g => g.button === ch))) {
+          mark(chipHeader, FOLD);
+        }
+      }
+    }
     for (const { button, shell, body, standalone, partial, visible } of groups) {
       if (!open) {
         if (standalone) mark(shell, FOLD);
@@ -7617,7 +9970,16 @@ const agTurnActivityModel = (() => {
       }
     }
     const detailRows = rows.concat(thinking);
-    for (const row of detailRows) mark(row, open ? ROW : FOLD);
+    for (const row of detailRows) {
+      const stepRow = turn.running ? row.closest?.('div[data-step-index]') : null;
+      const stepIdx = stepRow && stepRow !== row && !rows.includes(stepRow) ? Number(stepRow.getAttribute('data-step-index')) : NaN;
+      const hideInPinnedProse = turn.running && turn.firstActivityIndex != null && Number.isFinite(stepIdx) &&
+        stepIdx < turn.firstActivityIndex && Boolean(stepRow.textContent?.trim()) && isNestedInProseStep(row);
+      mark(row, open && !hideInPinnedProse ? ROW : FOLD);
+      if (open && !hideInPinnedProse && turn.narrationSteps?.has(Number(row.getAttribute('data-step-index')))) {
+        mark(row, NARRATION);
+      }
+    }
     if (open) {
       const listScopes = new Set();
       for (const { button, body } of groups) {
@@ -7644,11 +10006,11 @@ const agTurnActivityModel = (() => {
         if (!listScopes.has(parent)) markPreviewScrolls(row, mark, skipPreview, entry.marks);
       }
       for (const scope of listScopes) markPreviewScrolls(scope, mark, skipPreview, entry.marks);
-      for (const row of detailRows) syncRowOutputs(row, mark, desired, english, activeToggleRows, activeOverflowEls, entry);
+      for (const row of detailRows) syncRowOutputs(row, mark, desired, activeOverflowEls, entry);
     } else if (response.contains(document.activeElement) && [...desired.entries()].some(([el, flags]) => flags.has(FOLD) && el.contains(document.activeElement))) {
       entry.button.focus({ preventScroll: true });
     }
-    pruneOutputs(entry, activeToggleRows, activeOverflowEls);
+    pruneOutputs(entry, activeOverflowEls);
     const containers = [];
     for (const [el, flags] of desired) {
       if (flags.has(CONTAINER)) containers.push(el);
@@ -7679,7 +10041,7 @@ const agTurnActivityModel = (() => {
     }
     if (!targets) {
       attentionNodes = null;
-      targets = new Set(document.querySelectorAll(`${VIEW} ${RESPONSE}`));
+      targets = new Set(document.querySelectorAll(VIEW_RESPONSE));
       for (const [response, entry] of summaries) {
         if (!targets.has(response)) removeSummary(response, entry);
       }
@@ -7697,6 +10059,7 @@ const agTurnActivityModel = (() => {
   function flush() {
     timer = null;
     timerIsRaf = false;
+    sendSettleUntil = 0;
     const targets = fullScan ? null : [...dirtyResponses];
     dirtyResponses.clear();
     fullScan = false;
@@ -7707,6 +10070,19 @@ const agTurnActivityModel = (() => {
     if (disposed || document.hidden) return;
     if (!response) fullScan = true;
     else if (!fullScan) dirtyResponses.add(response);
+    const settleDelay = sendSettleUntil > 0 ? sendSettleUntil - Date.now() : 0;
+    if (settleDelay > 0) {
+      if (timer != null && timerIsRaf) {
+        if (typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(timer);
+        timer = null;
+        timerIsRaf = false;
+      }
+      if (timer == null) {
+        timerIsRaf = false;
+        timer = window.setTimeout(flush, settleDelay);
+      }
+      return;
+    }
     if (timer != null) return;
     timerIsRaf = typeof window.requestAnimationFrame === 'function';
     timer = timerIsRaf ? window.requestAnimationFrame(flush) : window.setTimeout(flush, 16);
@@ -7737,12 +10113,52 @@ const agTurnActivityModel = (() => {
         }
         if (!changed || !view) continue;
       }
-      if (!response) return schedule();
+      if (!response) {
+        if (record.type === 'childList' && view) {
+          let hasRemovedResponse = false;
+          for (const node of record.removedNodes) {
+            if (node.nodeType === 1 && !node.matches(UI) && (node.matches(RESPONSE) || (node.firstElementChild && node.querySelector(RESPONSE)))) {
+              hasRemovedResponse = true;
+              break;
+            }
+          }
+          if (hasRemovedResponse) return schedule();
+          let scheduledAny = false;
+          for (const node of record.addedNodes) {
+            if (node.nodeType !== 1 || node.matches(UI)) continue;
+            if (node.matches('[data-testid="user-input-step"]') || (node.firstElementChild && node.querySelector('[data-testid="user-input-step"]'))) {
+              sendSettleUntil = Date.now() + 220;
+            }
+            if (node.matches(RESPONSE)) {
+              schedule(node);
+              scheduledAny = true;
+            } else if (node.firstElementChild) {
+              for (const r of node.querySelectorAll(RESPONSE)) {
+                schedule(r);
+                scheduledAny = true;
+              }
+            }
+          }
+          if (scheduledAny) {
+            for (const r of runningResponses) schedule(r);
+            continue;
+          }
+          continue;
+        }
+        return schedule();
+      }
       schedule(response);
     }
   }
 
-  function onVisibilityChange() { schedule(); }
+  function onVisibilityChange() {
+    for (const entry of summaries.values()) {
+      if (!entry.dots) continue;
+      if (document.hidden) entry.dots.stop();
+      else if (!entry.mark.hidden) entry.dots.start();
+    }
+    schedule();
+  }
 
   function resetRowScrollTop(row) {
     if (!row || !row.isConnected) return;
@@ -7825,6 +10241,7 @@ const agTurnActivityModel = (() => {
       else window.clearTimeout(timer);
       timer = null;
     }
+    sendSettleUntil = 0;
     clearRevealTimers();
     window.clearInterval(tick);
     document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -7842,7 +10259,11 @@ const agTurnActivityModel = (() => {
     preferences.clear();
   });
   render();
-})(typeof ctx !== 'undefined' ? ctx : undefined, typeof agTurnActivityModel !== 'undefined' ? agTurnActivityModel : null);
+})(
+  typeof ctx !== 'undefined' ? ctx : undefined,
+  typeof agTurnActivityModel !== 'undefined' ? agTurnActivityModel : null,
+  typeof agCornerDots !== 'undefined' ? agCornerDots : null
+);
 /* __AG_PLUGIN_TURN_ACTIVITY_END__ */
 
 /* __AG_PLUGIN_CLAUDE_MOTION_START__ */
@@ -8236,6 +10657,583 @@ const agTurnActivityModel = (() => {
 })(typeof ctx !== 'undefined' ? ctx : undefined);
 /* __AG_PLUGIN_CLAUDE_MOTION_END__ */
 
+/* __AG_PLUGIN_CLAUDE_MICRO_START__ */
+((ctx) => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (window.top !== window || window.location?.protocol === 'plugin:') return;
+  if (ctx?.config?.enabled === false) return;
+
+  if (typeof window.__ag_teardown_claude_micro_fn === 'function') {
+    try { window.__ag_teardown_claude_micro_fn(); } catch {}
+  }
+  if (ctx?.modules?.claudeMicro === false || ctx?.config?.userModules?.claudeMicro === false) return;
+
+  const VIEW_SELECTOR = '[data-testid="conversation-view"], [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
+  const USER_SELECTOR = '[data-testid="user-input-step"]';
+  const RESPONSE_SELECTOR = '[data-testid="agent-response"]';
+  const CAPTION_SELECTOR = '[data-ag-turn-caption]';
+  const EXCLUDED_ACTION_ANCESTORS = '[role="dialog"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid="step-plan"], [data-testid="step-plan-chip"], [data-ag-turn-activity-bar]';
+  const SIDEBAR_ROOT_SELECTOR = '[data-testid="conversation-list-sidebar"]';
+  const SIDEBAR_ROW_SELECTOR = '[data-testid="conversation-row-sidebar"], .agy-sidebar-row';
+  const SIDEBAR_SHOW_MORE_RE = /^(?:查看全部|显示全部|展开全部|收起|show\s+(?:all|more|less)|see\s+(?:all|more|less))/i;
+  const RELATIVE_TIME_RE = /^(?:now|just\s*now|today|yesterday|刚刚|今天|昨天|\d+\s*(?:s|sec|secs|m|min|mins|h|hr|hrs|d|w|wk|wks|mo|mos|y|yr|yrs)(?:\s*ago)?|\d+\s*(?:秒|分钟?|小时|时|天|周|个月|月|年)(?:前)?)$/i;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  const rawSub = (typeof ctx?.config?.claudeMicro === 'object' && ctx.config.claudeMicro) ||
+    (typeof ctx?.modules?.claudeMicro === 'object' && ctx.modules.claudeMicro) ||
+    {};
+  const flags = {
+    captionRoll: rawSub.captionRoll !== false,
+    buttonSpring: rawSub.buttonSpring !== false,
+    userBubbleEnter: rawSub.userBubbleEnter === true,
+    chipAndStepEnter: rawSub.chipAndStepEnter !== false,
+    actionRevealAndResolve: rawSub.actionRevealAndResolve !== false,
+    hideSidebarTime: rawSub.hideSidebarTime !== false,
+    flushSidebarIndent: rawSub.flushSidebarIndent !== false,
+  };
+
+  const FLAG_ATTRS = [
+    ['data-ag-micro-caption-roll', flags.captionRoll],
+    ['data-ag-micro-btn-spring', flags.buttonSpring],
+    ['data-ag-micro-user-enter', flags.userBubbleEnter],
+    ['data-ag-micro-chip-enter', flags.chipAndStepEnter],
+    ['data-ag-micro-action-reveal', flags.actionRevealAndResolve],
+    ['data-ag-micro-hide-sidebar-time', flags.hideSidebarTime],
+    ['data-ag-micro-flush-sidebar', flags.flushSidebarIndent],
+  ];
+
+  const docEl = document.documentElement;
+  for (const [attr, enabled] of FLAG_ATTRS) {
+    if (enabled) docEl.setAttribute(attr, '1');
+    else docEl.removeAttribute(attr);
+  }
+
+  const captionState = new WeakMap();
+  const captionObservers = new Map();
+  const seenUserSteps = new WeakSet();
+  const scannedAnchors = new WeakSet();
+  const viewState = new WeakMap();
+  const userEnterTimers = new Map();
+  const resolveTimers = new Map();
+  const markedActionNodes = new Set();
+  const markedHosts = new Set();
+  const markedSidebarTimes = new Set();
+  const markedSidebarFlush = new Set();
+  const markedSidebarFlushRows = new Set();
+  const markedSidebarRoots = new Set();
+  let scanTimer = 0;
+  let rafHandle = 0;
+  let deferActionScanUntil = 0;
+  let deferredActionTimer = 0;
+  const bootSuppressUntil = Date.now() + 700;
+
+  function prefersReducedMotion() {
+    return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  }
+
+  function isVisible(el) {
+    if (!el || !el.isConnected || el.hidden) return false;
+    return typeof el.getClientRects !== 'function' || el.getClientRects().length > 0;
+  }
+
+  function scheduleDomWrite(fn) {
+    if (typeof window.requestAnimationFrame === 'function') {
+      return window.requestAnimationFrame(fn);
+    }
+    fn();
+    return 0;
+  }
+
+  function clearCaptionRoll(el) {
+    const state = captionState.get(el);
+    if (state?.timer) {
+      window.clearTimeout(state.timer);
+      state.timer = 0;
+    }
+    el.classList?.remove('cds-micro-roll', 'cds-micro-roll-a', 'cds-micro-roll-b');
+    el.removeAttribute?.('data-cds-roll-from');
+  }
+
+  function syncCaptionElement(el) {
+    if (!flags.captionRoll || !el || !el.isConnected || document.hidden || prefersReducedMotion()) return;
+    const text = (el.textContent || '').trim();
+    const running = el.closest?.('[data-ag-turn-running="1"]');
+    const prev = captionState.get(el);
+    if (!prev) {
+      captionState.set(el, { text, timer: 0, phase: false });
+      return;
+    }
+    if (!running || !text || text === prev.text) {
+      prev.text = text;
+      return;
+    }
+    const oldText = prev.text;
+    prev.text = text;
+    if (!oldText) return;
+    if (prev.timer) window.clearTimeout(prev.timer);
+    prev.phase = !prev.phase;
+    const activeCls = prev.phase ? 'cds-micro-roll-a' : 'cds-micro-roll-b';
+    const inactiveCls = prev.phase ? 'cds-micro-roll-b' : 'cds-micro-roll-a';
+    el.classList?.remove(inactiveCls);
+    el.setAttribute('data-cds-roll-from', oldText);
+    el.classList?.add('cds-micro-roll', activeCls);
+    prev.timer = window.setTimeout(() => {
+      prev.timer = 0;
+      if (el.isConnected) {
+        el.classList?.remove('cds-micro-roll', 'cds-micro-roll-a', 'cds-micro-roll-b');
+        el.removeAttribute('data-cds-roll-from');
+      }
+    }, 220);
+  }
+
+  function bindCaptionObservers() {
+    if (!flags.captionRoll) return;
+    for (const [el, obs] of captionObservers) {
+      if (!el.isConnected) {
+        obs.disconnect();
+        captionObservers.delete(el);
+      }
+    }
+    document.querySelectorAll(CAPTION_SELECTOR).forEach((el) => {
+      if (!el.isConnected) return;
+      syncCaptionElement(el);
+      if (!captionObservers.has(el)) {
+        const obs = new MutationObserver(() => syncCaptionElement(el));
+        obs.observe(el, { characterData: true, childList: true, subtree: true });
+        captionObservers.set(el, obs);
+      }
+    });
+  }
+
+  function resolveUserBubbleTarget(stepEl) {
+    if (!stepEl || typeof stepEl.querySelectorAll !== 'function') return stepEl;
+    const candidates = stepEl.querySelectorAll('[class*="rounded"]');
+    for (const el of candidates) {
+      if (!el || !el.isConnected || el === stepEl) continue;
+      if (el.closest?.('button, svg, [role="button"]')) continue;
+      if ((el.textContent || '').trim() || el.querySelector?.('img, pre, p, span')) {
+        return el;
+      }
+    }
+    return stepEl;
+  }
+
+  function syncUserEntrances(initial = false) {
+    if (!flags.userBubbleEnter) return;
+    const nowMs = Date.now();
+    document.querySelectorAll(VIEW_SELECTOR).forEach((v) => {
+      const cid = v.getAttribute?.('data-cascade-id') || null;
+      let st = viewState.get(v);
+      if (!st) {
+        st = { cascadeId: cid, suppressUntil: nowMs + 700 };
+        viewState.set(v, st);
+      } else if (cid && cid !== st.cascadeId) {
+        st.cascadeId = cid;
+        st.suppressUntil = nowMs + 700;
+      }
+    });
+    const baseSuppress = initial || nowMs < bootSuppressUntil || document.hidden || prefersReducedMotion();
+    document.querySelectorAll(USER_SELECTOR).forEach((el) => {
+      if (seenUserSteps.has(el)) return;
+      seenUserSteps.add(el);
+      const ownerView = el.closest?.(VIEW_SELECTOR);
+      const viewSuppress = ownerView ? nowMs < (viewState.get(ownerView)?.suppressUntil || 0) : false;
+      if (baseSuppress || viewSuppress) return;
+      deferActionScanUntil = Date.now() + 520;
+      const target = resolveUserBubbleTarget(el);
+      target.setAttribute('data-cds-um-enter', 'pending');
+      const prevEntry = userEnterTimers.get(target);
+      if (prevEntry) {
+        if (prevEntry.raf && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(prevEntry.raf);
+        if (prevEntry.timer) window.clearTimeout(prevEntry.timer);
+      }
+      const entry = { raf: 0, timer: 0 };
+      const startMotion = () => {
+        entry.raf = 0;
+        entry.timer = 0;
+        if (!target.isConnected) return;
+        target.setAttribute('data-cds-um-enter', '1');
+        entry.timer = window.setTimeout(() => {
+          userEnterTimers.delete(target);
+          if (target.isConnected) target.removeAttribute('data-cds-um-enter');
+        }, 280);
+      };
+      entry.timer = window.setTimeout(startMotion, 180);
+      userEnterTimers.set(target, entry);
+    });
+  }
+
+  function isActionButton(btn) {
+    if (!btn || btn.tagName?.toLowerCase?.() !== 'button' || !isVisible(btn)) return false;
+    if (btn.closest?.(EXCLUDED_ACTION_ANCESTORS)) return false;
+    return Boolean(btn.querySelector?.('svg') || btn.getAttribute?.('aria-label') || btn.getAttribute?.('title'));
+  }
+
+  function findActionRow(container) {
+    if (!container || !isVisible(container) || container.matches?.(EXCLUDED_ACTION_ANCESTORS)) return null;
+    const buttons = [...container.querySelectorAll('button')].filter(isActionButton);
+    if (buttons.length < 2 || buttons.length > 8) return null;
+    const candidates = [container, ...container.querySelectorAll('div, footer')].filter((el) => {
+      if (el.matches?.(EXCLUDED_ACTION_ANCESTORS) || !isVisible(el)) return false;
+      return buttons.every((btn) => el.contains(btn));
+    });
+    return candidates[candidates.length - 1] || null;
+  }
+
+  function syncActionRows() {
+    if (!flags.actionRevealAndResolve) return;
+    const nowMs = Date.now();
+    if (nowMs < deferActionScanUntil) {
+      if (!deferredActionTimer) {
+        deferredActionTimer = window.setTimeout(() => {
+          deferredActionTimer = 0;
+          if (!document.hidden) syncActionRows();
+        }, Math.max(40, deferActionScanUntil - nowMs + 20));
+      }
+      return;
+    }
+    document.querySelectorAll(`${RESPONSE_SELECTOR}, ${USER_SELECTOR}`).forEach((anchor) => {
+      if (scannedAnchors.has(anchor)) return;
+      let sib = anchor.nextElementSibling;
+      for (let steps = 0; sib && steps < 4; sib = sib.nextElementSibling, steps++) {
+        if (sib.matches?.(`${USER_SELECTOR}, ${RESPONSE_SELECTOR}`)) break;
+        const row = findActionRow(sib);
+        if (!row) continue;
+        scannedAnchors.add(anchor);
+        if (!row.hasAttribute('data-cds-action-row')) {
+          row.setAttribute('data-cds-action-row', '1');
+          markedActionNodes.add(row);
+        }
+        const host = anchor.parentElement;
+        if (host && !host.hasAttribute('data-cds-action-host')) {
+          host.setAttribute('data-cds-action-host', '1');
+          markedHosts.add(host);
+        }
+        break;
+      }
+    });
+  }
+
+  function clearResolve(btn) {
+    const entry = resolveTimers.get(btn);
+    if (entry) {
+      window.clearTimeout(entry.timer);
+      entry.overlay?.remove?.();
+      resolveTimers.delete(btn);
+    }
+    btn.removeAttribute?.('data-cds-resolving');
+  }
+
+  function mountResolveCheckmark(btn) {
+    if (!btn || !btn.isConnected || typeof document.createElementNS !== 'function') return;
+    clearResolve(btn);
+    btn.setAttribute('data-cds-resolving', '1');
+    const overlay = document.createElement('span');
+    overlay.className = 'cds-micro-resolve-overlay';
+    overlay.setAttribute('aria-hidden', 'true');
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('class', 'cds-micro-resolve-rect');
+    rect.setAttribute('x', '1.5');
+    rect.setAttribute('y', '1.5');
+    rect.setAttribute('width', '13');
+    rect.setAttribute('height', '13');
+    rect.setAttribute('rx', '3.5');
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('class', 'cds-micro-resolve-check');
+    path.setAttribute('d', 'M4.5 8.3l2.3 2.3 4.7-5');
+    svg.appendChild(rect);
+    svg.appendChild(path);
+    overlay.appendChild(svg);
+    btn.appendChild(overlay);
+    const timer = window.setTimeout(() => clearResolve(btn), 900);
+    resolveTimers.set(btn, { timer, overlay });
+  }
+
+  function onDocumentClick(ev) {
+    if (!flags.actionRevealAndResolve || prefersReducedMotion()) return;
+    const target = ev?.target?.nodeType === 1 ? ev.target : ev?.target?.parentElement;
+    const btn = target?.closest?.('button');
+    if (!btn || btn.disabled || !btn.closest?.(VIEW_SELECTOR)) return;
+    if (btn.closest?.(EXCLUDED_ACTION_ANCESTORS)) return;
+    const hint = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''} ${btn.getAttribute('data-testid') || ''}`;
+    if (!/copy|复制/i.test(hint)) return;
+    mountResolveCheckmark(btn);
+  }
+
+  function syncSidebarTimestamps() {
+    if (!flags.hideSidebarTime) return;
+    for (const el of [...markedSidebarTimes]) {
+      const txt = (el.textContent || '').trim();
+      if (!el.isConnected || !txt || txt.length > 16 || !RELATIVE_TIME_RE.test(txt)) {
+        el.removeAttribute?.('data-cds-sidebar-time');
+        markedSidebarTimes.delete(el);
+      }
+    }
+    const rows = document.querySelectorAll(SIDEBAR_ROW_SELECTOR);
+    const containers = rows.length > 0 ? rows : document.querySelectorAll(SIDEBAR_ROOT_SELECTOR);
+    containers.forEach((container) => {
+      container.querySelectorAll('span, div, time').forEach((el) => {
+        if (el.tagName !== 'TIME' && (el.children?.length || 0) > 0) return;
+        if (el.classList?.contains('truncate')) return;
+        if (el.closest?.('h1, h2, h3, [data-testid="project-header"], [data-project-card="true"], [role="dialog"], [role="menu"], [role="tooltip"]')) return;
+        const text = (el.textContent || '').trim();
+        if (!text || text.length > 16 || !RELATIVE_TIME_RE.test(text)) return;
+        if (!el.hasAttribute('data-cds-sidebar-time')) {
+          el.setAttribute('data-cds-sidebar-time', '1');
+        }
+        markedSidebarTimes.add(el);
+      });
+    });
+  }
+
+  function syncSidebarAlignment() {
+    if (!flags.flushSidebarIndent) return;
+    for (const el of [...markedSidebarFlush]) {
+      if (!el.isConnected) markedSidebarFlush.delete(el);
+    }
+    for (const el of [...markedSidebarFlushRows]) {
+      if (!el.isConnected) markedSidebarFlushRows.delete(el);
+    }
+    for (const el of [...markedSidebarRoots]) {
+      if (!el.isConnected) markedSidebarRoots.delete(el);
+    }
+    const rows = document.querySelectorAll(SIDEBAR_ROW_SELECTOR);
+    const seenLists = new Set();
+    const seenGroups = new Set();
+    rows.forEach((row) => {
+      const listEl = row.parentElement;
+      if (!listEl || seenLists.has(listEl)) return;
+      seenLists.add(listEl);
+
+      let group = null;
+      let headerBtn = null;
+      let cur = listEl.parentElement;
+      for (let depth = 0; cur && depth < 6; depth += 1) {
+        if (cur === document.body || cur === document.documentElement) break;
+        const hit = cur.querySelector?.('button[data-testid="project-header"]');
+        if (hit) {
+          group = cur;
+          headerBtn = hit;
+          break;
+        }
+        if (cur.matches?.(SIDEBAR_ROOT_SELECTOR)) break;
+        cur = cur.parentElement;
+      }
+      if (!group || !headerBtn) return;
+
+      for (let anc = listEl; anc && anc !== group; anc = anc.parentElement) {
+        if (!anc.hasAttribute('data-cds-sidebar-flush')) {
+          anc.setAttribute('data-cds-sidebar-flush', '1');
+        }
+        markedSidebarFlush.add(anc);
+      }
+
+      let ml = 0;
+      let pl = 8;
+      if (typeof headerBtn.getBoundingClientRect === 'function' && typeof group.getBoundingClientRect === 'function') {
+        const hr = headerBtn.getBoundingClientRect();
+        const gr = group.getBoundingClientRect();
+        if (hr.width > 0 && gr.width > 0) {
+          ml = Math.max(0, Math.round(hr.left - gr.left));
+        }
+      }
+      if (typeof window.getComputedStyle === 'function') {
+        const computedPl = parseFloat(window.getComputedStyle(headerBtn).paddingLeft);
+        if (Number.isFinite(computedPl) && computedPl >= 0) {
+          pl = Math.round(computedPl);
+        }
+      }
+
+      const sidebarRoot = group.closest?.(SIDEBAR_ROOT_SELECTOR);
+      if (sidebarRoot && sidebarRoot.style && typeof sidebarRoot.style.setProperty === 'function') {
+        sidebarRoot.style.setProperty('--cds-sidebar-row-ml', `${ml}px`);
+        sidebarRoot.style.setProperty('--cds-sidebar-row-pl', `${pl}px`);
+        markedSidebarRoots.add(sidebarRoot);
+      }
+
+      for (const child of listEl.children || []) {
+        if (child === headerBtn) continue;
+        const tag = child.tagName?.toUpperCase?.();
+        if (tag === 'SVG' || tag === 'STYLE') continue;
+        if (!child.hasAttribute('data-cds-sidebar-flush-row')) {
+          child.setAttribute('data-cds-sidebar-flush-row', '1');
+        }
+        if (child.style && typeof child.style.setProperty === 'function') {
+          child.style.setProperty('--cds-sidebar-row-ml', `${ml}px`);
+          child.style.setProperty('--cds-sidebar-row-pl', `${pl}px`);
+        }
+        markedSidebarFlushRows.add(child);
+      }
+
+      if (!seenGroups.has(group)) {
+        seenGroups.add(group);
+        group.querySelectorAll('button, [role="button"]').forEach((btn) => {
+          if (btn === headerBtn || btn.closest?.(SIDEBAR_ROW_SELECTOR)) return;
+          const text = (btn.textContent || '').trim();
+          if (!text || !SIDEBAR_SHOW_MORE_RE.test(text)) return;
+          for (let anc = btn.parentElement; anc && anc !== group; anc = anc.parentElement) {
+            if (!anc.hasAttribute('data-cds-sidebar-flush')) {
+              anc.setAttribute('data-cds-sidebar-flush', '1');
+            }
+            markedSidebarFlush.add(anc);
+          }
+          if (!btn.hasAttribute('data-cds-sidebar-flush-row')) {
+            btn.setAttribute('data-cds-sidebar-flush-row', '1');
+          }
+          if (btn.style && typeof btn.style.setProperty === 'function') {
+            btn.style.setProperty('--cds-sidebar-row-ml', `${ml}px`);
+            btn.style.setProperty('--cds-sidebar-row-pl', `${pl}px`);
+          }
+          markedSidebarFlushRows.add(btn);
+        });
+      }
+    });
+  }
+
+  function runScan(initial = false) {
+    scanTimer = 0;
+    if (document.hidden) return;
+    const flush = () => {
+      rafHandle = 0;
+      if (document.hidden) return;
+      bindCaptionObservers();
+      syncUserEntrances(initial);
+      syncActionRows();
+      syncSidebarTimestamps();
+      syncSidebarAlignment();
+    };
+    if (initial) {
+      flush();
+    } else {
+      if (rafHandle && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafHandle);
+      }
+      rafHandle = scheduleDomWrite(flush);
+    }
+  }
+
+  function scheduleScan() {
+    if (document.hidden || scanTimer) return;
+    scanTimer = window.setTimeout(() => runScan(false), 140);
+  }
+
+  function isRelevantMutation(record) {
+    const target = record.target?.nodeType === 1 ? record.target : record.target?.parentElement;
+    if (!target) return false;
+    if (target.closest?.('.cds-micro-resolve-overlay')) return false;
+    if (target.closest?.(`${SIDEBAR_ROOT_SELECTOR}, ${SIDEBAR_ROW_SELECTOR}`)) return true;
+    if (record.type === 'attributes') {
+      return record.attributeName === 'data-cascade-id' || record.attributeName === 'data-ag-turn-running';
+    }
+    for (const list of [record.addedNodes, record.removedNodes]) {
+      for (const node of list) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches?.('.cds-micro-resolve-overlay')) continue;
+        if (node.matches?.(`${USER_SELECTOR}, ${RESPONSE_SELECTOR}, ${CAPTION_SELECTOR}, ${VIEW_SELECTOR}, ${SIDEBAR_ROOT_SELECTOR}, ${SIDEBAR_ROW_SELECTOR}, button`) ||
+            node.querySelector?.(`${USER_SELECTOR}, ${RESPONSE_SELECTOR}, ${CAPTION_SELECTOR}, ${SIDEBAR_ROOT_SELECTOR}, ${SIDEBAR_ROW_SELECTOR}`)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function isSidebarMutation(record) {
+    const target = record.target?.nodeType === 1 ? record.target : record.target?.parentElement;
+    if (target?.closest?.(`${SIDEBAR_ROOT_SELECTOR}, ${SIDEBAR_ROW_SELECTOR}`)) return true;
+    for (const list of [record.addedNodes, record.removedNodes]) {
+      for (const node of list) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches?.(`${SIDEBAR_ROOT_SELECTOR}, ${SIDEBAR_ROW_SELECTOR}`) ||
+            node.querySelector?.(`${SIDEBAR_ROOT_SELECTOR}, ${SIDEBAR_ROW_SELECTOR}`)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  const observer = new MutationObserver((records) => {
+    if (document.hidden) return;
+    if (records.some(isSidebarMutation)) {
+      syncSidebarTimestamps();
+      syncSidebarAlignment();
+    }
+    if (!scanTimer && records.some(isRelevantMutation)) scheduleScan();
+  });
+
+  observer.observe(docEl, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['data-cascade-id', 'data-ag-turn-running'],
+  });
+  document.addEventListener('click', onDocumentClick, true);
+
+  function cleanup() {
+    observer.disconnect();
+    for (const obs of captionObservers.values()) obs.disconnect();
+    captionObservers.clear();
+    document.removeEventListener('click', onDocumentClick, true);
+    if (scanTimer) {
+      window.clearTimeout(scanTimer);
+      scanTimer = 0;
+    }
+    if (rafHandle && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(rafHandle);
+      rafHandle = 0;
+    }
+    if (deferredActionTimer) {
+      window.clearTimeout(deferredActionTimer);
+      deferredActionTimer = 0;
+    }
+    for (const [attr] of FLAG_ATTRS) docEl.removeAttribute(attr);
+    for (const [el, entry] of userEnterTimers) {
+      if (entry.raf && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(entry.raf);
+      if (entry.timer) window.clearTimeout(entry.timer);
+      el.removeAttribute?.('data-cds-um-enter');
+    }
+    userEnterTimers.clear();
+    for (const btn of [...resolveTimers.keys()]) clearResolve(btn);
+    document.querySelectorAll?.(CAPTION_SELECTOR)?.forEach(clearCaptionRoll);
+    for (const row of markedActionNodes) row.removeAttribute?.('data-cds-action-row');
+    for (const host of markedHosts) host.removeAttribute?.('data-cds-action-host');
+    for (const timeEl of markedSidebarTimes) timeEl.removeAttribute?.('data-cds-sidebar-time');
+    for (const flushEl of markedSidebarFlush) flushEl.removeAttribute?.('data-cds-sidebar-flush');
+    for (const flushRow of markedSidebarFlushRows) {
+      flushRow.removeAttribute?.('data-cds-sidebar-flush-row');
+      if (flushRow.style && typeof flushRow.style.removeProperty === 'function') {
+        flushRow.style.removeProperty('--cds-sidebar-row-ml');
+        flushRow.style.removeProperty('--cds-sidebar-row-pl');
+      }
+    }
+    for (const rootEl of markedSidebarRoots) {
+      if (rootEl.style && typeof rootEl.style.removeProperty === 'function') {
+        rootEl.style.removeProperty('--cds-sidebar-row-ml');
+        rootEl.style.removeProperty('--cds-sidebar-row-pl');
+      }
+    }
+    markedActionNodes.clear();
+    markedHosts.clear();
+    markedSidebarTimes.clear();
+    markedSidebarFlush.clear();
+    markedSidebarFlushRows.clear();
+    markedSidebarRoots.clear();
+    if (window.__ag_teardown_claude_micro_fn === cleanup) {
+      delete window.__ag_teardown_claude_micro_fn;
+    }
+  }
+
+  window.__ag_teardown_claude_micro_fn = cleanup;
+  ctx?.onCleanup?.(cleanup);
+  runScan(true);
+})(typeof ctx !== 'undefined' ? ctx : undefined);
+/* __AG_PLUGIN_CLAUDE_MICRO_END__ */
+
 /* __AG_PLUGIN_COMPOSER_POLISH_START__ */
 ((ctx) => {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -8250,13 +11248,24 @@ const agTurnActivityModel = (() => {
   const VIEW_SELECTOR = '[data-testid="conversation-view"], [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
   const COMPOSER_SELECTOR = '[data-testid="agent-input-box"], .surface-composer, [id="antigravity.agentSidePanelInputBox"]';
   const THINKING_SELECTOR = '[data-testid="thinking-block"]';
-  const RELEVANT_SELECTOR = `${VIEW_SELECTOR}, ${COMPOSER_SELECTOR}, ${THINKING_SELECTOR}`;
+  const TABLE_SELECTOR = '[data-markdown-root] table, .prose table, .markdown table, [data-testid="conversation-view"] table';
+  const FILE_CELL_SELECTOR = '[data-markdown-root] td, .prose td, .markdown td, [data-testid="conversation-view"] table td';
+  const EXCLUDED_CELL_ANCESTOR = '[role="dialog"], #ag-token-analytics-panel, [data-ag-token-ui]';
+  const FILE_LINK_SELECTOR = '.inline-pill, a[href^="file:"], a[href^="vscode-"], [data-uri^="file:"], [data-uri^="vscode-"]';
+  const FILE_ITEM_SELECTOR = `${FILE_LINK_SELECTOR}, code`;
+  const PURE_SEP_RE = /^\s*[、,，]\s*$/;
+  const SEP_FILENAME_RE = /^(\s*)([、,，])(\s*)([\w./\\-]+(?:\.[\w-]+)*)(\s*)$/;
+  const RELEVANT_SELECTOR = `${VIEW_SELECTOR}, ${COMPOSER_SELECTOR}, ${THINKING_SELECTOR}, ${TABLE_SELECTOR}, ${FILE_CELL_SELECTOR}`;
   const BADGE_CLASS = 'cds-thinking-duration';
 
   const composerCleanups = new Map();
   const thinkingBadges = new Map();
   const resolvedDurations = new WeakMap();
   const observedTiming = new WeakMap();
+  const origSepMap = new WeakMap();
+  const cellWidths = new WeakMap();
+  const trackedSepNodes = new Set();
+  const observedCells = new Set();
   let scanTimer = 0;
 
   function isEnglish() {
@@ -8290,14 +11299,14 @@ const agTurnActivityModel = (() => {
 
   function formatThinkingDuration(ms, english) {
     const totalSec = Math.max(0, Math.round(ms / 1000));
-    if (totalSec < 1) return english ? 'Thought for <1s' : '思考了 <1 秒';
-    if (totalSec < 60) return english ? `Thought for ${totalSec}s` : `思考了 ${totalSec} 秒`;
+    if (totalSec < 1) return english ? 'Thought for <1s' : '思考了 <1秒';
+    if (totalSec < 60) return english ? `Thought for ${totalSec}s` : `思考了 ${totalSec}秒`;
     const mins = Math.floor(totalSec / 60);
     const secs = totalSec % 60;
     if (english) {
       return secs > 0 ? `Thought for ${mins}m ${secs}s` : `Thought for ${mins}m`;
     }
-    return secs > 0 ? `思考了 ${mins} 分 ${secs} 秒` : `思考了 ${mins} 分`;
+    return secs > 0 ? `思考了 ${mins}分${secs}秒` : `思考了 ${mins}分`;
   }
 
   function resolveComposerVisualTarget(composer) {
@@ -8473,10 +11482,245 @@ const agTurnActivityModel = (() => {
     }
   }
 
+  function isHiddenSubtree(el) {
+    if (!el || el.hidden) return true;
+    const tag = el.tagName ? String(el.tagName).toUpperCase() : '';
+    if (tag === 'SVG' || tag === 'STYLE' || tag === 'SCRIPT') return true;
+    if (typeof window.getComputedStyle === 'function') {
+      try {
+        const cs = window.getComputedStyle(el);
+        if (cs && cs.display === 'none') return true;
+      } catch {}
+    }
+    return false;
+  }
+
+  function collectVisibleTextNodes(root, currentItem, out) {
+    if (!root || !root.childNodes) return;
+    for (let i = 0; i < root.childNodes.length; i++) {
+      const child = root.childNodes[i];
+      if (child.nodeType === 3) {
+        out.push({ node: child, itemEl: currentItem || child._itemEl || null });
+      } else if (child.nodeType === 1) {
+        if (isHiddenSubtree(child)) continue;
+        const nextItem = child.matches?.(FILE_ITEM_SELECTOR) ? child : currentItem;
+        collectVisibleTextNodes(child, nextItem, out);
+      }
+    }
+  }
+
+  function getEntryRects(entry) {
+    if (!entry) return [];
+    if (typeof document.createRange === 'function' && Array.isArray(entry.nodes) && entry.nodes.length > 0) {
+      const rects = [];
+      for (const node of entry.nodes) {
+        const len = node.nodeValue ? node.nodeValue.length : 0;
+        if (!len) continue;
+        try {
+          const range = document.createRange();
+          range.setStart(node, 0);
+          range.setEnd(node, len);
+          const raw = range.getClientRects?.() || [];
+          for (let i = 0; i < raw.length; i++) {
+            const r = raw[i];
+            if (r && r.width > 0 && r.height > 0) rects.push(r);
+          }
+        } catch {}
+      }
+      if (rects.length > 0) return rects;
+    }
+    const el = entry.el;
+    if (!el) return [];
+    const filterRects = (raw) => {
+      const rects = [];
+      for (let i = 0; i < (raw?.length || 0); i++) {
+        const r = raw[i];
+        if (r && r.width > 0 && r.height > 0) rects.push(r);
+      }
+      return rects;
+    };
+    if (el.tagName === 'BUTTON') {
+      const selectSpan = el.querySelector?.('.select-text');
+      if (selectSpan && typeof selectSpan.getClientRects === 'function') {
+        const r = filterRects(selectSpan.getClientRects());
+        if (r.length > 0) return r;
+      }
+      const spans = el.querySelectorAll?.('span') || [];
+      for (let i = 0; i < spans.length; i++) {
+        if (typeof spans[i].getClientRects === 'function') {
+          const r = filterRects(spans[i].getClientRects());
+          if (r.length > 0) return r;
+        }
+      }
+      if (typeof el.querySelector === 'function') {
+        const single = el.querySelector(':scope > span');
+        if (single && typeof single.getClientRects === 'function') {
+          const r = filterRects(single.getClientRects());
+          if (r.length > 0) return r;
+        }
+      }
+    }
+    return typeof el.getClientRects === 'function' ? filterRects(el.getClientRects()) : [];
+  }
+
+  function getTextRangeRect(node, start, end) {
+    if (typeof document.createRange !== 'function') return null;
+    try {
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, end);
+      const rects = range.getClientRects?.();
+      if (!rects || rects.length === 0) return null;
+      return rects[0];
+    } catch {
+      return null;
+    }
+  }
+
+  function polishFileListCell(td) {
+    if (!td || !td.isConnected) return false;
+    if (td.closest?.(EXCLUDED_CELL_ANCESTOR)) return false;
+
+    const textEntries = [];
+    collectVisibleTextNodes(td, null, textEntries);
+    if (textEntries.length === 0) return false;
+
+    const tokens = [];
+    let lastItemEl = null;
+
+    for (let i = 0; i < textEntries.length; i++) {
+      const { node, itemEl } = textEntries[i];
+      if (itemEl) {
+        if (itemEl !== lastItemEl) {
+          tokens.push({
+            kind: 'item',
+            el: itemEl,
+            isLink: Boolean(itemEl.matches?.(FILE_LINK_SELECTOR)),
+            nodes: [node],
+          });
+          lastItemEl = itemEl;
+        } else {
+          tokens[tokens.length - 1].nodes.push(node);
+        }
+        continue;
+      }
+
+      lastItemEl = null;
+      const orig = origSepMap.has(node) ? origSepMap.get(node) : (node.nodeValue || '');
+      if (!orig.trim()) continue;
+      if (PURE_SEP_RE.test(orig)) {
+        tokens.push({ kind: 'pure', node, orig });
+      } else {
+        const m = orig.match(SEP_FILENAME_RE);
+        if (m) {
+          tokens.push({ kind: 'filename', node, orig, match: m });
+        } else {
+          tokens.push({ kind: 'other' });
+        }
+      }
+    }
+
+    const pairs = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const cur = tokens[i];
+      const prev = tokens[i - 1];
+      if (!prev || prev.kind !== 'item') continue;
+
+      if (cur.kind === 'pure') {
+        const next = tokens[i + 1];
+        if (next && next.kind === 'item' && (prev.isLink || next.isLink)) {
+          pairs.push({ kind: 'pure', node: cur.node, orig: cur.orig, prev, next });
+        }
+      } else if (cur.kind === 'filename' && prev.isLink) {
+        pairs.push({ kind: 'filename', node: cur.node, orig: cur.orig, match: cur.match, prev });
+      }
+    }
+
+    if (pairs.length === 0) return false;
+
+    for (const pair of pairs) {
+      if (!origSepMap.has(pair.node)) origSepMap.set(pair.node, pair.orig);
+      trackedSepNodes.add(pair.node);
+      if (pair.node.nodeValue !== pair.orig) pair.node.nodeValue = pair.orig;
+    }
+
+    for (const pair of pairs) {
+      const prevRects = getEntryRects(pair.prev);
+      if (prevRects.length === 0) continue;
+      const prevLast = prevRects[prevRects.length - 1];
+
+      if (pair.kind === 'pure') {
+        const nextRects = getEntryRects(pair.next);
+        if (nextRects.length === 0) continue;
+        if (Math.abs(nextRects[0].top - prevLast.top) >= 6) {
+          pair.node.nodeValue = ' ';
+          const afterRects = getEntryRects(pair.next);
+          if (afterRects.length > 0 && Math.abs(afterRects[0].top - prevLast.top) < 6) {
+            pair.node.nodeValue = pair.orig;
+          }
+        }
+      } else {
+        const m = pair.match;
+        const tokenStart = m[1].length + m[2].length + m[3].length;
+        const tokenEnd = tokenStart + m[4].length;
+        const tokenRect = getTextRangeRect(pair.node, tokenStart, tokenEnd);
+        if (!tokenRect) continue;
+        if (Math.abs(tokenRect.top - prevLast.top) >= 6) {
+          const hiddenVal = ' ' + m[4] + m[5];
+          pair.node.nodeValue = hiddenVal;
+          const afterRect = getTextRangeRect(pair.node, 1, 1 + m[4].length);
+          if (afterRect && Math.abs(afterRect.top - prevLast.top) < 6) {
+            pair.node.nodeValue = pair.orig;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  const cellResizeObserver = typeof window.ResizeObserver === 'function'
+    ? new window.ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const td = entry.target;
+          if (!td || !td.isConnected) continue;
+          const width = td.clientWidth;
+          if (cellWidths.get(td) === width) continue;
+          cellWidths.set(td, width);
+          polishFileListCell(td);
+        }
+      })
+    : null;
+
+  function syncFileListCells() {
+    const cells = document.querySelectorAll(FILE_CELL_SELECTOR);
+    const active = new Set();
+    cells.forEach((td) => {
+      if (!isVisible(td)) return;
+      if (polishFileListCell(td)) {
+        active.add(td);
+        cellWidths.set(td, td.clientWidth);
+        if (cellResizeObserver && !observedCells.has(td)) {
+          observedCells.add(td);
+          cellResizeObserver.observe(td);
+        }
+      }
+    });
+    for (const td of observedCells) {
+      if (!td.isConnected || !active.has(td)) {
+        cellResizeObserver?.unobserve(td);
+        observedCells.delete(td);
+      }
+    }
+    for (const node of trackedSepNodes) {
+      if (!node.isConnected) trackedSepNodes.delete(node);
+    }
+  }
+
   function render() {
     if (document.hidden) return;
     syncComposers();
     syncThinkingBlocks();
+    syncFileListCells();
   }
 
   function schedule() {
@@ -8492,6 +11736,7 @@ const agTurnActivityModel = (() => {
     const target = r.target;
     if (target.closest?.('.' + BADGE_CLASS)) return false;
     if (r.type === 'attributes') return Boolean(target.closest?.(THINKING_SELECTOR));
+    if (target.closest?.('td, table')) return true;
     // The editor's own text and streamed Markdown do not change drag bindings.
     for (const nodes of [r.addedNodes, r.removedNodes]) {
       for (const node of nodes) {
@@ -8510,9 +11755,19 @@ const agTurnActivityModel = (() => {
 
   observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'data-ag-lang'] });
   document.addEventListener('visibilitychange', schedule);
+  try { document.fonts?.ready?.then?.(() => schedule()); } catch {}
 
   function cleanup() {
     observer.disconnect();
+    cellResizeObserver?.disconnect();
+    observedCells.clear();
+    for (const node of trackedSepNodes) {
+      const orig = origSepMap.get(node);
+      if (orig !== undefined && node.isConnected) {
+        node.nodeValue = orig;
+      }
+    }
+    trackedSepNodes.clear();
     document.removeEventListener('visibilitychange', schedule);
     if (scanTimer) window.clearTimeout(scanTimer);
     scanTimer = 0;

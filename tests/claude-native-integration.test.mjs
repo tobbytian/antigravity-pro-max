@@ -375,4 +375,187 @@ test('claude-native CSS uses neutral cool-light gray surfaces, terracotta switch
   assert.ok(themeCss.includes('html:is([data-ag-preset="absolutely"], [data-ag-preset="claude-native"]) [role="switch"]'));
   assert.ok(themeCss.includes('html:is([data-ag-dark-preset="claude-warm"], [data-ag-dark-preset="claude-native-dark"])'));
   assert.ok(themeCss.includes('z-index: 80 !important;'));
+  assert.ok(themeCss.includes('line-break: strict;'));
+  assert.ok(themeCss.includes('display: contents !important;'));
+  assert.ok(themeCss.includes(':is(button.inline-pill[data-uri^="file:"], button.inline-pill[data-uri^="vscode-"], button.inline-pill):has(> span)'));
+  assert.ok(themeCss.includes('box-decoration-break: clone;'));
+  assert.ok(themeCss.includes(':is(div, span):has(svg, img, .codicon):not(:has(.select-text))'));
+  assert.ok(themeCss.includes(':is(div, span):empty'));
+  assert.ok(themeCss.includes('> :not(span):not(svg):not(img):not(.codicon):not([class*="file-icon"]):not([class*="icon"])'));
+  assert.ok(themeCss.includes('a.inline-pill:is([href^="file:"], [href^="vscode-"]) > :is(div, span)'));
+  assert.ok(themeCss.includes('word-break: normal !important;'));
+  assert.ok(themeCss.includes('overflow-wrap: anywhere !important;'));
+  assert.ok(themeCss.includes('font-size: 0.96em !important;'));
+  assert.ok(themeCss.includes('vertical-align: top !important;'));
+  assert.ok(themeCss.includes('tr > :is(th, td):first-child:nth-last-child(2)'));
+  assert.ok(themeCss.includes('max-width: none !important;'));
+  assert.ok(themeCss.includes(':not(:empty):not([hidden]):not([aria-hidden="true"]):not([data-state="closed"])'));
+  assert.ok(themeCss.includes('background-color: rgba(0, 0, 0, 0.032) !important;'));
+  assert.ok(themeCss.includes('a:not(.inline-pill):not([href^="file:"]):not([href^="vscode-"])'));
+  assert.ok(themeCss.includes('font-weight: 600 !important;'));
+  assert.ok(themeCss.includes('color: #111110 !important;'));
+  const turnActivityCss = readFileSync(join(REPO_ROOT, 'modules/turn-activity/turn-activity.css'), 'utf8');
+  assert.ok(turnActivityCss.includes('font-size: var(--ag-chat-font-size, 14px) !important;'));
+  assert.ok(turnActivityCss.includes('margin-block: 8px 10px;'));
+  assert.ok(themeCss.includes('--ag-chat-font-size: 14px;'));
+  assert.ok(themeCss.includes('font-size: var(--ag-chat-font-size, 14px) !important;'));
+  const runtimeJs = readFileSync(join(REPO_ROOT, 'theme-patch/core/runtime.js'), 'utf8');
+  const daemonMjs = readFileSync(join(REPO_ROOT, 'theme-patch/core/daemon.mjs'), 'utf8');
+  assert.ok(runtimeJs.includes('applyChatFontSize'));
+  assert.ok(runtimeJs.includes("addSegRow('chatFontSize'"));
+  assert.ok(daemonMjs.includes("'chatFontSize'"));
+  assert.ok(daemonMjs.includes('sanitizeChatFontSize'));
+});
+
+test('composer-polish hides line-end separators in wrapped file-list cells and restores them when unwrapped or cleaned up', () => {
+  const src = readFileSync(join(REPO_ROOT, 'modules/composer-polish/composer-polish.js'), 'utf8');
+  const cleanups = [];
+  let topPositions = [10, 34, 58];
+  const makeLink = (name, idx) => {
+    const labelText = { nodeType: 3, nodeValue: name, isConnected: true };
+    const labelSpan = {
+      nodeType: 1,
+      tagName: 'SPAN',
+      isConnected: true,
+      hidden: false,
+      childNodes: [labelText],
+      matches: () => false,
+      getClientRects: () => [{ top: topPositions[idx], width: 120, height: 20 }],
+    };
+    const hiddenIcon = {
+      nodeType: 1,
+      tagName: 'SPAN',
+      isConnected: true,
+      hidden: true,
+      childNodes: [],
+      matches: () => false,
+      getClientRects: () => [],
+    };
+    const btn = {
+      nodeType: 1,
+      tagName: 'BUTTON',
+      isConnected: true,
+      hidden: false,
+      childNodes: [hiddenIcon, labelSpan],
+      matches: (sel) => sel.includes('.inline-pill') || sel.includes('code'),
+      querySelector: (sel) => (sel === '.select-text' ? labelSpan : null),
+      querySelectorAll: () => [hiddenIcon, labelSpan],
+      getClientRects: () => [{ top: topPositions[idx], width: 120, height: 20 }],
+    };
+    return {
+      nodeType: 1,
+      tagName: 'SPAN',
+      isConnected: true,
+      hidden: false,
+      childNodes: [btn],
+      matches: () => false,
+    };
+  };
+  const headingText = { nodeType: 3, nodeValue: 'HUD 场景、面板与微件：', isConnected: true };
+  const sep1Text = { nodeType: 3, nodeValue: '、', isConnected: true };
+  const sep1 = { nodeType: 1, tagName: 'SPAN', isConnected: true, hidden: false, childNodes: [sep1Text], matches: () => false };
+  const sep2 = { nodeType: 3, nodeValue: '、', isConnected: true };
+  const fileCell = {
+    nodeType: 1,
+    tagName: 'TD',
+    isConnected: true,
+    hidden: false,
+    clientWidth: 220,
+    childNodes: [headingText, makeLink('a.cs', 0), sep1, makeLink('b.cs', 1), sep2, makeLink('c.cs', 2)],
+    querySelector: () => ({}),
+    getClientRects: () => [{ width: 220, height: 100 }],
+  };
+  const proseText = { nodeType: 3, nodeValue: '移除重复快照回调、冗余字段（C01）', isConnected: true };
+  const proseCell = {
+    nodeType: 1,
+    tagName: 'TD',
+    isConnected: true,
+    hidden: false,
+    clientWidth: 320,
+    childNodes: [proseText],
+    querySelector: () => null,
+    getClientRects: () => [{ width: 320, height: 40 }],
+  };
+
+  let resizeCb = null;
+  class MockResizeObserver {
+    constructor(cb) { resizeCb = cb; }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  class MockMutationObserver {
+    observe() {}
+    disconnect() {}
+  }
+
+  const windowObj = {
+    location: { protocol: 'vscode-file:' },
+    ResizeObserver: MockResizeObserver,
+    MutationObserver: MockMutationObserver,
+    setTimeout,
+    clearTimeout,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  windowObj.top = windowObj;
+  windowObj.window = windowObj;
+  const docObj = {
+    hidden: false,
+    documentElement: { lang: 'zh-CN' },
+    querySelectorAll: (sel) => (sel.includes('td') ? [fileCell, proseCell] : []),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  windowObj.document = docObj;
+
+  runInNewContext(`const fn = (ctx) => { ${src} }; fn(ctx);`, {
+    ...windowObj,
+    document: docObj,
+    ctx: {
+      config: { enabled: true, userModules: { composerPolish: true } },
+      modules: { composerPolish: true },
+      onCleanup: (fn) => cleanups.push(fn),
+    },
+  });
+
+  // 1) One file per line -> separators hidden to space; heading and prose cell untouched
+  assert.equal(headingText.nodeValue, 'HUD 场景、面板与微件：');
+  assert.equal(sep1Text.nodeValue, ' ');
+  assert.equal(sep2.nodeValue, ' ');
+  assert.equal(proseText.nodeValue, '移除重复快照回调、冗余字段（C01）');
+
+  // 2) Wide column: first two items share a line, third wraps -> sep1 restored, sep2 hidden
+  topPositions = [10, 10, 34];
+  fileCell.clientWidth = 420;
+  resizeCb([{ target: fileCell }]);
+  assert.equal(headingText.nodeValue, 'HUD 场景、面板与微件：');
+  assert.equal(sep1Text.nodeValue, '、');
+  assert.equal(sep2.nodeValue, ' ');
+
+  // 3) Cleanup restores original separator text
+  for (const fn of cleanups) fn();
+  assert.equal(sep1Text.nodeValue, '、');
+  assert.equal(sep2.nodeValue, '、');
+});
+
+test('theme.css includes scoped CDS prose typography rules', () => {
+  const css = readFileSync(join(REPO_ROOT, 'theme-patch', 'core', 'theme.css'), 'utf8');
+  const start = css.indexOf('/* __AG_CDS_PROSE_TYPOGRAPHY_START__ */');
+  const end = css.indexOf('/* __AG_CDS_PROSE_TYPOGRAPHY_END__ */');
+  assert.ok(start !== -1 && end > start, 'missing CDS prose typography markers');
+  const block = css.slice(start, end);
+  for (const token of [
+    '@scope',
+    '--_prose-flow',
+    '--_prose-x-after-heading',
+    '--_prose-x-after-table',
+    'row-gap: 0 !important',
+    'calc(1em + 0.125rem)',
+    'padding-inline-start: 1.5em',
+    'line-height: 1',
+    'clamp(0px, (100% - 640px) * 0.12, 36px)',
+  ]) {
+    assert.ok(block.includes(token), `missing expected CDS typography token: ${token}`);
+  }
 });

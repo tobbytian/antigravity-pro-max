@@ -203,26 +203,28 @@ Write-Host "[1/6] Node.js: $nodeVer ($($nodeCmd.Source))" -ForegroundColor Green
 
 if ($Locale -eq 'auto') {
     $resolvedFromLocal = $false
-    if ($SyncOnly) {
-        $existingCfgPath = Join-Path $ThemeTarget "user\config.json"
-        if (Test-Path -LiteralPath $existingCfgPath) {
-            try {
-                $existingCfg = Get-Content -LiteralPath $existingCfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
-                if ($null -ne $existingCfg) {
-                    if ($existingCfg.PSObject.Properties.Name -contains 'modules' -and $null -ne $existingCfg.modules -and ($existingCfg.modules.PSObject.Properties.Name -contains 'i18n')) {
-                        $Locale = if ([bool]$existingCfg.modules.i18n) { 'zh-CN' } else { 'en' }
-                        $resolvedFromLocal = $true
-                    } elseif ($existingCfg.installedLocale -eq 'zh-CN' -or $existingCfg.installedLocale -eq 'en') {
-                        $Locale = [string]$existingCfg.installedLocale
-                        $resolvedFromLocal = $true
-                    }
+    $existingCfgPath = Join-Path $ThemeTarget "user\config.json"
+    if (Test-Path -LiteralPath $existingCfgPath) {
+        try {
+            $existingCfg = Get-Content -LiteralPath $existingCfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($null -ne $existingCfg) {
+                if ($existingCfg.PSObject.Properties.Name -contains 'modules' -and $null -ne $existingCfg.modules -and ($existingCfg.modules.PSObject.Properties.Name -contains 'i18n')) {
+                    $Locale = if ([bool]$existingCfg.modules.i18n) { 'zh-CN' } else { 'en' }
+                    $resolvedFromLocal = $true
+                } elseif ($existingCfg.installedLocale -eq 'zh-CN' -or $existingCfg.installedLocale -eq 'en') {
+                    $Locale = [string]$existingCfg.installedLocale
+                    $resolvedFromLocal = $true
                 }
-            } catch {}
-        }
+            }
+        } catch {}
     }
     if (-not $resolvedFromLocal) {
-        $sysCulture = [System.Globalization.CultureInfo]::CurrentUICulture.Name
-        $Locale = if ($sysCulture -like 'zh*') { 'zh-CN' } else { 'en' }
+        $cultures = @(
+            [System.Globalization.CultureInfo]::CurrentUICulture.Name,
+            [System.Globalization.CultureInfo]::CurrentCulture.Name,
+            [System.Globalization.CultureInfo]::InstalledUICulture.Name
+        )
+        $Locale = if ($cultures | Where-Object { $_ -like 'zh*' }) { 'zh-CN' } else { 'en' }
     }
 }
 
@@ -331,7 +333,7 @@ if ($installThemePatch) {
     if ($enableClawd)          { $selectedCustomMods += 'clawd-mascot' }
     if ($enableI18n)           { $selectedCustomMods += 'i18n-supplement' }
     if ($installSidebar)       { $selectedCustomMods += 'sidebar-bridge' }
-    if ($enableClaudeMotion)   { $selectedCustomMods += 'claude-motion' }
+    if ($enableClaudeMotion)   { $selectedCustomMods += @('claude-motion', 'claude-micro') }
     if ($enableComposerPolish) { $selectedCustomMods += 'composer-polish' }
     if ($enableSoundAlerts)    { $selectedCustomMods += 'sound-alerts' }
 
@@ -453,7 +455,29 @@ if ($installThemePatch) {
     [System.IO.File]::WriteAllText($installedConfigPath, $cfgJson, $Utf8NoBom)
     Write-Host "  -> Synced user/ config, assets, and locale ($Locale)" -ForegroundColor Green
 } else {
-    Write-Host "`n[2-4/6] Skipping Theme Patch (Preset=$Preset)" -ForegroundColor DarkGray
+    $userDst = Join-Path $ThemeTarget "user"
+    $customJsDst = Join-Path $userDst "custom.js"
+    $buildScript = Join-Path $RepoRoot "scripts\build-custom.mjs"
+    if ($Preset -eq 'SidebarOnly' -and (Test-Path -LiteralPath $customJsDst) -and (Test-Path -LiteralPath $buildScript)) {
+        $localCfg = $null
+        $installedCfgPath = Join-Path $userDst "config.json"
+        if (Test-Path -LiteralPath $installedCfgPath) {
+            try { $localCfg = Get-Content -LiteralPath $installedCfgPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+        }
+        $localMods = @('turn-timing', 'turn-activity', 'sidebar-bridge')
+        $modObj = if ($localCfg -and $localCfg.modules) { $localCfg.modules } else { $null }
+        $hasMod = { param($name, $default) if ($modObj -and ($modObj.PSObject.Properties.Name -contains $name)) { [bool]$modObj.$name } else { $default } }
+        if (& $hasMod 'quotaBar' $true)       { $localMods += 'quota-bar' }
+        if (& $hasMod 'clawdMascot' $false)   { $localMods += 'clawd-mascot' }
+        if (& $hasMod 'i18n' ($Locale -eq 'zh-CN')) { $localMods += 'i18n-supplement' }
+        if (& $hasMod 'claudeMotion' $true)   { $localMods += @('claude-motion', 'claude-micro') }
+        if (& $hasMod 'composerPolish' $true) { $localMods += 'composer-polish' }
+        if (& $hasMod 'soundAlerts' $true)    { $localMods += 'sound-alerts' }
+        Write-Host "`n[2-4/6] Syncing custom.{js,css} bridge for installed Theme Patch ($($localMods -join ', '))..." -ForegroundColor Yellow
+        & node $buildScript "--modules=$($localMods -join ',')" "--out-dir=$userDst" | Out-Null
+    } else {
+        Write-Host "`n[2-4/6] Skipping Theme Patch (Preset=$Preset)" -ForegroundColor DarkGray
+    }
 }
 
 # 5. Deploy native plugins
@@ -487,7 +511,7 @@ foreach ($pName in $pluginsToDeploy) {
 if ($installSidebar) {
     $sidebarSettingsPath = Join-Path $PluginsTarget "claude-sidebar\settings.json"
     if (-not (Test-Path $sidebarSettingsPath)) {
-        $initSettings = (@{ lang = $Locale; handoffLang = 'auto'; terminal = 'auto' } | ConvertTo-Json -Depth 4) + "`n"
+        $initSettings = (@{ lang = 'auto'; handoffLang = 'auto'; terminal = 'auto' } | ConvertTo-Json -Depth 4) + "`n"
         [System.IO.File]::WriteAllText($sidebarSettingsPath, $initSettings, $Utf8NoBom)
     }
 }

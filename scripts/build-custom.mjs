@@ -16,6 +16,7 @@ export const MODULE_ORDER = [
   'turn-timing',
   'turn-activity',
   'claude-motion',
+  'claude-micro',
   'composer-polish',
   'sound-alerts',
 ];
@@ -30,7 +31,11 @@ export const MODULE_REGISTRY = {
     css: ['modules/clawd-mascot/clawd-mascot.css'],
   },
   'i18n-supplement': {
-    js: ['modules/i18n-supplement/archive-toast.js'],
+    js: [
+      'modules/i18n-supplement/archive-toast.js',
+      'modules/i18n-supplement/delete-modal.js',
+      'modules/i18n-supplement/ui-fragments.js',
+    ],
     css: [],
   },
   'sidebar-bridge': {
@@ -42,12 +47,20 @@ export const MODULE_REGISTRY = {
     css: ['modules/turn-timing/turn-timing.css'],
   },
   'turn-activity': {
-    js: ['modules/turn-activity/turn-activity-model.js', 'modules/turn-activity/turn-activity.js'],
+    js: [
+      'modules/turn-activity/corner-dots.js',
+      'modules/turn-activity/turn-activity-model.js',
+      'modules/turn-activity/turn-activity.js',
+    ],
     css: ['modules/turn-activity/turn-activity.css'],
   },
   'claude-motion': {
     js: ['modules/claude-motion/claude-motion.js'],
     css: ['modules/claude-motion/claude-motion.css'],
+  },
+  'claude-micro': {
+    js: ['modules/claude-micro/claude-micro.js'],
+    css: ['modules/claude-micro/claude-micro.css'],
   },
   'composer-polish': {
     js: ['modules/composer-polish/composer-polish.js'],

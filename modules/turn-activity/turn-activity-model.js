@@ -7,7 +7,7 @@ const agTurnActivityModel = (() => {
     search: new Set(['grep', 'grep_search', 'search', 'search_code', 'code_search', 'find_by_name', 'find_files', 'glob', 'search_web', 'web_search']),
     command: new Set(['run_command', 'execute_command', 'bash', 'powershell', 'shell_command']),
   };
-  const PROCESS_NAMES = new Set(['update_focus', 'command_status', 'check_command_status', 'wait_for_command']);
+  const PROCESS_NAMES = new Set(['update_focus', 'command_status', 'check_command_status', 'wait_for_command', 'enter_plan_mode', 'exit_plan_mode']);
   const PRESERVE_NAMES = /^(?:update_steps|update_plan|update_plan_file|task_list|manage_task|ask(?:_user)?_question|notify_user|request_approval|request_user_input|send_user_input|send_command_input|task_completion|open_artifact)$/;
   const ACTIVE = new Set(['pending', 'running', 'generating', 'queued']);
 
@@ -43,6 +43,16 @@ const agTurnActivityModel = (() => {
 
   function finalTextOrMedia(value) {
     return Boolean(value?.response?.trim?.() || value?.modifiedResponse?.trim?.() || value?.media?.length);
+  }
+
+  function isNarrationCandidate(step) {
+    if (!step) return false;
+    const isPlanner = step.step?.case === 'plannerResponse' || step.type === 15 || step.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
+    if (!isPlanner || statusOf(step) !== 'done') return false;
+    const value = step.step?.value ?? step.plannerResponse;
+    const hasText = Boolean(value?.response?.trim?.() || value?.modifiedResponse?.trim?.());
+    if (!hasText) return false;
+    return !step.error && !step.attachments?.length && !value?.media?.length && !value?.citations?.length && !step.citations?.length;
   }
 
   function extractSkill(step, name) {
@@ -93,7 +103,7 @@ const agTurnActivityModel = (() => {
     if (!name || PRESERVE_NAMES.test(name) || step.attachments?.length || value?.media?.length || value?.result?.media?.length) return null;
     if (kind === 'planner_response' || step.type === 15) {
       if (finalTextOrMedia(value)) return null;
-      return value?.thinking || value?.rawThinking || value?.thinkingRedacted || ACTIVE.has(state)
+      return value?.thinking || value?.thought || value?.rawThinking || value?.thinkingRedacted || ACTIVE.has(state)
         ? { kind: 'thinking', name, state }
         : null;
     }
@@ -267,6 +277,9 @@ const agTurnActivityModel = (() => {
       parseArgs(step?.metadata?.toolCall?.originalArgumentsJson),
       parseArgs(value?.args),
       value,
+      value?.actionSpec,
+      value?.file,
+      value?.target,
       value?.viewFile,
       value?.readFile,
       value?.editFile,
@@ -275,6 +288,19 @@ const agTurnActivityModel = (() => {
       value?.grepSearch,
       value?.findByName,
       value?.searchWeb,
+      step?.codeAction?.actionSpec,
+      step?.viewFile,
+      step?.readFile,
+      step?.editFile,
+      step?.createFile,
+      step?.writeToFile,
+      step?.replaceFileContent,
+      step?.multiReplaceFileContent,
+      step?.runCommand,
+      step?.grepSearch,
+      step?.findByName,
+      step?.listDir,
+      step?.searchWeb,
       step?.metadata?.toolCall,
     ];
     for (const obj of candidates) {
@@ -313,14 +339,17 @@ const agTurnActivityModel = (() => {
     s = s.replace(/\\/g, '/').replace(/\/+$/, '');
     if (!s) return '';
     const idx = s.lastIndexOf('/');
-    return (idx >= 0 ? s.slice(idx + 1) : s).slice(0, 60);
+    let name = idx >= 0 ? s.slice(idx + 1) : s;
+    try { name = decodeURIComponent(name); } catch {}
+    return name.slice(0, 60);
   }
 
   function extractTarget(step, kind, editKey) {
     if (kind === 'read' || kind === 'edit') {
       const raw = pickArgString(step, [
-        'Path', 'path', 'AbsolutePath', 'absolutePath', 'filePath', 'file_path',
-        'TargetFile', 'target_file', 'DirectoryPath', 'dir', 'uri', 'absoluteUri', 'fileUri', 'targetUri',
+        'Path', 'path', 'AbsolutePath', 'absolutePath', 'absolutePathUri', 'AbsolutePathUri',
+        'filePath', 'file_path', 'filePathUri', 'TargetFile', 'target_file', 'targetFileUri',
+        'DirectoryPath', 'directoryPathUri', 'searchPathUri', 'dir', 'uri', 'absoluteUri', 'fileUri', 'targetUri',
       ]) || (kind === 'edit' ? (editKey || '') : '');
       return basenameOf(raw);
     }
@@ -371,7 +400,8 @@ const agTurnActivityModel = (() => {
     const editFiles = new Set();
     const searchTerms = new Set();
     const commands = new Set();
-    let unknownEdits = 0, successfulEdits = 0, patchCount = 0, added = 0, removed = 0, current = null, latest = null, phase = null;
+    let unknownEdits = 0, successfulEdits = 0, patchCount = 0, added = 0, removed = 0, current = null, latest = null, phase = null, thinkingActive = false;
+    let firstActivityIndex = null, lastActivityIndex = null;
     const seenCalls = new Set();
     const images = [];
     const seenImages = new Set();
@@ -379,6 +409,8 @@ const agTurnActivityModel = (() => {
       const index = indexOfStep(step);
       if (isToolStep(step) && index != null) {
         toolSteps.add(index);
+        if (firstActivityIndex == null || index < firstActivityIndex) firstActivityIndex = index;
+        if (lastActivityIndex == null || index > lastActivityIndex) lastActivityIndex = index;
         const stepKind = nameOf(step.step?.case || String(step.type || '').replace(/^CORTEX_STEP_TYPE_/, '').toLowerCase());
         const stepName = nameOf(step.metadata?.toolCall?.name) || stepKind;
         stepMeta.set(index, {
@@ -394,9 +426,14 @@ const agTurnActivityModel = (() => {
       const item = classify(step);
       if (item && index != null && !collisions.has(index)) {
         if (activity.has(index)) { activity.delete(index); collisions.add(index); }
-        else activity.set(index, item);
+        else {
+          activity.set(index, item);
+          if (firstActivityIndex == null || index < firstActivityIndex) firstActivityIndex = index;
+          if (lastActivityIndex == null || index > lastActivityIndex) lastActivityIndex = index;
+        }
       }
       if (!item) continue;
+      if (item.kind === 'thinking' && ACTIVE.has(item.state)) thinkingActive = true;
       const isConcrete = item.kind !== 'process' && item.kind !== 'thinking';
       const summary = isConcrete ? toolSummaryOf(step) : '';
       const editInfo = item.kind === 'edit' ? findEdit(step) : null;
@@ -432,17 +469,119 @@ const agTurnActivityModel = (() => {
       if (key) files.add(key); else unknownEdits++;
       if (patch) { patchCount++; added += patch.added; removed += patch.removed; }
     }
+    const narrationSteps = new Set();
+    if (activity.size > 0) {
+      for (const step of after) {
+        const index = indexOfStep(step);
+        if (index == null || collisions.has(index) || activity.has(index)) continue;
+        if (startIndex != null && index <= startIndex) continue;
+        if (!running && answerIndex != null) {
+          if (index < answerIndex && isNarrationCandidate(step)) narrationSteps.add(index);
+        } else if (running && firstActivityIndex != null && lastActivityIndex != null) {
+          if (index > firstActivityIndex && index < lastActivityIndex && isNarrationCandidate(step)) narrationSteps.add(index);
+        }
+      }
+    }
+    const phaseLogs = [];
+    if (running && activity.size > 0 && narrationSteps.size > 0 && firstActivityIndex != null) {
+      const makeBucket = () => ({
+        counts: { edit: 0, read: 0, search: 0, command: 0, mcp: 0, skill: 0, other: 0, failed: 0, stopped: 0 },
+        files: new Set(), mcps: new Set(), skills: new Set(),
+        readFiles: new Set(), editFiles: new Set(), searchTerms: new Set(), commands: new Set(),
+        unknownEdits: 0, hasAny: false,
+      });
+      const flushBucket = b => ({
+        type: 'summary',
+        counts: b.counts,
+        files: b.files.size,
+        unknownEdits: b.unknownEdits,
+        mcps: [...b.mcps],
+        skills: [...b.skills],
+        readFiles: [...b.readFiles],
+        editFiles: [...b.editFiles],
+        searchTerms: [...b.searchTerms],
+        commands: [...b.commands],
+      });
+      let bucket = makeBucket();
+      const segSeen = new Set();
+      for (const step of after) {
+        const index = indexOfStep(step);
+        if (index == null || index < firstActivityIndex) continue;
+        if (narrationSteps.has(index)) {
+          if (bucket.hasAny) {
+            phaseLogs.push(flushBucket(bucket));
+            bucket = makeBucket();
+          }
+          const v = step?.step?.value ?? step?.plannerResponse;
+          const text = (v?.response?.trim?.() || v?.modifiedResponse?.trim?.() || '').trim();
+          if (text) phaseLogs.push({ type: 'prose', text });
+          continue;
+        }
+        const item = activity.get(index);
+        if (!item || item.kind === 'process' || item.kind === 'thinking') continue;
+        const id = step.metadata?.toolCall?.id || index;
+        if (segSeen.has(id)) continue;
+        segSeen.add(id);
+        if (item.state === 'canceled' || item.state === 'interrupted') { bucket.counts.stopped++; bucket.hasAny = true; continue; }
+        if (item.state === 'error' || item.state === 'invalid' || step.error) { bucket.counts.failed++; bucket.hasAny = true; continue; }
+        if (item.state !== 'done') continue;
+        bucket.counts[item.kind]++;
+        bucket.hasAny = true;
+        const editInfo = item.kind === 'edit' ? findEdit(step) : null;
+        const target = extractTarget(step, item.kind, editInfo?.key);
+        if (item.kind === 'read' && target) bucket.readFiles.add(target);
+        if (item.kind === 'search' && target) bucket.searchTerms.add(target);
+        if (item.kind === 'command' && target) bucket.commands.add(target);
+        if (item.kind === 'mcp') {
+          const label = item.server || item.tool || item.name;
+          if (label) bucket.mcps.add(label);
+        } else if (item.kind === 'skill') {
+          if (item.skill) bucket.skills.add(item.skill);
+        } else if (item.kind === 'edit') {
+          if (target) bucket.editFiles.add(target);
+          if (editInfo?.key) bucket.files.add(editInfo.key); else bucket.unknownEdits++;
+        }
+      }
+    }
     return {
-      identity, startIndex, lastIndex, answerIndex, activity, stepMeta, toolSteps, counts, current, latest,
+      identity, startIndex, lastIndex, answerIndex, firstActivityIndex, activity, narrationSteps, phaseLogs, stepMeta, toolSteps, counts, current, latest,
       mcps: [...mcps], skills: [...skills],
       readFiles: [...readFiles], editFiles: [...editFiles], searchTerms: [...searchTerms], commands: [...commands],
       phase: running && !waiting ? phase : null,
-      running, waiting, hasAnswer, sentAt, images,
+      running, waiting, thinking: thinkingActive, hasAnswer, sentAt, images,
       files: files.size, unknownEdits,
       patch: successfulEdits > 0 && patchCount === successfulEdits ? { added, removed } : null,
     };
   }
 
-  return { classify, describeTurn, indexOfStep, statusOf };
+  const DOT_SEARCH_WORDS = new Set(['search', 'web', 'fetch', 'web_fetch', 'image_search']);
+  const DOT_WRITE_WORDS = new Set(['write', 'edit', 'create', 'update', 'delete', 'remove', 'append', 'insert', 'replace', 'patch', 'send', 'post', 'add', 'save', 'upload', 'comment', 'artifacts']);
+  const DOT_CODE_WORDS = new Set(['bash', 'exec', 'execute', 'run', 'shell', 'python', 'repl', 'script', 'eval', 'javascript', 'code']);
+  const DOT_READ_WORDS = new Set(['read', 'view', 'get', 'list', 'find', 'query', 'retrieve', 'lookup', 'load', 'open', 'ls']);
+
+  function dotStateForTurn(turn) {
+    if (!turn || !turn.running) return null;
+    const cur = turn.current;
+    if (cur) {
+      if (cur.kind === 'search') return 'search';
+      if (cur.kind === 'read' || cur.kind === 'skill') return 'read';
+      if (cur.kind === 'edit') return 'write';
+      if (cur.kind === 'command') return 'code';
+      if (cur.kind === 'mcp' || cur.kind === 'other') {
+        const tokens = `${cur.tool || ''} ${cur.name || ''}`.toLowerCase().split(/[\s:_-]+/).filter(Boolean);
+        for (const token of tokens) {
+          if (DOT_SEARCH_WORDS.has(token)) return 'search';
+          if (DOT_WRITE_WORDS.has(token)) return 'write';
+          if (DOT_CODE_WORDS.has(token)) return 'code';
+          if (DOT_READ_WORDS.has(token)) return 'read';
+        }
+        return 'default';
+      }
+    }
+    if (turn.thinking) return 'think';
+    return 'default';
+  }
+
+  return { classify, describeTurn, dotStateForTurn, indexOfStep, statusOf };
 })();
 /* __AG_PLUGIN_TURN_ACTIVITY_MODEL_END__ */

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const load = file => readFileSync(new URL(`../modules/turn-activity/${file}`, import.meta.url), 'utf8');
-const source = `${load('turn-activity-model.js')}\n${load('turn-activity.js')}`;
+const source = `${load('corner-dots.js')}\n${load('turn-activity-model.js')}\n${load('turn-activity.js')}`;
 const folded = 'data-ag-turn-activity-fold';
 const marked = 'data-ag-turn-activity-row';
 const managed = 'data-ag-turn-activity-managed';
@@ -31,6 +31,7 @@ function mount({ running = true, trailingPlan = false, hostedNarration = false, 
   class El {
     constructor(tag, attrs = {}) {
       this.tag = tag; this.attrs = new Map(Object.entries(attrs)); this.children = []; this.handlers = new Map();
+      this.style = {};
       this.classList = new Set((attrs.class || '').split(' '));
       this.classList.contains = this.classList.has.bind(this.classList);
     }
@@ -64,11 +65,17 @@ function mount({ running = true, trailingPlan = false, hostedNarration = false, 
     getClientRects() { return this.hidden || !this.isConnected ? [] : [{}]; }
     remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(child => child !== this); this.parentElement = null; }
     append(...nodes) { for (const n of nodes) { n.remove(); n.parentElement = this; this.children.push(n); } }
+    appendChild(n) { this.append(n); return n; }
     prepend(n) { n.remove(); n.parentElement = this; this.children.unshift(n); }
     after(n) { const p = this.parentElement; n.remove(); n.parentElement = p; p.children.splice(p.children.indexOf(this) + 1, 0, n); }
+    before(n) { const p = this.parentElement; n.remove(); n.parentElement = p; p.children.splice(p.children.indexOf(this), 0, n); }
+    get previousElementSibling() { const p = this.parentElement; if (!p) return null; const i = p.children.indexOf(this); return i > 0 ? p.children[i - 1] : null; }
     contains(el) { return el === this || Boolean(el?.parentElement && this.contains(el.parentElement)); }
     simple(selector) {
       const tag = selector.match(/^[a-z]+/)?.[0]; if (tag && this.tag !== tag) return false;
+      for (const [, cls] of selector.matchAll(/\.([\w-]+)/g)) {
+        if (!this.classList.contains(cls)) return false;
+      }
       for (const [, key, op, value] of selector.matchAll(/\[([\w-]+)(?:(=|\*=)"([^"]+)")?\]/g)) {
         const real = this.getAttribute(key);
         if (real == null || op === '=' && real !== value || op === '*=' && !real.includes(value)) return false;
@@ -95,7 +102,7 @@ function mount({ running = true, trailingPlan = false, hostedNarration = false, 
   response.__reactFiber$fixture = { memoizedProps: props };
   const list = new El('div', { 'data-step-list': '' });
   const plan = new El('div', { 'data-testid': 'step-plan' });
-  const prose = new El('div', { 'data-step-index': '4' });
+  const prose = new El('div', { 'data-step-index': String(hostedNarration ? 5 : 4) });
   prose.textContent = answer.step.value.response;
   const shell = new El('div', { class: 'relative' });
   const nativeButton = new El('button', { 'data-testid': 'worked-for-collapsible', 'aria-expanded': String(running) });
@@ -161,6 +168,7 @@ function mount({ running = true, trailingPlan = false, hostedNarration = false, 
       if (tag === 'div') el.clientWidth = barWidth;
       return el;
     },
+    createElementNS: (_ns, tag) => new El(tag),
     addEventListener: (type, listener, capture) => listeners.set(capture ? `${type}:capture` : type, listener),
     removeEventListener: (type, _listener, capture) => listeners.delete(capture ? `${type}:capture` : type),
   };
@@ -201,7 +209,7 @@ test('running details start folded and open into one row stack without moving th
   const ui = mount();
   assert.equal(ui.summary().getAttribute('aria-expanded'), 'false');
   assert.ok(ui.summary().children[0].textContent.includes('正在运行'));
-  assert.equal(ui.summary().children[1].textContent, '19s');
+  assert.equal(ui.summary().children[1].textContent, '19秒');
   assert.ok(ui.shell.hasAttribute(folded));
   assert.ok(!ui.plan.hasAttribute(folded));
   assert.ok(!ui.prose.hasAttribute(folded));
@@ -221,12 +229,12 @@ test('running details start folded and open into one row stack without moving th
   for (const el of [ui.body, ui.shell, ui.readRow, ui.nativeButton]) assert.ok(![folded, marked, managed, panel].some(a => el.hasAttribute(a)));
 });
 
-test('a completed, closed native group keeps its plan chip and only opens after the summary is clicked', () => {
+test('a completed, closed native group hides its plan chip and only opens after the summary is clicked', () => {
   const ui = mount({ running: false, trailingPlan: true });
   assert.ok(ui.summary());
   assert.equal(ui.nativeClicks(), 0);
   assert.ok(ui.nativeButton.hasAttribute(managed));
-  assert.ok(!ui.plan.hasAttribute(folded) && !ui.chip.hasAttribute(folded) && !ui.shell.hasAttribute(folded));
+  assert.ok(ui.plan.hasAttribute(folded) && ui.chip.hasAttribute(folded) && !ui.shell.hasAttribute(folded));
   ui.summary().click(); ui.flush();
   assert.equal(ui.nativeClicks(), 1);
   assert.ok(ui.readRow.hasAttribute(marked));
@@ -273,7 +281,7 @@ test('disabling turnActivity leaves the native conversation layout untouched', (
 });
 
 test('summary moves below step-plan when the checklist mounts later or collapses to its chip', () => {
-  const ui = mount({ running: false, trailingPlan: true });
+  const ui = mount({ running: true, trailingPlan: true });
   assert.equal(ui.plan.nextElementSibling, ui.bar());
   // Collapse checklist so only the step-plan chip header remains visible
   ui.plan.remove();
@@ -287,6 +295,9 @@ test('summary moves below step-plan when the checklist mounts later or collapses
 
 test('running elapsed time is precise to the second above one minute', () => {
   const ui = mount({ running: true, nowIso: '2026-12-05T09:01:15Z' });
+  assert.equal(ui.summary().children[1].textContent, '1分15秒');
+  ui.env.window.__ag_runtime_ui_lang = 'en';
+  ui.flush([{ type: 'attributes', target: ui.env.document.documentElement, attributeName: 'data-ag-lang', addedNodes: [], removedNodes: [] }]);
   assert.equal(ui.summary().children[1].textContent, '1m 15s');
 });
 
@@ -697,5 +708,921 @@ test('a timer catches completion with no new DOM elements and stops rescanning',
   assert.equal(ui.summary().getAttribute('data-ag-turn-running'), '0');
   ui.response.__reactFiber$fixture = { get memoizedProps() { assert.fail('idle response was read'); } };
   ui.tick();
+  ui.cleanup();
+});
+
+test('standalone intermediate narration folds when collapsed, expands with narration attr, and spares final answer or image/control rows', () => {
+  const ui = mount({ running: false });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const runStep = { ...props.container.steps[1], status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 20 }, toolCall: { name: 'run_command', id: 'c20' } } };
+  const readStep = { ...props.container.steps[2], status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 30 }, toolCall: { name: 'read_file', id: 'r30' } } };
+  const narr1 = { step: { case: 'plannerResponse', value: { response: 'First inspecting config.' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 10 } } };
+  const narr2 = { step: { case: 'plannerResponse', value: { response: 'Now checking styles.' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 25 } } };
+  const narrImg = { step: { case: 'plannerResponse', value: { response: 'Image narration' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 35 } } };
+  const finalAns = { step: { case: 'plannerResponse', value: { response: 'Final summary.' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 40 } } };
+  props.container.steps = [userStep, narr1, runStep, narr2, readStep, narrImg, finalAns];
+
+  ui.shell.remove();
+  ui.prose.setAttribute('data-step-index', '40');
+  const row1 = new ui.El('div', { 'data-step-index': '10' });
+  row1.textContent = 'First inspecting config.';
+  const rowRun = new ui.El('div', { 'data-step-index': '20' });
+  const row2 = new ui.El('div', { 'data-step-index': '25' });
+  row2.textContent = 'Now checking styles.';
+  const rowRead = new ui.El('div', { 'data-step-index': '30' });
+  const rowImg = new ui.El('div', { 'data-step-index': '35' });
+  const bigImg = new ui.El('img', { src: 'https://example.test/diagram.png', width: '400', height: '240' });
+  bigImg.src = 'https://example.test/diagram.png';
+  rowImg.append(bigImg);
+  ui.prose.remove();
+  ui.list.append(row1, rowRun, row2, rowRead, rowImg, ui.prose);
+  ui.flush();
+
+  assert.ok(ui.summary());
+  assert.ok(row1.hasAttribute(folded));
+  assert.ok(row2.hasAttribute(folded));
+  assert.ok(!rowImg.hasAttribute(folded));
+  assert.ok(!ui.prose.hasAttribute(folded));
+
+  ui.summary().click();
+  ui.flush();
+  assert.ok(!row1.hasAttribute(folded));
+  assert.ok(row1.hasAttribute(marked));
+  assert.ok(row1.hasAttribute('data-ag-turn-activity-narration'));
+  assert.ok(row2.hasAttribute(marked));
+  assert.ok(row2.hasAttribute('data-ag-turn-activity-narration'));
+  assert.ok(!rowRun.hasAttribute('data-ag-turn-activity-narration'));
+  assert.ok(!ui.prose.hasAttribute('data-ag-turn-activity-narration'));
+  ui.cleanup();
+});
+
+test('during a running turn, opening prose stays pinned at tier 0 while trailing prose after the last tool stays visible and both fold on completion', () => {
+  const ui = mount({ running: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const runStep = { ...props.container.steps[1], metadata: { sourceTrajectoryStepInfo: { stepIndex: 20 }, toolCall: { name: 'run_command', id: 'c20' } } };
+  const readStep = { ...props.container.steps[2], metadata: { sourceTrajectoryStepInfo: { stepIndex: 30 }, toolCall: { name: 'read_file', id: 'r30' } } };
+  const earlyNarr = { step: { case: 'plannerResponse', value: { response: 'Starting inspection.' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 10 } } };
+  const trailingNarr = { step: { case: 'plannerResponse', value: { response: 'Latest status update.' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 40 } } };
+  const finalAnswer = { step: { case: 'plannerResponse', value: { response: 'Visible final Markdown' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 50 } } };
+  props.container.steps = [userStep, earlyNarr, runStep, readStep, trailingNarr];
+
+  ui.shell.remove();
+  const rowEarly = new ui.El('div', { 'data-step-index': '10' });
+  rowEarly.textContent = 'Starting inspection.';
+  const rowRun = new ui.El('div', { 'data-step-index': '20' });
+  const rowRead = new ui.El('div', { 'data-step-index': '30' });
+  const rowTrailing = new ui.El('div', { 'data-step-index': '40' });
+  rowTrailing.textContent = 'Latest status update.';
+  ui.prose.remove();
+  ui.list.append(rowEarly, rowRun, rowRead, rowTrailing, ui.prose);
+  ui.flush();
+
+  assert.ok(!rowEarly.hasAttribute(folded));
+  assert.ok(rowEarly.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(!rowTrailing.hasAttribute(folded));
+
+  runStep.status = 3;
+  props.container.steps = [userStep, earlyNarr, runStep, readStep, trailingNarr, finalAnswer];
+  ui.complete();
+  assert.ok(rowEarly.hasAttribute(folded));
+  assert.ok(rowTrailing.hasAttribute(folded));
+  assert.ok(!ui.prose.hasAttribute(folded));
+  ui.cleanup();
+});
+
+test('running summary mounts WorkingMark corner-dots SVG on the left, tracks tool/thinking states, pauses when hidden, and cleans up', () => {
+  const ui = mount({ running: true });
+  const mark = ui.summary().querySelector('[data-cds="WorkingMark"]');
+  assert.ok(mark);
+  assert.equal(mark.hidden, false);
+  assert.equal(mark.getAttribute('data-ag-dot-state'), 'code');
+  const svg = mark.querySelector('svg');
+  assert.ok(svg);
+  assert.equal(svg.getAttribute('viewBox'), '0 0 48 48');
+  assert.equal(svg.getAttribute('width'), '16');
+  assert.equal(svg.getAttribute('height'), '16');
+  assert.equal(svg.getAttribute('aria-hidden'), 'true');
+  assert.equal(svg.querySelectorAll('ellipse').length, 4);
+
+  // Switch active step to thinking -> mark transitions to think state.
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  props.container.steps[1].status = 3;
+  props.container.steps.splice(2, 0, {
+    step: { case: 'plannerResponse', value: { thinking: 'Checking next step...' } },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 12 } },
+  });
+  ui.flush();
+  assert.equal(mark.getAttribute('data-ag-dot-state'), 'think');
+
+  // Complete turn -> mark hides and drops data-ag-dot-state.
+  props.container.steps[2].status = 3;
+  ui.complete();
+  assert.equal(mark.hidden, true);
+  assert.equal(mark.getAttribute('data-ag-dot-state'), null);
+
+  ui.cleanup();
+  assert.equal(ui.summary(), null);
+});
+
+test('agCornerDots CornerDots supports seam-aware hub transitions and reduced motion', () => {
+  const createEl = (tag) => {
+    const el = {
+      tag, attrs: new Map(), children: [], style: {},
+      setAttribute(k, v) { this.attrs.set(k, String(v)); },
+      getAttribute(k) { return this.attrs.get(k) ?? null; },
+      appendChild(child) { this.children.push(child); return child; },
+      remove() {},
+    };
+    return el;
+  };
+  const { CornerDots } = runInNewContext(`${load('corner-dots.js')}\nagCornerDots`, {
+    document: { createElementNS: (_ns, tag) => createEl(tag) },
+  });
+  const host = createEl('span');
+  const loader = new CornerDots(host, { state: 'default', size: 20, respectReducedMotion: false });
+  loader.stop();
+  assert.equal(loader.getState(), 'default');
+  assert.equal(loader.getTransitionPhase(), 'loop');
+  loader.setState('code');
+  assert.equal(loader.getQueuedState(), 'code');
+  loader.step(0.75);
+  assert.ok(['out', 'in', 'loop'].includes(loader.getTransitionPhase()));
+  loader.step(0.6);
+  assert.equal(loader.getState(), 'code');
+  assert.equal(loader.getTransitionPhase(), 'loop');
+  loader.destroy();
+});
+
+test('pending "正在工作" before activity uses the normal activity bar with 16px corner-dots + elapsed seconds while leaving "正在思考" untouched', () => {
+  const ui = mount({ running: true, nowIso: '2026-12-05T09:00:03Z', focusStatus: '正在工作' });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  // Clear tool steps and prose so turn-activity bar enters pre-activity pending mode immediately.
+  const userStep = props.container.steps[0];
+  props.container.steps = [userStep];
+  ui.shell.remove();
+  ui.prose.remove();
+  const workingNode = ui.response.querySelector('[data-testid="ephemeral-tool-status"]');
+  ui.flush();
+
+  const bar = ui.bar();
+  const btn = ui.summary();
+  assert.ok(bar && btn);
+  assert.equal(btn.getAttribute('data-ag-turn-pending'), '1');
+  assert.equal(btn.getAttribute('data-ag-turn-running'), '1');
+  assert.equal(btn.children[0].hidden, true);
+  assert.equal(btn.children[0].textContent, '');
+  assert.equal(btn.children[1].textContent, '3秒');
+  assert.equal(btn.children[4].hidden, true);
+  const svg = btn.querySelector('[data-cds="WorkingMark"] svg');
+  assert.ok(svg);
+  assert.equal(svg.getAttribute('width'), '16');
+  assert.equal(svg.getAttribute('height'), '16');
+  assert.ok(workingNode.hasAttribute(folded));
+
+  // Verify stability across ticks (no blinking / recreation).
+  ui.tick();
+  assert.equal(ui.bar(), bar);
+  assert.equal(btn.getAttribute('data-ag-turn-pending'), '1');
+
+  // Even without a "正在工作" node, Stage 1 mounts immediately on a running turn.
+  workingNode.remove();
+  ui.flush();
+  assert.equal(ui.summary().getAttribute('data-ag-turn-pending'), '1');
+
+  // Early DOM thinking-indicator ("正在思考 4秒") leaves the indicator untouched and promotes the bar to "思考" + think 3D ring.
+  const thinkingNode = new ui.El('div', { 'data-testid': 'thinking-indicator' });
+  thinkingNode.textContent = '正在思考 4秒';
+  ui.list.append(thinkingNode);
+  ui.flush();
+  assert.ok(!thinkingNode.hasAttribute(folded));
+  assert.equal(btn.getAttribute('data-ag-turn-pending'), '0');
+  assert.equal(btn.children[0].textContent, '思考');
+  assert.equal(btn.querySelector('[data-cds="WorkingMark"]').getAttribute('data-ag-dot-state'), 'think');
+
+  // Stage 2: initial thinking before any tool transitions the same bar to "思考" + think 3D ring.
+  props.container.steps = [userStep, {
+    step: { case: 'plannerResponse', value: { thinking: 'Analyzing request...' } },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 11 } },
+  }];
+  ui.flush();
+  assert.equal(btn.getAttribute('data-ag-turn-pending'), '0');
+  assert.equal(btn.children[0].hidden, false);
+  assert.equal(btn.children[0].textContent, '思考');
+  assert.equal(btn.querySelector('[data-cds="WorkingMark"]').getAttribute('data-ag-dot-state'), 'think');
+  assert.equal(btn.children[4].hidden, true);
+  // Once the thinking-block detail mounts, the chevron becomes visible and folds the block.
+  const thinkingBlock = new ui.El('div', { 'data-testid': 'thinking-block' });
+  thinkingBlock.textContent = 'Analyzing request...';
+  ui.list.append(thinkingBlock);
+  ui.flush();
+  assert.equal(btn.children[4].hidden, false);
+  assert.ok(thinkingBlock.hasAttribute(folded));
+
+  ui.cleanup();
+  assert.equal(ui.bar(), null);
+});
+
+test('bar mounts once in host with 4-tier CSS order attributes regardless of prose or step-plan position', () => {
+  const ui = mount({ running: true, trailingPlan: false });
+  const bar = ui.bar();
+  assert.ok(bar);
+  assert.ok(ui.list.hasAttribute('data-ag-turn-activity-host'));
+  assert.ok(ui.shell.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(!ui.plan.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(!ui.prose.hasAttribute('data-ag-turn-activity-detail'));
+
+  // Removing step-plan or prepending prose never moves bar out of host
+  ui.plan.remove();
+  ui.list.prepend(ui.prose);
+  ui.flush();
+  assert.equal(bar.parentElement, ui.list);
+  assert.ok(ui.shell.hasAttribute('data-ag-turn-activity-detail'));
+
+  ui.list.append(ui.prose);
+  ui.complete();
+  assert.equal(bar.parentElement, ui.list);
+  assert.ok(ui.list.hasAttribute('data-ag-turn-activity-host'));
+  ui.cleanup();
+  assert.ok(!ui.list.hasAttribute('data-ag-turn-activity-host'));
+  assert.ok(!ui.shell.hasAttribute('data-ag-turn-activity-detail'));
+});
+
+test('sub-1s elapsed timer is hidden, real ephemeral statuses and early DOM thinking surface cleanly, nested thinking blocks fold, and no Expand all button mounts', () => {
+  const ui = mount({ running: true, nowIso: '2026-12-05T09:00:00Z' });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  props.container.steps = [userStep];
+  ui.shell.remove();
+  ui.prose.remove();
+
+  // < 1s hides age completely
+  const statusEl = new ui.El('div', { 'data-testid': 'ephemeral-tool-status' });
+  statusEl.textContent = '网关没有响应 · 正在重试 (3/10)';
+  ui.list.append(statusEl);
+  ui.flush();
+  assert.equal(ui.summary().children[1].hidden, true);
+  assert.equal(ui.summary().children[1].textContent, '');
+  // Meaningful ephemeral status surfaces instead of blank pendingOnly
+  assert.equal(ui.summary().getAttribute('data-ag-turn-pending'), '0');
+  assert.equal(ui.summary().children[0].textContent, '网关没有响应 · 正在重试 (3/10)');
+
+  // Early DOM "正在思考 2秒" switches to 思考 + think dot state
+  statusEl.textContent = '正在思考 2秒';
+  ui.flush();
+  assert.equal(ui.summary().children[0].textContent, '思考');
+  assert.equal(ui.summary().querySelector('[data-cds="WorkingMark"]').getAttribute('data-ag-dot-state'), 'think');
+
+  // Nested thinking blocks inside prose steps and standalone 已思考 buttons fold when collapsed
+  const proseStep = new ui.El('div', { 'data-step-index': '4' });
+  const nestedThinking = new ui.El('div', { 'data-testid': 'thinking-block' });
+  nestedThinking.textContent = '已思考 54秒';
+  const standaloneBtn = new ui.El('button', { 'aria-expanded': 'false' });
+  standaloneBtn.textContent = '已思考 22秒';
+  proseStep.append(nestedThinking);
+  ui.list.append(proseStep, standaloneBtn);
+  ui.flush();
+  assert.ok(!proseStep.hasAttribute(folded));
+  assert.ok(nestedThinking.hasAttribute(folded));
+  assert.ok(standaloneBtn.hasAttribute(folded));
+
+  // Expanding shows thinking blocks and never mounts any "展开全部" toggle button on overflowing <pre>
+  const bigPre = new ui.El('pre');
+  bigPre.scrollHeight = 1200;
+  bigPre.clientHeight = 400;
+  nestedThinking.append(bigPre);
+  ui.summary().click();
+  ui.flush();
+  assert.ok(nestedThinking.hasAttribute(marked));
+  assert.equal(ui.response.querySelector('[data-ag-turn-activity-output-toggle]'), null);
+  ui.cleanup();
+});
+
+test('side-question-tab-conversation gets the same turn-activity bar and corner-dots animation while subagent-tab-conversation stays excluded', () => {
+  const ui = mount({ running: true });
+  const sideView = new ui.El('section', { 'data-testid': 'side-question-tab-conversation', 'data-cascade-id': 'side-1' });
+  const sideResp = new ui.El('div', { 'data-testid': 'agent-response' });
+  const sideProps = structuredClone(ui.response.__reactFiber$fixture.memoizedProps);
+  sideResp.__reactFiber$fixture = { memoizedProps: sideProps };
+  const sideList = new ui.El('div', { 'data-step-list': '' });
+  const sideShell = new ui.El('div', { class: 'relative' });
+  const sideBtn = new ui.El('button', { 'data-testid': 'worked-for-collapsible', 'aria-expanded': 'true' });
+  sideBtn.__reactFiber$fixture = { memoizedProps: ui.nativeButton.__reactFiber$fixture.memoizedProps };
+  const sideBody = new ui.El('div', { class: 'bleed-contain' });
+  sideShell.append(sideBtn, sideBody);
+  sideList.append(sideShell);
+  sideResp.append(sideList);
+  sideView.append(sideResp);
+
+  const subView = new ui.El('section', { 'data-testid': 'subagent-tab-conversation', 'data-cascade-id': 'sub-1' });
+  const subResp = new ui.El('div', { 'data-testid': 'agent-response' });
+  subResp.__reactFiber$fixture = { memoizedProps: structuredClone(sideProps) };
+  const subShell = new ui.El('div', { class: 'relative' });
+  const subBtn = new ui.El('button', { 'data-testid': 'worked-for-collapsible', 'aria-expanded': 'true' });
+  subBtn.__reactFiber$fixture = { memoizedProps: ui.nativeButton.__reactFiber$fixture.memoizedProps };
+  subShell.append(subBtn);
+  subResp.append(subShell);
+  subView.append(subResp);
+
+  ui.view.parentElement.append(sideView, subView);
+  ui.flush([{ type: 'childList', target: ui.view.parentElement, addedNodes: [sideView, subView], removedNodes: [] }]);
+
+  const sideBar = sideResp.querySelector('[data-ag-turn-activity-bar]');
+  assert.ok(sideBar);
+  const sideMark = sideBar.querySelector('[data-cds="WorkingMark"] svg');
+  assert.ok(sideMark);
+  assert.equal(sideMark.getAttribute('width'), '16');
+  assert.equal(subResp.querySelector('[data-ag-turn-activity-bar]'), null);
+
+  ui.cleanup();
+  assert.equal(sideResp.querySelector('[data-ag-turn-activity-bar]'), null);
+});
+
+test('pending bar auto-promotes to "思考" + think 3D ring after 5 seconds without real steps (matching Claude Yu=5000ms)', () => {
+  const ui = mount({ running: true, nowIso: '2026-12-05T09:00:06Z' });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  props.container.steps = [userStep];
+  ui.shell.remove();
+  ui.prose.remove();
+  ui.flush();
+
+  const btn = ui.summary();
+  assert.ok(btn);
+  assert.equal(btn.getAttribute('data-ag-turn-pending'), '0');
+  assert.equal(btn.children[0].hidden, false);
+  assert.equal(btn.children[0].textContent, '思考');
+  assert.equal(btn.children[1].textContent, '6秒');
+  assert.equal(btn.children[4].hidden, true);
+  assert.equal(btn.querySelector('[data-cds="WorkingMark"]').getAttribute('data-ag-dot-state'), 'think');
+  ui.cleanup();
+});
+
+test('fixed 4-tier layout keeps bar mounted once and tags all detail shells even when step-plan moves mid-list or to bottom', () => {
+  const ui = mount({ running: true });
+  const bar = ui.bar();
+  assert.ok(bar);
+  assert.ok(ui.list.hasAttribute('data-ag-turn-activity-host'));
+  assert.ok(ui.shell.hasAttribute('data-ag-turn-activity-detail'));
+
+  // Move step-plan to bottom and add a second work shell
+  ui.list.append(ui.plan);
+  const shell2 = new ui.El('div', { class: 'relative' });
+  const btn2 = new ui.El('button', { 'data-testid': 'worked-for-collapsible', 'aria-expanded': 'false' });
+  btn2.__reactFiber$fixture = { memoizedProps: { ...ui.nativeButton.__reactFiber$fixture.memoizedProps, triggerVisible: true } };
+  const body2 = new ui.El('div', { class: 'bleed-contain' });
+  shell2.append(btn2, body2);
+  ui.list.append(shell2);
+  ui.flush([{ type: 'childList', target: ui.list, addedNodes: [shell2], removedNodes: [] }]);
+
+  assert.equal(ui.response.querySelectorAll('[data-ag-turn-activity-bar]').length, 1);
+  assert.equal(ui.list.firstElementChild, bar);
+  assert.ok(ui.shell.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(shell2.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(!ui.plan.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(!ui.prose.hasAttribute('data-ag-turn-activity-detail'));
+
+  ui.summary().click();
+  ui.flush();
+  assert.equal(ui.summary().getAttribute('aria-expanded'), 'true');
+  assert.equal(ui.list.firstElementChild, bar);
+
+  ui.cleanup();
+  assert.ok(!ui.list.hasAttribute('data-ag-turn-activity-host'));
+  assert.ok(!ui.shell.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(!shell2.hasAttribute('data-ag-turn-activity-detail'));
+});
+
+test('single worked-for-collapsible with step-plan and nested tool-group-collapsible stays in single-summary mode without dual bars', () => {
+  const ui = mount({ running: true, phases: ['全面排查布局与折叠隐患'] });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  // Simulate a single work group that also contains an unknown/control item (e.g. step-plan) so groupFor() rejects it
+  ui.nativeButton.__reactFiber$fixture.memoizedProps.children.props.node.groups.push({ type: 'unknownControl' });
+  const nestedToolBtn = new ui.El('button', { 'data-testid': 'tool-group-collapsible', 'aria-expanded': 'false' });
+  nestedToolBtn.textContent = '全面排查布局与折叠隐患 1m 32s';
+  nestedToolBtn.__reactFiber$fixture = {
+    memoizedProps: {
+      dataTestId: 'tool-group-collapsible',
+      isActive: true,
+      isRunning: true,
+      triggerVisible: true,
+      steps: [props.container.steps[2], props.container.steps[3]],
+    },
+  };
+  const nestedShell = new ui.El('div', { class: 'relative' });
+  nestedShell.append(nestedToolBtn);
+  ui.shell.append(nestedShell);
+  ui.flush();
+
+  const segBars = ui.response.querySelectorAll('[data-ag-turn-activity-segment="1"]');
+  assert.equal(segBars.length, 0);
+  const allBars = ui.response.querySelectorAll('[data-ag-turn-activity-bar]');
+  assert.equal(allBars.length, 1);
+  assert.equal(ui.summary().children[0].textContent, '全面排查布局与折叠隐患');
+  assert.ok(nestedShell.hasAttribute('data-ag-turn-activity-fold'));
+  ui.cleanup();
+});
+
+test('wrapped step-plan gets data-ag-turn-activity-plan, protobuf absolutePathUri shows filename, and live thinking beats targetless latest', () => {
+  const ui = mount({ running: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const planWrapOuter = new ui.El('div');
+  const planWrapInner = new ui.El('div');
+  ui.plan.remove();
+  planWrapInner.append(ui.plan);
+  planWrapOuter.append(planWrapInner);
+  ui.list.append(planWrapOuter);
+
+  const pbRead = {
+    step: { case: 'viewFile' },
+    viewFile: { absolutePathUri: 'file:///repo/modules/turn-activity/turn-activity.js' },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 } },
+  };
+  props.container.steps = [props.container.steps[0], pbRead];
+  ui.flush();
+
+  assert.equal(ui.bar().parentElement, ui.list);
+  assert.ok(ui.list.hasAttribute('data-ag-turn-activity-host'));
+  assert.ok(planWrapOuter.hasAttribute('data-ag-turn-activity-plan'));
+  assert.ok(!planWrapOuter.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(ui.shell.hasAttribute('data-ag-turn-activity-detail'));
+  assert.equal(ui.summary().children[0].textContent, '正在读取 turn-activity.js');
+
+  // Targetless completed step + live thinking indicator -> shows "思考" instead of "正在读取文件"
+  const bareRead = {
+    step: { case: 'viewFile' },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 } },
+  };
+  const thinkStep = {
+    step: { case: 'plannerResponse' },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 3 } },
+  };
+  props.container.steps = [props.container.steps[0], bareRead, thinkStep];
+  ui.flush();
+  assert.equal(ui.summary().children[0].textContent, '思考');
+  assert.equal(ui.summary().querySelector('[data-cds="WorkingMark"]').getAttribute('data-ag-dot-state'), 'think');
+
+  ui.cleanup();
+  assert.ok(!planWrapOuter.hasAttribute('data-ag-turn-activity-plan'));
+});
+
+test('real Antigravity wrapper without data-step-list becomes host so step-plan stays order:1 above bar and details stay below bar', () => {
+  const ui = mount({ running: true });
+  const wrapper = new ui.El('div');
+  const thinkingBlock = new ui.El('div', { 'data-testid': 'thinking-block' });
+  thinkingBlock.textContent = '已思考 15秒';
+  ui.list.remove();
+  wrapper.append(thinkingBlock, ui.shell, ui.plan, ui.prose);
+  ui.response.append(wrapper);
+  ui.flush([{ type: 'childList', target: ui.response, addedNodes: [wrapper], removedNodes: [] }]);
+
+  const bar = ui.bar();
+  assert.ok(bar);
+  assert.equal(bar.parentElement, wrapper);
+  assert.ok(wrapper.hasAttribute('data-ag-turn-activity-host'));
+  assert.ok(!ui.response.hasAttribute('data-ag-turn-activity-host'));
+  assert.ok(ui.plan.hasAttribute('data-ag-turn-activity-plan'));
+  assert.ok(!ui.plan.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(thinkingBlock.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(ui.shell.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(!ui.prose.hasAttribute('data-ag-turn-activity-plan'));
+  assert.ok(!ui.prose.hasAttribute('data-ag-turn-activity-detail'));
+
+  ui.cleanup();
+  assert.ok(!wrapper.hasAttribute('data-ag-turn-activity-host'));
+  assert.ok(!ui.plan.hasAttribute('data-ag-turn-activity-plan'));
+  assert.ok(!thinkingBlock.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(!ui.shell.hasAttribute('data-ag-turn-activity-detail'));
+});
+
+test('mid-turn "正在工作" leaf stays folded during real activity and nested step-plan + opening prose follow 5-tier order', () => {
+  const ui = mount({ running: true, trailingPlan: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const openingProse = new ui.El('div', { 'data-step-index': '0' });
+  openingProse.textContent = '收到，我先排查相关逻辑。';
+  ui.list.prepend(openingProse);
+
+  const midWorking = new ui.El('span');
+  midWorking.textContent = '正在工作';
+  ui.list.append(midWorking);
+  const trailingWorking = new ui.El('div');
+  const trailingLeaf = new ui.El('span');
+  trailingLeaf.textContent = '正在工作';
+  trailingWorking.append(trailingLeaf);
+  ui.response.after(trailingWorking);
+  ui.flush();
+
+  assert.ok(midWorking.hasAttribute('data-ag-turn-activity-fold'));
+  assert.ok(trailingLeaf.hasAttribute('data-ag-turn-activity-fold'));
+  assert.ok(openingProse.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(ui.list.hasAttribute('data-ag-turn-activity-host'));
+  assert.ok(ui.shell.hasAttribute('data-ag-turn-activity-host'));
+  assert.ok(ui.shell.hasAttribute('data-ag-turn-activity-plan'));
+  assert.ok(ui.plan.hasAttribute('data-ag-turn-activity-plan'));
+  assert.equal(ui.bar().parentElement, ui.shell);
+  assert.ok(ui.body.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(!ui.prose.hasAttribute('data-ag-turn-activity-detail'));
+
+  ui.complete();
+  assert.ok(ui.plan.hasAttribute('data-ag-turn-activity-fold'));
+  assert.ok(!ui.prose.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(!ui.prose.hasAttribute('data-ag-turn-activity-detail'));
+  ui.cleanup();
+});
+
+test('opening prose in container.steps stays pinned at tier 0 while running and intermediate milestone prose folds once next tool starts', () => {
+  const ui = mount({ running: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const openingStep = {
+    step: { case: 'plannerResponse', value: { response: '我先只读检查三个文件。' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 } },
+  };
+  const steps1 = {
+    step: { case: 'generic' },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 3 }, toolCall: { name: 'update_steps', id: 's1' } },
+  };
+  const readStep = {
+    step: { case: 'generic' },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 4 }, toolCall: { name: 'read_file', id: 'r1' } },
+  };
+  const steps2 = {
+    step: { case: 'generic' },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 5 }, toolCall: { name: 'update_steps', id: 's2' } },
+  };
+  const milestoneStep = {
+    step: { case: 'plannerResponse', value: { response: '正在运行单元测试。' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 6 } },
+  };
+  const cmdStep = {
+    step: { case: 'generic' },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 7 }, toolCall: { name: 'run_command', id: 'c1' } },
+  };
+  const finalStep = {
+    step: { case: 'plannerResponse', value: { response: '全部完成。' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 8 } },
+  };
+  props.container.steps = [userStep, openingStep, steps1, readStep];
+  ui.readRow.setAttribute('data-step-index', '4');
+  ui.nativeButton.__reactFiber$fixture.memoizedProps.children.props.node.groups = [
+    { type: 'toolGroupCollapsible', steps: [readStep] },
+  ];
+
+  const openingEl = new ui.El('div', { 'data-step-index': '2' });
+  openingEl.textContent = '我先只读检查三个文件。';
+  ui.list.prepend(openingEl);
+  ui.flush();
+
+  assert.ok(openingEl.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(!openingEl.hasAttribute(folded));
+
+  const milestoneEl = new ui.El('div', { 'data-step-index': '6' });
+  milestoneEl.textContent = '正在运行单元测试。';
+  ui.list.append(milestoneEl);
+  props.container.steps = [userStep, openingStep, steps1, { ...readStep, status: 3 }, steps2, milestoneStep, cmdStep];
+  ui.flush();
+
+  assert.ok(openingEl.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(!openingEl.hasAttribute(folded));
+  assert.ok(!milestoneEl.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(milestoneEl.hasAttribute(folded));
+
+  props.container.steps = [userStep, openingStep, steps1, { ...readStep, status: 3 }, steps2, milestoneStep, { ...cmdStep, status: 3 }, finalStep];
+  ui.complete();
+
+  assert.ok(!openingEl.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(openingEl.hasAttribute(folded));
+  assert.ok(milestoneEl.hasAttribute(folded));
+  ui.cleanup();
+});
+
+test('worked-for-collapsible containing settled ask_question and update_steps folds during running and preserves summary on completion, while open_artifact stays native', () => {
+  const ui = mount({ running: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const readStep = props.container.steps[2];
+  const runStep = props.container.steps[1];
+  const askStep = {
+    step: { case: 'generic' },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 4 }, toolCall: { name: 'ask_question', id: 'ask-1' } },
+  };
+  const stepsTool = {
+    step: { case: 'generic' },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 5 }, toolCall: { name: 'update_steps', id: 'steps-1' } },
+  };
+  const silentPlanner = {
+    step: { case: 'plannerResponse', value: {} },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 6 } },
+  };
+  const answerStep = {
+    step: { case: 'plannerResponse', value: { response: 'Done.' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 7 } },
+  };
+  props.container.steps = [userStep, runStep, readStep, askStep, stepsTool, silentPlanner];
+
+  const workProps = ui.nativeButton.__reactFiber$fixture.memoizedProps;
+  workProps.triggerVisible = true;
+  workProps.children.props.node.groups = [
+    { type: 'toolGroupCollapsible', steps: [runStep, readStep] },
+    { type: 'step', step: askStep },
+    { type: 'step', step: stepsTool },
+    { type: 'step', step: silentPlanner },
+  ];
+  ui.flush();
+
+  assert.ok(ui.summary());
+  assert.ok(ui.shell.hasAttribute(folded));
+
+  props.container.steps = [userStep, runStep, readStep, askStep, stepsTool, silentPlanner, answerStep];
+  ui.complete();
+  assert.ok(ui.summary());
+  assert.ok(ui.shell.hasAttribute(folded));
+
+  const artifactStep = {
+    step: { case: 'generic' },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 8 }, toolCall: { name: 'open_artifact', id: 'art-1' } },
+  };
+  props.container.steps = [userStep, runStep, readStep, askStep, stepsTool, silentPlanner, artifactStep, answerStep];
+  workProps.children.props.node.groups.push({ type: 'step', step: artifactStep });
+  ui.flush();
+
+  assert.ok(!ui.shell.hasAttribute(folded));
+  ui.cleanup();
+});
+
+test('opening prose inside nested barHost stays pinned at tier 0 while running and folds on completion', () => {
+  const ui = mount({ running: true, trailingPlan: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const openingStep = {
+    step: { case: 'plannerResponse', value: { response: '我先排查原因。' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 } },
+  };
+  const steps1 = {
+    step: { case: 'generic' },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 3 }, toolCall: { name: 'update_steps', id: 's1' } },
+  };
+  const readStep = {
+    step: { case: 'generic' },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 4 }, toolCall: { name: 'read_file', id: 'r1' } },
+  };
+  const steps2 = {
+    step: { case: 'generic' },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 5 }, toolCall: { name: 'update_steps', id: 's2' } },
+  };
+  const finalStep = {
+    step: { case: 'plannerResponse', value: { response: '已完成。' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 6 } },
+  };
+  props.container.steps = [userStep, openingStep, steps1, readStep];
+  ui.readRow.setAttribute('data-step-index', '4');
+  ui.nativeButton.__reactFiber$fixture.memoizedProps.children.props.node.groups = [
+    { type: 'toolGroupCollapsible', steps: [readStep] },
+  ];
+
+  const openingEl = new ui.El('div', { 'data-step-index': '2' });
+  openingEl.textContent = '我先排查原因。';
+  ui.shell.prepend(openingEl);
+  ui.flush();
+
+  assert.equal(ui.bar().parentElement, ui.shell);
+  assert.ok(ui.shell.hasAttribute('data-ag-turn-activity-host'));
+  assert.ok(openingEl.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(!openingEl.hasAttribute(folded));
+
+  props.container.steps = [userStep, openingStep, steps1, readStep, steps2];
+  ui.flush();
+
+  assert.ok(openingEl.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(!openingEl.hasAttribute(folded));
+
+  props.container.steps = [userStep, openingStep, steps1, { ...readStep, status: 3 }, steps2, finalStep];
+  ui.complete();
+
+  assert.ok(!openingEl.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(openingEl.hasAttribute(folded));
+  ui.cleanup();
+});
+
+test('prose step containing nested thinking-block stays pinned at tier 0 while nested thinking-block folds', () => {
+  const ui = mount({ running: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const openingStep = {
+    step: { case: 'plannerResponse', value: { response: '收到，我先只读排查。' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 } },
+  };
+  const readStep = {
+    step: { case: 'generic' },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 3 }, toolCall: { name: 'read_file', id: 'r1' } },
+  };
+  props.container.steps = [userStep, openingStep, readStep];
+  ui.readRow.setAttribute('data-step-index', '3');
+  ui.nativeButton.__reactFiber$fixture.memoizedProps.children.props.node.groups = [
+    { type: 'toolGroupCollapsible', steps: [readStep] },
+  ];
+
+  const proseWrap = new ui.El('div', { 'data-step-index': '2' });
+  proseWrap.textContent = '收到，我先只读排查。';
+  const nestedThink = new ui.El('div', { 'data-testid': 'thinking-block' });
+  nestedThink.textContent = '正在思考';
+  proseWrap.append(nestedThink);
+  ui.list.prepend(proseWrap);
+  ui.flush();
+
+  assert.ok(proseWrap.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(!proseWrap.hasAttribute('data-ag-turn-activity-detail'));
+  assert.ok(nestedThink.hasAttribute(folded));
+
+  ui.summary().click();
+  ui.flush();
+  assert.ok(nestedThink.hasAttribute(folded));
+  ui.cleanup();
+});
+
+test('domConcreteStepCaption ignores pending checklist titles inside step-plan', () => {
+  const ui = mount({ running: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const bareTool = {
+    step: { case: 'generic' },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 }, toolCall: { name: 'custom_wait_tool', id: 'w1' } },
+  };
+  props.container.steps = [userStep, bareTool];
+  ui.shell.remove();
+  ui.prose.remove();
+
+  const planItem = new ui.El('div', { 'data-testid': 'step-plan-item' });
+  const planTitle = new ui.El('span', { class: 'truncate' });
+  planTitle.textContent = '运行 claude-micro 单元测试';
+  planItem.append(planTitle);
+  ui.plan.append(planItem);
+
+  const bareRow = new ui.El('div', { 'data-step-index': '2' });
+  ui.list.append(bareRow);
+  ui.flush();
+
+  const caption = ui.summary().children[0].textContent;
+  assert.ok(!caption.includes('claude-micro'));
+  ui.cleanup();
+});
+
+test('read-only phaseLogs container stays hidden in Step 1, renders phase summary + milestone prose in Step 2, and hides on completion', () => {
+  const ui = mount({ running: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const openingStep = {
+    step: { case: 'plannerResponse', value: { response: '我先只读排查。' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 } },
+  };
+  const readStep = {
+    step: { case: 'generic' },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 3 }, toolCall: { name: 'read_file', id: 'r1', argumentsJson: JSON.stringify({ Path: 'a.js' }) } },
+  };
+  const milestoneStep = {
+    step: { case: 'plannerResponse', value: { response: '已完成读取，正在运行测试。' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 4 } },
+  };
+  const cmdStep = {
+    step: { case: 'generic' },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 5 }, toolCall: { name: 'run_command', id: 'c1', argumentsJson: JSON.stringify({ CommandLine: 'node --test' }) } },
+  };
+  const finalStep = {
+    step: { case: 'plannerResponse', value: { response: '全部完成。' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 6 } },
+  };
+
+  props.container.steps = [userStep, openingStep, readStep];
+  ui.readRow.setAttribute('data-step-index', '3');
+  ui.nativeButton.__reactFiber$fixture.memoizedProps.children.props.node.groups = [
+    { type: 'toolGroupCollapsible', steps: [readStep] },
+  ];
+  const openingEl = new ui.El('div', { 'data-step-index': '2' });
+  openingEl.textContent = '我先只读排查。';
+  ui.list.prepend(openingEl);
+  ui.flush();
+
+  assert.equal(ui.response.querySelector('[data-ag-turn-activity-phases]'), null);
+
+  const milestoneEl = new ui.El('div', { 'data-step-index': '4' });
+  milestoneEl.textContent = '已完成读取，正在运行测试。';
+  ui.list.append(milestoneEl);
+  props.container.steps = [userStep, openingStep, readStep, milestoneStep, cmdStep];
+  ui.flush();
+
+  const phasesEl = ui.response.querySelector('[data-ag-turn-activity-phases]');
+  assert.ok(phasesEl);
+  assert.equal(phasesEl.hidden, false);
+  assert.equal(phasesEl.parentElement, ui.list);
+  assert.equal(phasesEl.children.length, 2);
+  assert.equal(phasesEl.children[0].className, 'ag-turn-activity-phase-summary');
+  assert.ok(phasesEl.children[0].textContent.includes('a.js'));
+  assert.equal(phasesEl.children[1].className, 'ag-turn-activity-phase-prose');
+  assert.equal(phasesEl.children[1].textContent, '已完成读取，正在运行测试。');
+
+  props.container.steps = [userStep, openingStep, readStep, milestoneStep, { ...cmdStep, status: 3 }, finalStep];
+  ui.complete();
+  assert.equal(phasesEl.hidden, true);
+  ui.cleanup();
+});
+
+test('settled worked-for-collapsible containing thinkingIndicator with non-thinking narration before answer folds cleanly, while final answer thinkingIndicator stays native', () => {
+  const ui = mount({ running: false });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const runStep = { ...props.container.steps[1], status: 3 };
+  const readStep = props.container.steps[2];
+  const openingStep = {
+    step: { case: 'plannerResponse', value: { response: '我先只读检查三个文件。', thinking: 'Reasoning...' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 1 } },
+  };
+  userStep.metadata.sourceTrajectoryStepInfo.stepIndex = 0;
+  const answerStep = props.container.steps[3];
+  props.container.steps = [userStep, openingStep, runStep, readStep, answerStep];
+
+  const workProps = ui.nativeButton.__reactFiber$fixture.memoizedProps;
+  workProps.children.props.node.groups = [
+    { type: 'thinkingIndicator', stepHasNonThinkingContent: true, step: openingStep },
+    { type: 'toolGroupCollapsible', steps: [runStep, readStep] },
+  ];
+  ui.flush();
+
+  assert.ok(ui.summary());
+  assert.ok(ui.shell.hasAttribute(folded));
+
+  workProps.children.props.node.groups = [
+    { type: 'thinkingIndicator', stepHasNonThinkingContent: true, step: answerStep },
+    { type: 'toolGroupCollapsible', steps: [runStep, readStep] },
+  ];
+  ui.flush();
+
+  assert.ok(!ui.shell.hasAttribute(folded));
+  ui.cleanup();
+});
+
+test('settled collapsed worked-for-collapsible with step-plan inside bleed-contain folds without leaving native worked-for button visible', () => {
+  const ui = mount({ running: false });
+  ui.plan.remove();
+  // Remove step-index rows from body to simulate a collapsed native body that only contains step-plan.
+  while (ui.body.firstElementChild) ui.body.firstElementChild.remove();
+  ui.body.append(ui.plan);
+  ui.shell.append(ui.body);
+  ui.flush();
+
+  assert.ok(ui.summary());
+  assert.ok(ui.shell.hasAttribute(folded) || ui.nativeButton.hasAttribute('data-ag-turn-activity-managed'));
+  assert.ok(ui.plan.hasAttribute(folded));
+  ui.cleanup();
+});
+
+test('settled worked-for-collapsible with array disclosure.children and settled stepPlan group item folds cleanly while unknownControl stays native', () => {
+  const ui = mount({ running: false });
+  const workProps = ui.nativeButton.__reactFiber$fixture.memoizedProps;
+  const origGroups = workProps.children.props.node.groups;
+  workProps.children = [
+    { type: 'div', props: { 'data-testid': 'step-plan-wrapper' } },
+    { props: { node: { groups: [...origGroups, { type: 'stepPlan' }] } } },
+  ];
+  ui.flush();
+
+  assert.ok(ui.summary());
+  assert.ok(ui.shell.hasAttribute(folded));
+
+  workProps.children[1].props.node.groups.push({ type: 'unknownControl' });
+  ui.flush();
+
+  assert.ok(!ui.shell.hasAttribute(folded));
   ui.cleanup();
 });

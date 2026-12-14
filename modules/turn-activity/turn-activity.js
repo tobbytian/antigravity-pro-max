@@ -1,22 +1,35 @@
 /* __AG_PLUGIN_TURN_ACTIVITY_START__ */
-((ctx, model) => {
+((ctx, model, cornerDotsLib) => {
   if (typeof window === 'undefined' || window.top !== window || window.location.protocol === 'plugin' || !model ||
       ctx?.config?.enabled === false || ctx?.modules?.customCss === false || ctx?.modules?.turnActivity === false) return;
-  const VIEW = '[data-testid="conversation-view"]';
+  const VIEW = '[data-testid="conversation-view"], [data-testid="side-question-tab-conversation"]';
   const RESPONSE = '[data-testid="agent-response"]';
-  const AUX = '[data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
+  const VIEW_RESPONSE = '[data-testid="conversation-view"] [data-testid="agent-response"], [data-testid="side-question-tab-conversation"] [data-testid="agent-response"]';
+  const AUX = '[data-testid="subagent-tab-conversation"]';
   const WORK = 'worked-for-collapsible';
   const TOOLS = 'tool-group-collapsible';
   const WORK_BUTTON = `button[data-testid="${WORK}"]`;
   const TOOL_BUTTON = `button[data-testid="${TOOLS}"]`;
   const DISCLOSURES = `${WORK_BUTTON}, ${TOOL_BUTTON}`;
   const NATIVE_STATUS = '[data-testid="ephemeral-tool-status"]';
-  const CONTROL = '[data-testid="step-plan"], [data-testid="step-plan-chip"], [data-testid="running-items-panel"], [data-testid="interaction-takeover-card"], [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid*="artifact"], [data-testid*="mcp-app"], [data-testid*="preview"], [data-testid*="widget"], [role="alert"], [role="alertdialog"], [role="dialog"], iframe, video, audio, canvas, form, input, textarea, select';
+  const THINKING_INDICATOR = '[data-testid="thinking-indicator"]';
+  const PENDING_WORKING_RE = /^(?:正在工作|Working)\s*(?:\.{0,3}|…)?$/i;
+  const PENDING_THINK_THRESHOLD_MS = 5000;
+  const THINKING_CAPTION_RE = /^(?:正在思考|思考中?|Thinking(?:\b|$))/i;
+  const THINKING_BUTTON_RE = /^(?:已思考|正在思考|Thought for|Thinking)(?:\s+[\d<]+.*)?$/i;
+  const PLAN_CONTROL = '[data-testid="step-plan"], [data-testid="step-plan-chip"]';
+  const NON_PLAN_CONTROL = '[data-testid="running-items-panel"], [data-testid="interaction-takeover-card"], [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid*="artifact"], [data-testid*="mcp-app"], [data-testid*="preview"], [data-testid*="widget"], [role="alert"], [role="alertdialog"], [role="dialog"], iframe, video, audio, canvas, form, input, textarea, select';
+  const CONTROL = `${PLAN_CONTROL}, ${NON_PLAN_CONTROL}`;
   const TAKEOVER = '[data-testid="interaction-takeover-card"]';
   const ATTENTION = `${TAKEOVER}, [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"]`;
-  const UI = '[data-ag-turn-activity-bar], [data-ag-turn-activity-spotlights], [data-ag-turn-activity-ui], [data-ag-turn-activity-lightbox], [data-ag-turn-activity-output-toggle]';
+  const UI = '[data-ag-turn-activity-bar], [data-ag-turn-activity-spotlights], [data-ag-turn-activity-phases], [data-ag-turn-activity-ui], [data-ag-turn-activity-lightbox]';
   const ROW = 'data-ag-turn-activity-row';
+  const NARRATION = 'data-ag-turn-activity-narration';
   const FOLD = 'data-ag-turn-activity-fold';
+  const HOST = 'data-ag-turn-activity-host';
+  const PROSE = 'data-ag-turn-activity-prose';
+  const PLAN = 'data-ag-turn-activity-plan';
+  const DETAIL = 'data-ag-turn-activity-detail';
   const CONTAINER = 'data-ag-turn-activity-container';
   const TIMELINE = 'data-ag-turn-activity-timeline';
   const USED = 'data-ag-turn-activity-managed';
@@ -24,14 +37,11 @@
   const PREVIEW_SCROLL = 'data-ag-turn-activity-preview-scroll';
   const OVERFLOW = 'data-ag-turn-activity-overflow';
   const SCROLLED_END = 'data-ag-turn-activity-scrolled-end';
-  const OUTPUT_EXPANDED = 'data-ag-turn-activity-output-expanded';
-  const OUTPUT_TOGGLE = 'data-ag-turn-activity-output-toggle';
   const NATIVE_SCROLLBAR = 'data-native-scrollbar';
   const TERMINAL_PROMPT = '[class~="group/terminal-card"] > .font-mono > span.whitespace-pre-wrap.break-all';
   const summaries = new Map();
   const preferences = new Map();
   const viewKeys = new WeakMap();
-  const expandedOutputs = new WeakSet();
   let nextView = 0;
   const runningResponses = new Set();
   const dirtyResponses = new Set();
@@ -40,6 +50,7 @@
   let disposed = false;
   let timer = null;
   let timerIsRaf = false;
+  let sendSettleUntil = 0;
   let lightbox = null;
   const resolvedImages = new Map();
   const pendingImages = new Map();
@@ -112,6 +123,24 @@
   const ownSteps = (response, selector) => [...response.querySelectorAll(selector)]
     .filter(el => el.closest(RESPONSE) === response && !el.closest(AUX) && !el.closest(UI));
   const hasControl = node => Boolean(node.matches(CONTROL) || node.querySelector(CONTROL));
+  const hasBlockingControl = (node, turn) => turn?.running
+    ? hasControl(node)
+    : Boolean(node.matches(NON_PLAN_CONTROL) || node.querySelector(NON_PLAN_CONTROL));
+
+  function extractWorkGroups(children, depth = 0) {
+    if (!children || depth > 3) return null;
+    if (Array.isArray(children)) {
+      for (const child of children) {
+        const found = extractWorkGroups(child, depth + 1);
+        if (found) return found;
+      }
+      return null;
+    }
+    if (Array.isArray(children?.props?.node?.groups)) return children.props.node.groups;
+    if (Array.isArray(children?.props?.groups)) return children.props.groups;
+    if (children?.props?.children) return extractWorkGroups(children.props.children, depth + 1);
+    return null;
+  }
 
   function nativeProps(el, predicate) {
     const key = Object.keys(el).find(name => name.startsWith('__reactFiber$'));
@@ -128,10 +157,18 @@
     if (!disclosure) return null;
     const header = button.parentElement;
     const shell = header?.classList.contains('relative') ? header : header?.parentElement;
-    if (!shell?.classList.contains('relative') || header.firstElementChild !== button ||
+    const isLeadingPlanOnly = () => {
+      if (turn?.running || !header) return false;
+      for (const child of header.children) {
+        if (child === button) return true;
+        if (!child.matches?.(PLAN_CONTROL)) return false;
+      }
+      return false;
+    };
+    if (!shell?.classList.contains('relative') || (header.firstElementChild !== button && !isLeadingPlanOnly()) ||
         (shell !== header && shell.firstElementChild !== header)) return null;
     const body = [...shell.children].find(el => el.classList.contains('bleed-contain')) || null;
-    const bodyHasControl = Boolean(body && hasControl(body));
+    const bodyHasControl = Boolean(body && hasBlockingControl(body, turn));
     const safeStep = step => turn.activity.has(model.indexOfStep(step)) && Boolean(model.classify(step));
     const safeSteps = steps => Array.isArray(steps) && steps.length > 0 && steps.every(safeStep);
     const hasFoldableRowInBody = () => Boolean(body && [...body.querySelectorAll('div[data-step-index]')].some(row => {
@@ -140,19 +177,51 @@
     }));
     let partial = bodyHasControl;
     if (type === WORK) {
-      const groups = disclosure.children?.props?.node?.groups;
+      const groups = extractWorkGroups(disclosure.children);
       // Only host-grouped prose strictly before a separate, identified final answer is treated as narration.
       const workNarration = step => {
         const index = model.indexOfStep(step);
+        if (index != null && turn.narrationSteps?.has(index)) return true;
         const value = step?.step?.value ?? step?.plannerResponse;
-        return !turn.running && turn.startIndex != null && turn.answerIndex != null && index != null &&
-          index > turn.startIndex && index < turn.answerIndex &&
-          (step.step?.case === 'plannerResponse' || step.type === 15 || step.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE') &&
-          model.statusOf(step) === 'done' && Boolean(value?.response?.trim?.() || value?.modifiedResponse?.trim?.()) &&
-          !step.error && !step.attachments?.length && !value?.media?.length && !value?.citations?.length && !step.citations?.length;
+        const isPlanner = step?.step?.case === 'plannerResponse' || step?.type === 15 || step?.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
+        if (!isPlanner || model.statusOf(step) !== 'done') return false;
+        if (step.error || step.attachments?.length || value?.media?.length || value?.citations?.length || step.citations?.length) return false;
+        const hasText = Boolean(value?.response?.trim?.() || value?.modifiedResponse?.trim?.());
+        if (!hasText) {
+          return (turn.startIndex == null || (index != null && index > turn.startIndex)) &&
+            (turn.answerIndex == null || index !== turn.answerIndex);
+        }
+        return turn.startIndex != null && index != null && index > turn.startIndex &&
+          (turn.running ? (turn.lastIndex != null && index < turn.lastIndex) : (turn.answerIndex != null && index < turn.answerIndex));
       };
-      if (!Array.isArray(groups) || !groups.length || !groups.every(item => item?.type === 'step' ? safeStep(item.step) || workNarration(item.step) :
-        item?.type === 'toolGroupCollapsible' ? safeSteps(item.steps) : item?.type === 'thinkingIndicator' && !item.stepHasNonThinkingContent)) return null;
+      const settledWorkTool = step => {
+        const index = model.indexOfStep(step);
+        if (index == null || !turn.toolSteps?.has(index)) return false;
+        if (turn.startIndex != null && index <= turn.startIndex) return false;
+        if (model.statusOf(step) !== 'done') return false;
+        const value = step?.step?.value ?? step?.codeAction;
+        if (step?.attachments?.length || value?.media?.length || value?.result?.media?.length) return false;
+        const toolName = String(step?.metadata?.toolCall?.name || '').toLowerCase();
+        if (/^(?:open_artifact|notify_user)$/.test(toolName)) return false;
+        return true;
+      };
+      const workItemStep = step => safeStep(step) || workNarration(step) || settledWorkTool(step);
+      const safeThinkingItem = item => {
+        if (!item.stepHasNonThinkingContent) return true;
+        if (item.step && workNarration(item.step)) return true;
+        const idx = model.indexOfStep(item.step) ??
+          model.indexOfStep(item.steps?.[0]) ??
+          (Number.isSafeInteger(item.stepIndex) ? item.stepIndex :
+            Number.isSafeInteger(item.originalIndex) ? item.originalIndex :
+            Number.isSafeInteger(item.index) ? item.index : null);
+        return idx != null && (Boolean(turn.narrationSteps?.has(idx)) ||
+          (!turn.running && turn.startIndex != null && turn.answerIndex != null && idx > turn.startIndex && idx < turn.answerIndex));
+      };
+      const settledPlanItem = item => !turn.running && /^(?:stepPlan|step_plan|plan|checklist|taskList|task_list)$/i.test(String(item?.type || ''));
+      if (!Array.isArray(groups) || !groups.length || !groups.every(item => item?.type === 'step' ? workItemStep(item.step) :
+        item?.type === 'toolGroupCollapsible' ? Array.isArray(item.steps) && item.steps.length > 0 && item.steps.every(workItemStep) :
+        item?.type === 'thinkingIndicator' ? safeThinkingItem(item) :
+        settledPlanItem(item))) return null;
     } else {
       const props = nativeProps(button, p => Array.isArray(p.steps) && typeof p.isRunning === 'boolean');
       if (!safeSteps(props?.steps)) {
@@ -162,7 +231,7 @@
     }
     if (partial && !hasFoldableRowInBody()) return null;
     // A plan chip or expanded native checklist can be a sibling of the work body.
-    const standalone = !partial && shell === header && !disclosure.trailing && !disclosure.belowTrigger && !hasControl(shell);
+    const standalone = !partial && shell === header && !disclosure.trailing && !disclosure.belowTrigger && !hasBlockingControl(shell, turn);
     const visible = disclosure.triggerVisible !== false && !button.hidden && !button.classList.contains('hidden');
     if (!visible && !body) return null;
     return { button, shell, body, standalone, partial, visible };
@@ -171,7 +240,16 @@
   function rowsFor(steps, turn) {
     return steps.filter(row => {
       const index = Number(row.getAttribute('data-step-index'));
-      if (!row.getAttribute('data-step-index')?.trim() || !turn.activity.has(index) || hasControl(row) || row.querySelector(DISCLOSURES)) return false;
+      if (!row.getAttribute('data-step-index')?.trim() || hasControl(row) || row.querySelector(DISCLOSURES)) return false;
+      const inActivity = turn.activity.has(index);
+      const inNarration = Boolean(turn.narrationSteps?.has(index));
+      if (!inActivity && !inNarration) return false;
+      if (inNarration && !inActivity) {
+        const hasNonDecorativeImg = [...row.querySelectorAll('img')].some(img =>
+          !img.closest(UI) && !img.closest(AUX) &&
+          !isDecorativeOrIconImage(img, img.currentSrc || img.getAttribute('src') || img.src || ''));
+        if (hasNonDecorativeImg) return false;
+      }
       const ancestor = row.parentElement?.closest('div[data-step-index]');
       return !ancestor || ancestor.getAttribute('data-step-index') !== row.getAttribute('data-step-index');
     });
@@ -189,12 +267,17 @@
       (!window.__ag_runtime_ui_lang && ctx?.config?.installedLocale === 'en');
   }
 
-  function elapsed(ms) {
+  function elapsed(ms, english) {
     const seconds = Math.max(0, Math.floor(ms / 1000));
-    if (seconds < 1) return '<1s';
-    if (seconds < 60) return `${seconds}s`;
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-    return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`;
+    if (seconds < 1) return '';
+    if (english) {
+      if (seconds < 60) return `${seconds}s`;
+      if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+      return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`;
+    }
+    if (seconds < 60) return `${seconds}秒`;
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+    return `${Math.floor(seconds / 3600)}小时${Math.floor(seconds % 3600 / 60)}分${seconds % 60}秒`;
   }
 
   function closeLightbox() {
@@ -475,7 +558,7 @@
     let best = '';
     for (let i = nodes.length - 1; i >= 0; i--) {
       const el = nodes[i];
-      if (!el || el.closest?.('[data-ag-turn-activity-bar], [data-ag-turn-activity-ui], [data-ag-turn-activity-spotlights]')) continue;
+      if (!el || el.closest?.('[data-ag-turn-activity-bar], [data-ag-turn-activity-ui], [data-ag-turn-activity-spotlights], [data-testid="step-plan"], [data-testid="step-plan-chip"]')) continue;
       const raw = String(el.getAttribute?.('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
       if (!raw || raw.length > 140) continue;
       if (/^(?:thinking|thought|正在思考|已思考|思考|正在处理|working)/i.test(raw)) continue;
@@ -485,7 +568,17 @@
         .replace(/\s*[›>]\s*$/, '')
         .trim();
       if (!cleaned) continue;
-      if (/^(?:正在|running|reading|editing|searching|calling|using)/i.test(cleaned)) {
+      const enProgressive = cleaned.match(/^(Running|Reading|Editing|Searching|Calling|Using)\s+(.+)$/i);
+      if (enProgressive) {
+        if (!english) {
+          const zhVerbs = { running: '正在运行', reading: '正在读取', editing: '正在编辑', searching: '正在搜索', calling: '正在调用', using: '正在使用' };
+          best = `${zhVerbs[enProgressive[1].toLowerCase()] || '正在处理'} ${enProgressive[2]}`;
+        } else {
+          best = cleaned;
+        }
+        break;
+      }
+      if (/^正在/.test(cleaned)) {
         best = cleaned;
         break;
       }
@@ -510,7 +603,26 @@
     return best;
   }
 
-  function liveCaption(response, turn, english) {
+  function nativeEphemeralCaption(response) {
+    let best = '';
+    for (const el of ownSteps(response, NATIVE_STATUS)) {
+      if (hasControl(el)) continue;
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || PENDING_WORKING_RE.test(text) || THINKING_CAPTION_RE.test(text)) continue;
+      best = text.slice(0, 140);
+    }
+    return best;
+  }
+
+  function hasLiveDomThinking(response) {
+    return ownSteps(response, `${NATIVE_STATUS}, ${THINKING_INDICATOR}, [data-testid="thinking-block"]`).some(el => {
+      if (hasControl(el)) return false;
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      return THINKING_CAPTION_RE.test(text);
+    });
+  }
+
+  function liveCaption(response, turn, english, { ephemeralText = '', liveThinking = false } = {}) {
     let caption = '';
     // 1. Confirmed phase phrase scoped to this turn and current phase.
     if (turn.phase?.text) {
@@ -530,8 +642,14 @@
       const domStep = domConcreteStepCaption(response, english);
       if (domStep) {
         caption = domStep;
+      } else if (turn.current?.kind && turn.current.kind !== 'other') {
+        caption = actionLabel(turn.current, english);
+      } else if (ephemeralText) {
+        caption = ephemeralText;
       } else if (turn.current?.kind) {
         caption = actionLabel(turn.current, english);
+      } else if (turn.thinking || liveThinking) {
+        caption = english ? 'Thinking' : '思考';
       } else if (turn.latest?.kind) {
         caption = actionLabel(turn.latest, english);
       } else {
@@ -609,7 +727,30 @@
     if (el.hidden !== !value) el.hidden = !value;
   }
 
-  function placeSummary(response, bar, spotlights, groups) {
+  function directChildOf(ancestor, el) {
+    let cur = el;
+    while (cur && cur.parentElement !== ancestor) cur = cur.parentElement;
+    return cur || null;
+  }
+
+  function findStepHost(response, groups, steps, planEl) {
+    const explicit = ownSteps(response, '[data-step-list]')[0];
+    if (explicit) return explicit;
+    const items = [planEl, ...groups.map(g => g.shell), ...steps].filter(el => el && el.isConnected && response.contains(el));
+    if (items.length >= 2) {
+      let lca = items[0].parentElement;
+      while (lca && lca !== response && !items.every(el => lca.contains(el))) {
+        lca = lca.parentElement;
+      }
+      if (lca && response.contains(lca)) return lca;
+    }
+    if (items.length === 1 && items[0].parentElement && response.contains(items[0].parentElement)) {
+      return items[0].parentElement;
+    }
+    return ownSteps(response, '[data-step-rows]')[0] || response;
+  }
+
+  function placeSummary(response, bar, spotlights, groups, host = findStepHost(response, groups, [], null)) {
     const visibleControl = selector => ownSteps(response, selector)
       .find(el => !el.closest('[role="dialog"]') && !el.closest(`[${FOLD}]`) && el.getClientRects().length > 0);
     const plan = visibleControl('[data-testid="step-plan"]');
@@ -617,35 +758,27 @@
     const chipHeader = chip
       ? groups.find(g => g.button.parentElement !== g.shell && g.button.parentElement?.contains(chip))?.button.parentElement
       : null;
-    const anchor = plan || chipHeader || chip;
+    const trailingAnchor = (plan && groups.some(g => g.shell === plan.parentElement || g.shell.contains(plan)) ? plan : null) || chipHeader || chip;
     const focused = bar.contains(document.activeElement)
       ? document.activeElement
       : (spotlights?.contains(document.activeElement) ? document.activeElement : null);
-    if (anchor) {
-      if (anchor.nextElementSibling !== bar) {
-        anchor.after(bar);
+    if (trailingAnchor) {
+      if (trailingAnchor.nextElementSibling !== bar) {
+        trailingAnchor.after(bar);
         focused?.focus?.({ preventScroll: true });
       }
-    } else {
-      const host = ownSteps(response, '[data-step-list]')[0] || ownSteps(response, '[data-step-rows]')[0] || response;
-      if (host.firstElementChild !== bar) {
-        host.prepend(bar);
-        focused?.focus?.({ preventScroll: true });
-      }
+    } else if (bar.parentElement !== host) {
+      host.prepend(bar);
+      focused?.focus?.({ preventScroll: true });
     }
     if (spotlights && bar.nextElementSibling !== spotlights) {
       bar.after(spotlights);
       focused?.focus?.({ preventScroll: true });
     }
+    return host;
   }
 
-  function ensureSummary(response, key, groups) {
-    let record = summaries.get(response);
-    if (record?.key === key && record.bar.isConnected) {
-      placeSummary(response, record.bar, record.spotlights, groups);
-      return record;
-    }
-    if (record) removeSummary(response, record);
+  function createBarElements() {
     const bar = document.createElement('div');
     bar.setAttribute('data-ag-turn-activity-bar', '');
     const button = document.createElement('button');
@@ -666,6 +799,10 @@
     const status = make('span', 'status');
     status.setAttribute('aria-hidden', 'true');
     status.append(make('span', 'dot'));
+    const mark = make('span', 'mark');
+    mark.setAttribute('data-cds', 'WorkingMark');
+    mark.setAttribute('aria-hidden', 'true');
+    mark.hidden = true;
     if (typeof document.createElementNS === 'function') {
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
@@ -686,19 +823,34 @@
       svg.append(box, check);
       status.append(svg);
     }
-    button.append(caption, age, added, removed, icon, status);
+    button.append(caption, age, added, removed, icon, status, mark);
     const thumbs = make('div', 'thumbs');
     thumbs.hidden = true;
     bar.append(button, thumbs);
+    return { bar, button, caption, age, added, removed, icon, status, mark, thumbs };
+  }
+
+  function ensureSummary(response, key, groups, host) {
+    let record = summaries.get(response);
+    if (record?.key === key && record.bar.isConnected) {
+      placeSummary(response, record.bar, record.spotlights, groups, host);
+      return record;
+    }
+    if (record) removeSummary(response, record);
+    const { bar, button, thumbs, caption, age, added, removed, icon, mark } = createBarElements();
     const spotlights = document.createElement('div');
     spotlights.setAttribute('data-ag-turn-activity-spotlights', '');
     spotlights.hidden = true;
-    record = { key, bar, spotlights, button, thumbs, caption, age, added, removed, images: [], thumbSig: '', spotlightSig: '', attempted: new WeakSet(),
-      marks: new Map(), outputToggles: new Map(), scrollListeners: new Map(), resize: null };
+    const phases = document.createElement('div');
+    phases.setAttribute('data-ag-turn-activity-phases', '');
+    phases.hidden = true;
+    record = { key, bar, spotlights, phases, button, thumbs, caption, age, added, removed, icon, mark, dots: null, images: [], thumbSig: '', spotlightSig: '', phasesSig: '', attempted: new WeakSet(),
+      marks: new Map(), scrollListeners: new Map(), resize: null };
     // The native checklist sometimes sits inside the detail body. Preserve it rather than moving React nodes.
-    placeSummary(response, bar, spotlights, groups);
+    placeSummary(response, bar, spotlights, groups, host);
     summaries.set(response, record);
     button.addEventListener('click', () => {
+      if (button.getAttribute('data-ag-turn-pending') === '1' || icon.hidden) return;
       const open = !preferences.get(key);
       preferences.set(key, open);
       if (preferences.size > 180) preferences.delete(preferences.keys().next().value);
@@ -786,12 +938,10 @@
     return filtered.filter(el => !filtered.some(other => other !== el && el.contains(other)));
   }
 
-  function syncRowOutputs(row, mark, desired, english, activeToggleRows, activeOverflowEls, entry) {
-    const { outputToggles, scrollListeners } = entry;
+  function syncRowOutputs(row, mark, desired, activeOverflowEls, entry) {
+    const { scrollListeners } = entry;
     const targets = findOutputTargets(row, desired);
-    const expanded = expandedOutputs.has(row);
     const overflowing = targets.filter(isOutputOverflowing);
-    if (expanded) mark(row, OUTPUT_EXPANDED);
     for (const el of overflowing) {
       mark(el, OVERFLOW);
       activeOverflowEls.add(el);
@@ -813,40 +963,9 @@
         scrollListeners.set(el, onScroll);
       }
     }
-    if (!overflowing.length && !expanded) return;
-    activeToggleRows.add(row);
-    let toggle = outputToggles.get(row);
-    if (!toggle) {
-      toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'ag-turn-activity-output-toggle';
-      toggle.setAttribute(OUTPUT_TOGGLE, '');
-      toggle.addEventListener('click', ev => {
-        ev.stopPropagation();
-        if (expandedOutputs.has(row)) expandedOutputs.delete(row);
-        else expandedOutputs.add(row);
-        render([row.closest(RESPONSE)]);
-      });
-      outputToggles.set(row, toggle);
-    }
-    const label = expanded ? (english ? 'Collapse' : '收起') : (english ? 'Expand all' : '展开全部');
-    if (toggle.textContent !== label) toggle.textContent = label;
-    setAttr(toggle, 'aria-expanded', String(expanded));
-    const anchor = overflowing[overflowing.length - 1] || targets[targets.length - 1];
-    if (anchor && anchor.parentElement === row) {
-      if (anchor.nextElementSibling !== toggle) anchor.after(toggle);
-    } else if (toggle.parentElement !== row) {
-      row.append(toggle);
-    }
   }
 
-  function pruneOutputs({ outputToggles, scrollListeners }, activeToggleRows, activeOverflowEls) {
-    for (const [row, toggle] of outputToggles) {
-      if (!activeToggleRows?.has(row)) {
-        toggle.remove();
-        outputToggles.delete(row);
-      }
-    }
+  function pruneOutputs({ scrollListeners }, activeOverflowEls) {
     for (const [el, handler] of scrollListeners) {
       if (!activeOverflowEls?.has(el)) {
         el.removeEventListener?.('scroll', handler);
@@ -858,44 +977,265 @@
 
   function removeSummary(response, entry) {
     runningResponses.delete(response);
+    entry.dots?.destroy?.();
+    entry.dots = null;
     entry.resize?.disconnect();
     pruneOutputs(entry);
     applyMarks(entry, new Map());
     entry.bar.remove();
     entry.spotlights.remove();
+    entry.phases.remove();
     summaries.delete(response);
+  }
+
+  function pendingWorkingNodes(response, view, scanLeaves = true) {
+    const matches = [];
+    const seen = new Set();
+    const matchedStatuses = new Set();
+    const excludedLeaf = '[data-testid="user-input-step"], [data-markdown-root], .prose, .markdown, pre, code, button, a, input, textarea, [role="dialog"], [role="alert"], [role="alertdialog"]';
+    const isEligible = (el) => {
+      if (!el || !el.isConnected) return false;
+      const raw = el.textContent || '';
+      if (raw.length > 32) return false;
+      const text = raw.replace(/\s+/g, ' ').trim();
+      if (!PENDING_WORKING_RE.test(text)) return false;
+      if (el.closest(AUX) || el.closest(UI) || el.closest(excludedLeaf)) return false;
+      return Boolean(el.closest(`[${FOLD}]`) || el.getClientRects().length > 0);
+    };
+    const pushTarget = (target) => {
+      if (!target || seen.has(target)) return;
+      seen.add(target);
+      matches.push(target);
+    };
+    for (const el of ownSteps(response, `${NATIVE_STATUS}, ${THINKING_INDICATOR}`)) {
+      if (!isEligible(el)) continue;
+      matchedStatuses.add(el);
+      pushTarget(el);
+    }
+    if (view) {
+      for (const el of view.querySelectorAll(`${NATIVE_STATUS}, ${THINKING_INDICATOR}`)) {
+        const owner = el.closest(RESPONSE);
+        if (owner && owner !== response) continue;
+        if (matchedStatuses.has(el) || !isEligible(el)) continue;
+        matchedStatuses.add(el);
+        pushTarget(el);
+      }
+    }
+    if (scanLeaves) {
+      const roots = [response];
+      let sib = response.nextElementSibling;
+      for (let i = 0; i < 2 && sib; i++, sib = sib.nextElementSibling) {
+        if (!sib.matches?.(`${RESPONSE}, [data-testid="user-input-step"]`)) roots.push(sib);
+      }
+      for (const root of roots) {
+        for (const leaf of root.querySelectorAll('span, div, p')) {
+          if (leaf.children.length > 0) continue;
+          const statusAncestor = leaf.closest(`${NATIVE_STATUS}, ${THINKING_INDICATOR}`);
+          if (statusAncestor && matchedStatuses.has(statusAncestor)) continue;
+          if (!isEligible(leaf)) continue;
+          let target = leaf;
+          const parent = leaf.parentElement;
+          if (parent && parent !== view && !parent.matches?.(`${VIEW}, ${RESPONSE}, [data-step-list], [data-step-rows]`) &&
+              parent.children.length === 1 && !parent.closest(excludedLeaf) &&
+              PENDING_WORKING_RE.test((parent.textContent || '').replace(/\s+/g, ' ').trim())) {
+            target = parent;
+          }
+          pushTarget(target);
+        }
+      }
+    }
+    return matches;
+  }
+
+  function thinkingBlocksFor(response, rows) {
+    const blocks = ownSteps(response, '[data-testid="thinking-block"]').filter(el =>
+      !hasControl(el) && !rows.some(r => r === el || r.contains(el)));
+    const out = [...blocks];
+    const seen = new Set(out);
+    for (const btn of ownSteps(response, 'button[aria-expanded]')) {
+      if (btn.matches?.(DISCLOSURES) || btn.closest?.(DISCLOSURES) || hasControl(btn)) continue;
+      if (rows.some(r => r === btn || r.contains(btn)) || blocks.some(b => b === btn || b.contains(btn))) continue;
+      const text = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!THINKING_BUTTON_RE.test(text)) continue;
+      let target = btn;
+      const parent = btn.parentElement;
+      if (parent && parent !== response && !parent.matches?.('[data-step-list], [data-step-rows], div[data-step-index]') &&
+          !hasControl(parent) && !parent.querySelector?.('[data-markdown-root], .prose') &&
+          !rows.some(r => r === parent || parent.contains(r))) {
+        target = parent;
+      }
+      if (!seen.has(target)) {
+        seen.add(target);
+        out.push(target);
+      }
+    }
+    return out;
+  }
+
+  function syncPhases(entry, host, turn, english) {
+    const show = Boolean(turn.running && Array.isArray(turn.phaseLogs) && turn.phaseLogs.length > 0);
+    if (!show) {
+      if (!entry.phases.hidden || entry.phasesSig !== '') {
+        entry.phasesSig = '';
+        while (entry.phases.firstElementChild) entry.phases.firstElementChild.remove();
+        entry.phases.hidden = true;
+      }
+      return;
+    }
+    if (entry.phases.parentElement !== host) host.append(entry.phases);
+    const items = [];
+    for (const seg of turn.phaseLogs) {
+      if (seg.type === 'summary') {
+        const text = finishedCaption(seg, english, null);
+        if (text) items.push({ cls: 'ag-turn-activity-phase-summary', text });
+      } else if (seg.type === 'prose' && seg.text) {
+        items.push({ cls: 'ag-turn-activity-phase-prose', text: seg.text });
+      }
+    }
+    const sig = `${english}|${items.map(i => `${i.cls}:${i.text}`).join('\n')}`;
+    if (entry.phasesSig === sig) return;
+    entry.phasesSig = sig;
+    while (entry.phases.firstElementChild) entry.phases.firstElementChild.remove();
+    entry.phases.hidden = !items.length;
+    for (const item of items) {
+      const node = document.createElement('div');
+      node.className = item.cls;
+      node.textContent = item.text;
+      entry.phases.append(node);
+    }
   }
 
   // A response owns its marks and listeners. Updating one turn must never clear a sibling.
   function renderResponse(response, view, english, hasBlockingAttention) {
     const props = nativeProps(response, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
     const turn = model.describeTurn(props);
-    if (!turn || turn.waiting || !turn.activity.size || (turn.running ? hasBlockingAttention(view) : !turn.hasAnswer) || response.querySelector(TAKEOVER)) return;
+    const ephemeralText = turn?.running ? nativeEphemeralCaption(response) : '';
+    const domThinking = Boolean(turn?.running && hasLiveDomThinking(response));
+    const elapsedMs = turn?.running && Number.isFinite(turn.sentAt) ? Math.max(0, Date.now() - turn.sentAt) : 0;
+    const rawHasRealActivity = Boolean(turn && (turn.current || turn.latest || turn.phase?.text || turn.thinking || domThinking || ephemeralText || [...turn.activity.values()].some(item => item.kind !== 'process')));
+    const pendingTimedOut = Boolean(turn?.running && !turn.waiting && !rawHasRealActivity && elapsedMs >= PENDING_THINK_THRESHOLD_MS);
+    const liveThinking = Boolean(turn?.thinking || domThinking || pendingTimedOut);
+    const hasRealActivity = rawHasRealActivity || pendingTimedOut;
+    const pendingOnly = Boolean(turn?.running && !turn.waiting && !hasRealActivity && !hasBlockingAttention(view) && !response.querySelector(TAKEOVER));
+    const pendingNodes = turn?.running ? pendingWorkingNodes(response, view, true) : [];
+    if (!turn || turn.waiting || (!turn.activity.size && !pendingOnly && !liveThinking && !ephemeralText) || (turn.running ? hasBlockingAttention(view) : !turn.hasAnswer) || response.querySelector(TAKEOVER)) return;
     const key = turnKey(view, turn);
     const open = preferences.get(key) === true;
     const groups = ownSteps(response, DISCLOSURES).map(button => groupFor(button, turn)).filter(Boolean);
     const steps = ownSteps(response, 'div[data-step-index]');
     const rows = rowsFor(steps, turn);
-    const thinking = ownSteps(response, '[data-testid="thinking-block"]').filter(row => !hasControl(row) && !row.closest('div[data-step-index]'));
-    if (!groups.length && !rows.length && !thinking.length) return;
+    const thinking = thinkingBlocksFor(response, rows);
+    if (!pendingOnly && !liveThinking && !ephemeralText && !groups.length && !rows.length && !thinking.length) return;
+    const hasDetails = groups.length > 0 || rows.length > 0 || thinking.length > 0;
     const nativeDiff = turn.running ? null : nativeDiffFor(response, view, turn);
     const patch = nativeDiff?.patch ?? turn.patch;
-    const caption = turn.running ? liveCaption(response, turn, english) : finishedCaption(turn, english, nativeDiff);
-    if (!caption) return;
-    const entry = ensureSummary(response, key, groups);
+    const caption = pendingOnly ? '' : (turn.running ? liveCaption(response, turn, english, { ephemeralText, liveThinking }) : finishedCaption(turn, english, nativeDiff));
+    if (!pendingOnly && !caption) return;
+    const planEl = ownSteps(response, '[data-testid="step-plan"]').find(el => !el.closest('[role="dialog"]') && !el.closest(`[${FOLD}]`)) || null;
+    const host = findStepHost(response, groups, [...steps, ...thinking], planEl);
+    const isNestedInProseStep = el => {
+      const stepRow = el.closest?.('div[data-step-index]');
+      if (!stepRow || stepRow === el || rows.includes(stepRow)) return false;
+      const idx = Number(stepRow.getAttribute('data-step-index'));
+      return Number.isFinite(idx) && !turn.activity.has(idx) && !turn.narrationSteps?.has(idx);
+    };
+    const layoutThinking = thinking.filter(el => !isNestedInProseStep(el));
+    const detailItems = [...groups.map(g => g.shell), ...rows, ...layoutThinking];
+    const planTop = planEl ? directChildOf(host, planEl) : null;
+    const nestedPlan = Boolean(planTop && detailItems.some(d => planTop.contains(d)));
+    let barHost = host;
+    if (nestedPlan) {
+      let cur = planEl.parentElement;
+      while (cur && cur !== host && !detailItems.some(d => cur.contains(d))) cur = cur.parentElement;
+      if (cur && cur !== host) barHost = cur;
+    }
+    const entry = ensureSummary(response, key, groups, barHost);
     const desired = new Map();
     const nativeToOpen = [];
-    const activeToggleRows = new Set();
     const activeOverflowEls = new Set();
     const mark = (el, flag) => {
       let flags = desired.get(el);
       if (!flags) desired.set(el, flags = new Set());
       flags.add(flag);
     };
+    if (nestedPlan) {
+      mark(host, HOST);
+      if (planTop && planTop !== entry.bar && planTop !== entry.spotlights) mark(planTop, PLAN);
+      for (const el of detailItems) {
+        const top = directChildOf(host, el);
+        if (top && top !== entry.bar && top !== entry.spotlights && top !== planTop && !top.matches?.('[data-testid="step-plan"]')) {
+          mark(top, DETAIL);
+        }
+      }
+      if (barHost !== host && entry.bar.parentElement === barHost) {
+        mark(barHost, HOST);
+        const planChild = directChildOf(barHost, planEl);
+        if (planChild && planChild !== entry.bar && planChild !== entry.spotlights) mark(planChild, PLAN);
+        for (const el of [...detailItems, ...ownSteps(barHost, '.bleed-contain')]) {
+          if (!barHost.contains(el)) continue;
+          const child = directChildOf(barHost, el);
+          if (child && child !== entry.bar && child !== entry.spotlights && child !== planChild && !child.matches?.('[data-testid="step-plan"]')) {
+            mark(child, DETAIL);
+          }
+        }
+      }
+    } else if (entry.bar.parentElement === host) {
+      mark(host, HOST);
+      if (planTop && planTop !== entry.bar && planTop !== entry.spotlights) {
+        mark(planTop, PLAN);
+      }
+      for (const el of detailItems) {
+        const top = directChildOf(host, el);
+        if (top && top !== entry.bar && top !== entry.spotlights && top !== planTop && !top.matches?.('[data-testid="step-plan"]')) {
+          mark(top, DETAIL);
+        }
+      }
+    }
+    if (turn.running) {
+      const firstWorkIdx = turn.firstActivityIndex ?? (turn.activity.size ? Math.min(...turn.activity.keys()) : Infinity);
+      const markOpeningIn = (container, excludedPlan) => {
+        for (const stepEl of steps) {
+          if (!container.contains(stepEl)) continue;
+          if (stepEl.closest('[role="dialog"]') || stepEl.closest(`[${FOLD}]`) || stepEl.closest('.bleed-contain')) continue;
+          const idx = Number(stepEl.getAttribute('data-step-index'));
+          if (!Number.isFinite(idx) || idx >= firstWorkIdx) continue;
+          if (turn.activity.has(idx) || turn.narrationSteps?.has(idx) || hasControl(stepEl) || !stepEl.textContent?.trim()) continue;
+          const child = directChildOf(container, stepEl);
+          if (child && child !== entry.bar && child !== entry.spotlights && child !== excludedPlan && !detailItems.some(d => child.contains(d))) {
+            mark(child, PROSE);
+          }
+        }
+      };
+      markOpeningIn(host, planTop);
+      if (barHost !== host) markOpeningIn(barHost, planEl ? directChildOf(barHost, planEl) : null);
+    }
     setAttr(entry.button, 'aria-expanded', String(open));
     setAttr(entry.button, 'data-ag-turn-running', turn.running ? '1' : '0');
+    setAttr(entry.button, 'data-ag-turn-pending', pendingOnly ? '1' : '0');
+    entry.icon.hidden = pendingOnly || !hasDetails;
+    let dotState = turn.running ? (model.dotStateForTurn?.(turn) || 'default') : null;
+    if (dotState === 'default' && liveThinking) dotState = 'think';
+    if (dotState && cornerDotsLib && typeof document.createElementNS === 'function') {
+      if (!entry.dots) {
+        entry.dots = new cornerDotsLib.CornerDots(entry.mark, {
+          state: dotState,
+          size: 16,
+          color: 'currentColor',
+          ariaHidden: true,
+        });
+      } else {
+        entry.dots.setState(dotState);
+        if (!document.hidden) entry.dots.start();
+      }
+      entry.mark.hidden = false;
+      setAttr(entry.mark, 'data-ag-dot-state', dotState);
+    } else {
+      entry.dots?.stop?.();
+      entry.mark.hidden = true;
+      entry.mark.removeAttribute('data-ag-dot-state');
+    }
     field(entry.caption, caption);
-    field(entry.age, turn.running && Number.isFinite(turn.sentAt) ? elapsed(Date.now() - turn.sentAt) : '');
+    field(entry.age, turn.running && Number.isFinite(turn.sentAt) ? elapsed(Date.now() - turn.sentAt, english) : '');
     field(entry.added, !turn.running && patch ? `+${patch.added}` : '');
     field(entry.removed, !turn.running && patch ? `−${patch.removed}` : '');
     const toolSteps = toolStepElements(steps, turn);
@@ -910,10 +1250,23 @@
     const spotlitSrcs = syncSpotlights(entry, turn, images, { open, english });
     const visibleSrcs = open && images.length ? visibleToolImageSrcs(toolSteps) : spotlitSrcs;
     syncThumbs(entry, images, { english, visibleSrcs });
+    syncPhases(entry, host, turn, english);
     if (turn.running) {
       runningResponses.add(response);
       for (const native of ownSteps(response, NATIVE_STATUS)) if (!hasControl(native)) mark(native, FOLD);
-    } else runningResponses.delete(response);
+      for (const pending of pendingNodes) if (!hasControl(pending)) mark(pending, FOLD);
+    } else {
+      runningResponses.delete(response);
+      for (const ctrl of ownSteps(response, '[data-testid="step-plan-chip"], [data-testid="step-plan"]')) {
+        mark(ctrl, FOLD);
+        const chipHeader = ctrl.getAttribute?.('data-testid') === 'step-plan-chip'
+          ? groups.find(g => g.button.parentElement !== g.shell && g.button.parentElement?.contains(ctrl))?.button.parentElement
+          : null;
+        if (chipHeader && [...chipHeader.children].every(ch => ch === ctrl || groups.some(g => g.button === ch))) {
+          mark(chipHeader, FOLD);
+        }
+      }
+    }
     for (const { button, shell, body, standalone, partial, visible } of groups) {
       if (!open) {
         if (standalone) mark(shell, FOLD);
@@ -933,7 +1286,16 @@
       }
     }
     const detailRows = rows.concat(thinking);
-    for (const row of detailRows) mark(row, open ? ROW : FOLD);
+    for (const row of detailRows) {
+      const stepRow = turn.running ? row.closest?.('div[data-step-index]') : null;
+      const stepIdx = stepRow && stepRow !== row && !rows.includes(stepRow) ? Number(stepRow.getAttribute('data-step-index')) : NaN;
+      const hideInPinnedProse = turn.running && turn.firstActivityIndex != null && Number.isFinite(stepIdx) &&
+        stepIdx < turn.firstActivityIndex && Boolean(stepRow.textContent?.trim()) && isNestedInProseStep(row);
+      mark(row, open && !hideInPinnedProse ? ROW : FOLD);
+      if (open && !hideInPinnedProse && turn.narrationSteps?.has(Number(row.getAttribute('data-step-index')))) {
+        mark(row, NARRATION);
+      }
+    }
     if (open) {
       const listScopes = new Set();
       for (const { button, body } of groups) {
@@ -960,11 +1322,11 @@
         if (!listScopes.has(parent)) markPreviewScrolls(row, mark, skipPreview, entry.marks);
       }
       for (const scope of listScopes) markPreviewScrolls(scope, mark, skipPreview, entry.marks);
-      for (const row of detailRows) syncRowOutputs(row, mark, desired, english, activeToggleRows, activeOverflowEls, entry);
+      for (const row of detailRows) syncRowOutputs(row, mark, desired, activeOverflowEls, entry);
     } else if (response.contains(document.activeElement) && [...desired.entries()].some(([el, flags]) => flags.has(FOLD) && el.contains(document.activeElement))) {
       entry.button.focus({ preventScroll: true });
     }
-    pruneOutputs(entry, activeToggleRows, activeOverflowEls);
+    pruneOutputs(entry, activeOverflowEls);
     const containers = [];
     for (const [el, flags] of desired) {
       if (flags.has(CONTAINER)) containers.push(el);
@@ -995,7 +1357,7 @@
     }
     if (!targets) {
       attentionNodes = null;
-      targets = new Set(document.querySelectorAll(`${VIEW} ${RESPONSE}`));
+      targets = new Set(document.querySelectorAll(VIEW_RESPONSE));
       for (const [response, entry] of summaries) {
         if (!targets.has(response)) removeSummary(response, entry);
       }
@@ -1013,6 +1375,7 @@
   function flush() {
     timer = null;
     timerIsRaf = false;
+    sendSettleUntil = 0;
     const targets = fullScan ? null : [...dirtyResponses];
     dirtyResponses.clear();
     fullScan = false;
@@ -1023,6 +1386,19 @@
     if (disposed || document.hidden) return;
     if (!response) fullScan = true;
     else if (!fullScan) dirtyResponses.add(response);
+    const settleDelay = sendSettleUntil > 0 ? sendSettleUntil - Date.now() : 0;
+    if (settleDelay > 0) {
+      if (timer != null && timerIsRaf) {
+        if (typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(timer);
+        timer = null;
+        timerIsRaf = false;
+      }
+      if (timer == null) {
+        timerIsRaf = false;
+        timer = window.setTimeout(flush, settleDelay);
+      }
+      return;
+    }
     if (timer != null) return;
     timerIsRaf = typeof window.requestAnimationFrame === 'function';
     timer = timerIsRaf ? window.requestAnimationFrame(flush) : window.setTimeout(flush, 16);
@@ -1053,12 +1429,52 @@
         }
         if (!changed || !view) continue;
       }
-      if (!response) return schedule();
+      if (!response) {
+        if (record.type === 'childList' && view) {
+          let hasRemovedResponse = false;
+          for (const node of record.removedNodes) {
+            if (node.nodeType === 1 && !node.matches(UI) && (node.matches(RESPONSE) || (node.firstElementChild && node.querySelector(RESPONSE)))) {
+              hasRemovedResponse = true;
+              break;
+            }
+          }
+          if (hasRemovedResponse) return schedule();
+          let scheduledAny = false;
+          for (const node of record.addedNodes) {
+            if (node.nodeType !== 1 || node.matches(UI)) continue;
+            if (node.matches('[data-testid="user-input-step"]') || (node.firstElementChild && node.querySelector('[data-testid="user-input-step"]'))) {
+              sendSettleUntil = Date.now() + 220;
+            }
+            if (node.matches(RESPONSE)) {
+              schedule(node);
+              scheduledAny = true;
+            } else if (node.firstElementChild) {
+              for (const r of node.querySelectorAll(RESPONSE)) {
+                schedule(r);
+                scheduledAny = true;
+              }
+            }
+          }
+          if (scheduledAny) {
+            for (const r of runningResponses) schedule(r);
+            continue;
+          }
+          continue;
+        }
+        return schedule();
+      }
       schedule(response);
     }
   }
 
-  function onVisibilityChange() { schedule(); }
+  function onVisibilityChange() {
+    for (const entry of summaries.values()) {
+      if (!entry.dots) continue;
+      if (document.hidden) entry.dots.stop();
+      else if (!entry.mark.hidden) entry.dots.start();
+    }
+    schedule();
+  }
 
   function resetRowScrollTop(row) {
     if (!row || !row.isConnected) return;
@@ -1141,6 +1557,7 @@
       else window.clearTimeout(timer);
       timer = null;
     }
+    sendSettleUntil = 0;
     clearRevealTimers();
     window.clearInterval(tick);
     document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -1158,5 +1575,9 @@
     preferences.clear();
   });
   render();
-})(typeof ctx !== 'undefined' ? ctx : undefined, typeof agTurnActivityModel !== 'undefined' ? agTurnActivityModel : null);
+})(
+  typeof ctx !== 'undefined' ? ctx : undefined,
+  typeof agTurnActivityModel !== 'undefined' ? agTurnActivityModel : null,
+  typeof agCornerDots !== 'undefined' ? agCornerDots : null
+);
 /* __AG_PLUGIN_TURN_ACTIVITY_END__ */

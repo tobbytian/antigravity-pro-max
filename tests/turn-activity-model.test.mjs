@@ -170,3 +170,114 @@ test('only image bytes are encoded while extracting tool media', () => {
   assert.equal(calls, 1);
   assert.equal(result.images[0].src, 'data:image/png;base64,AQID');
 });
+
+test('narrationSteps captures pure intermediate planner prose when activity exists and excludes final/media/citation steps', () => {
+  const narrBefore = { step: { case: 'plannerResponse', value: { response: 'Inspecting files first.' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 15 } } };
+  const read1 = tool('read_file', 16, 3, {}, { argumentsJson: JSON.stringify({ Path: 'a.js' }) });
+  const narrBetween = { step: { case: 'plannerResponse', value: { response: 'Now updating config.' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 17 } } };
+  const narrWithMedia = { step: { case: 'plannerResponse', value: { response: 'See image', media: [{ mimeType: 'image/png', url: 'https://example.test/x.png' }] } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 18 } } };
+  const narrWithCitations = { step: { case: 'plannerResponse', value: { response: 'Cited', citations: [{ id: 'c1' }] } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 19 } } };
+  const narrError = { step: { case: 'plannerResponse', value: { response: 'Failed' } }, status: 3, error: { message: 'boom' }, metadata: { sourceTrajectoryStepInfo: { stepIndex: 20 } } };
+  const edit1 = tool('edit_file', 21, 3, {}, { argumentsJson: JSON.stringify({ TargetFile: 'a.js' }) });
+  const finalReply = { step: { case: 'plannerResponse', value: { response: 'All done.' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 22 } } };
+
+  const settled = turn([narrBefore, read1, narrBetween, narrWithMedia, narrWithCitations, narrError, edit1, finalReply], false);
+  assert.deepEqual([...settled.narrationSteps].sort((a, b) => a - b), [15, 17]);
+
+  const running = turn([narrBefore, read1, narrBetween, edit1, { step: { case: 'plannerResponse', value: { response: 'Trailing thought' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 23 } } }], true);
+  assert.deepEqual([...running.narrationSteps].sort((a, b) => a - b), [17]);
+
+  const noActivity = turn([narrBefore, finalReply], false);
+  assert.equal(noActivity.narrationSteps.size, 0);
+});
+
+test('dotStateForTurn maps running turn states across all six corner-dots modes and clears when settled', () => {
+  const mkMcp = (toolName, status = 2) => ({
+    step: { case: 'mcpTool', value: { serverName: 'DemoMCP' } },
+    status,
+    metadata: { toolCall: { name: toolName, id: `mcp-${toolName}` }, sourceTrajectoryStepInfo: { stepIndex: 50 } },
+  });
+  const thinking = {
+    step: { case: 'plannerResponse', value: { thinking: 'Reasoning...' } },
+    status: 2,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 51 } },
+  };
+
+  assert.equal(model.dotStateForTurn(turn([tool('grep_search', 15, 2)], true)), 'search');
+  assert.equal(model.dotStateForTurn(turn([tool('read_file', 15, 2)], true)), 'read');
+  assert.equal(model.dotStateForTurn(turn([tool('read_file', 15, 2, {}, { argumentsJson: JSON.stringify({ Path: 'skills/demo/SKILL.md' }) })], true)), 'read');
+  assert.equal(model.dotStateForTurn(turn([tool('edit_file', 15, 2)], true)), 'write');
+  assert.equal(model.dotStateForTurn(turn([tool('run_command', 15, 2)], true)), 'code');
+  assert.equal(model.dotStateForTurn(turn([mkMcp('web_search_docs')], true)), 'search');
+  assert.equal(model.dotStateForTurn(turn([mkMcp('create_document')], true)), 'write');
+  assert.equal(model.dotStateForTurn(turn([mkMcp('execute_script')], true)), 'code');
+  assert.equal(model.dotStateForTurn(turn([mkMcp('list_screens')], true)), 'read');
+  assert.equal(model.dotStateForTurn(turn([mkMcp('ping_health')], true)), 'default');
+  assert.equal(model.dotStateForTurn(turn([tool('read_file', 15, 3), thinking], true)), 'think');
+  assert.equal(model.dotStateForTurn(turn([tool('read_file', 15, 3)], true)), 'default');
+  assert.equal(model.dotStateForTurn(turn([tool('run_command', 15, 3), reply], false)), null);
+});
+
+test('opening prose stays un-folded while running and intermediate milestone prose folds once next tool starts', () => {
+  const opening = { step: { case: 'plannerResponse', value: { response: '收到，我先只读检查。' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 15 } } };
+  const steps1 = tool('update_steps', 16, 3);
+  const focus1 = tool('update_focus', 17, 3, {}, { argumentsJson: JSON.stringify({ focus: '读取源码' }) });
+  const read1 = tool('read_file', 18, 3, {}, { argumentsJson: JSON.stringify({ Path: 'a.js' }) });
+  const steps2 = tool('update_steps', 19, 3);
+  const milestone = { step: { case: 'plannerResponse', value: { response: '已完成检查，开始跑测试。' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 20 } } };
+  const cmd1 = tool('run_command', 21, 2);
+  const finalReply = { step: { case: 'plannerResponse', value: { response: '全部完成。' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 22 } } };
+
+  const step1 = turn([opening, steps1, focus1, read1], true);
+  assert.equal(step1.firstActivityIndex, 16);
+  assert.equal(step1.narrationSteps.size, 0);
+
+  const step2 = turn([opening, steps1, focus1, read1, steps2, milestone, cmd1], true);
+  assert.equal(step2.narrationSteps.has(15), false);
+  assert.equal(step2.narrationSteps.has(20), true);
+
+  const settled = turn([opening, steps1, focus1, read1, steps2, milestone, { ...cmd1, status: 3 }, finalReply], false);
+  assert.deepEqual([...settled.narrationSteps].sort((a, b) => a - b), [15, 20]);
+});
+
+test('enter_plan_mode and exit_plan_mode classify as process in activity without incrementing counts.other', () => {
+  const enter = {
+    step: { case: 'planMode' },
+    status: 3,
+    metadata: { toolCall: { name: 'enter_plan_mode', id: 'pm-1' }, sourceTrajectoryStepInfo: { stepIndex: 15 } },
+  };
+  const exit = {
+    step: { case: 'planMode' },
+    status: 3,
+    metadata: { toolCall: { name: 'exit_plan_mode', id: 'pm-2' }, sourceTrajectoryStepInfo: { stepIndex: 16 } },
+  };
+  const read1 = tool('read_file', 17, 3, {}, { argumentsJson: JSON.stringify({ Path: 'a.js' }) });
+
+  const t = turn([enter, exit, read1, reply], false);
+  assert.equal(t.activity.get(15)?.kind, 'process');
+  assert.equal(t.activity.get(16)?.kind, 'process');
+  assert.equal(t.counts.other, 0);
+  assert.equal(t.counts.read, 1);
+});
+
+test('phaseLogs records prior phase tool summary and milestone prose while running and clears when settled', () => {
+  const opening = { step: { case: 'plannerResponse', value: { response: '我先只读检查。' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 15 } } };
+  const read1 = tool('read_file', 16, 3, {}, { argumentsJson: JSON.stringify({ Path: 'a.js' }) });
+  const read2 = tool('read_file', 17, 3, {}, { argumentsJson: JSON.stringify({ Path: 'b.js' }) });
+  const milestone = { step: { case: 'plannerResponse', value: { response: '已完成检查，开始跑测试。' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 18 } } };
+  const cmd1 = tool('run_command', 19, 2, {}, { argumentsJson: JSON.stringify({ CommandLine: 'node --test' }) });
+  const finalReply = { step: { case: 'plannerResponse', value: { response: '全部通过。' } }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 20 } } };
+
+  const step1 = turn([opening, read1, read2], true);
+  assert.deepEqual(plain(step1.phaseLogs), []);
+
+  const step2 = turn([opening, read1, read2, milestone, cmd1], true);
+  assert.equal(step2.phaseLogs.length, 2);
+  assert.equal(step2.phaseLogs[0].type, 'summary');
+  assert.equal(step2.phaseLogs[0].counts.read, 2);
+  assert.equal(step2.phaseLogs[1].type, 'prose');
+  assert.equal(step2.phaseLogs[1].text, '已完成检查，开始跑测试。');
+
+  const settled = turn([opening, read1, read2, milestone, { ...cmd1, status: 3 }, finalReply], false);
+  assert.deepEqual(plain(settled.phaseLogs), []);
+});

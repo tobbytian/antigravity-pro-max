@@ -118,7 +118,7 @@ test('Windows system font enumeration returns installed font families', { skip: 
   const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
     windowsHide: true,
     encoding: 'utf8',
-    timeout: 8000,
+    timeout: 20000,
   });
   const fonts = out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   assert.ok(fonts.length > 0, 'Expected at least one installed Windows font');

@@ -14,7 +14,7 @@
   display: inline-flex;
   align-items: center;
   margin-inline-start: 6px;
-  font-size: 11.5px;
+  font-size: inherit;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
@@ -85,5 +85,16 @@
   .surface-composer [data-testid="mode-selector"] {
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Unify uploaded file / media attachment card radius with user message bubble (14px) */
+[data-testid="user-input-step"] :is(.border.rounded-lg, .border.rounded-md, .border.rounded-xl, [data-testid*="attachment" i], [data-testid*="media" i], [data-testid*="file-card" i]):not(.agy-user-bubble):not(.agy-user-bubble *):not([role="menu"] *):not([role="dialog"] *),
+[data-testid="user-input-step"] :is(img, video):not(.agy-user-bubble *) {
+  border-radius: 14px !important;
+}
+
+/* Keep nested file-type badges inside attachment cards concentric (outer 14px -> inner 8px) */
+[data-testid="user-input-step"] :is(.border.rounded-lg, .border.rounded-md, .border.rounded-xl) :is(.rounded, .rounded-sm, .rounded-md, .rounded-lg):not(img):not(video) {
+  border-radius: 8px !important;
 }
 /* __AG_PLUGIN_COMPOSER_POLISH_CSS_END__ */

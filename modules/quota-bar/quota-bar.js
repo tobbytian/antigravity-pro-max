@@ -627,7 +627,7 @@
       clickSettings: '设置',
       clickPopoverTip: '点击弹出配额详情浮层',
       clickRefreshTip: '点击静默刷新配额（悬停仍可预览详情）',
-      clickSettingsTip: '点击跳转 Models & Usage（悬停仍可预览详情）'
+      clickSettingsTip: '点击跳转「模型与用量」（悬停仍可预览详情）'
     },
     ja: {
       styleLabel: 'クォータ表示',

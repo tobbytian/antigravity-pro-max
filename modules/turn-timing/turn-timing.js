@@ -52,13 +52,18 @@
     return format.replace(/\[([^\]]*)\]|YYYY|YY|MM|DD|HH|hh|mm|ss|A/g, (token, literal) => literal ?? fields[token]);
   }
 
-  function formatDuration(ms) {
+  function formatDuration(ms, english) {
     const seconds = Math.floor(ms / 1000);
     const hours = Math.floor(seconds / 3600);
     const minutes = Math.floor(seconds / 60) % 60;
-    if (seconds === 0) return '<1s';
-    return [hours && `${hours}h`, (hours || minutes) ? `${minutes}m` : '', `${seconds % 60}s`]
-      .filter(Boolean).join(' ');
+    if (english) {
+      if (seconds === 0) return '<1s';
+      return [hours && `${hours}h`, (hours || minutes) ? `${minutes}m` : '', `${seconds % 60}s`]
+        .filter(Boolean).join(' ');
+    }
+    if (seconds === 0) return '<1秒';
+    return [hours && `${hours}小时`, (hours || minutes) ? `${minutes}分` : '', `${seconds % 60}秒`]
+      .filter(Boolean).join('');
   }
 
   function stepKind(step) {
@@ -191,7 +196,7 @@
         label.replaceChildren(time);
       } else {
         time.title = `${english ? 'Finished at' : '完成时间'} ${fullTime}`;
-        label.replaceChildren(`${english ? 'Took' : '用时'} ${formatDuration(duration)}`, time);
+        label.replaceChildren(`${english ? 'Took' : '用时'} ${formatDuration(duration, english)}`, time);
       }
       labels.set(anchor, { element: label, at, duration, english });
     }

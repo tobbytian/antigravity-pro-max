@@ -193,7 +193,7 @@ test('assistant timing waits until native action row mounts and renders inline a
   const inline = ui.footer.querySelector('.ag-turn-timing--inline');
   assert.ok(inline, 'appears once native action row mounts');
   assert.equal(ui.footer.lastElementChild, inline, 'placed at the end of the native action row');
-  assert.ok(inline.textContent.includes('用时 5m 19s'));
+  assert.ok(inline.textContent.includes('用时 5分19秒'));
   assert.ok(!inline.textContent.includes('·'), 'must not include middle dot separator');
   assert.equal(inline.style.fontSize, '12px');
   assert.equal(inline.style.fontWeight, '400');

@@ -12,13 +12,24 @@
   const VIEW_SELECTOR = '[data-testid="conversation-view"], [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
   const COMPOSER_SELECTOR = '[data-testid="agent-input-box"], .surface-composer, [id="antigravity.agentSidePanelInputBox"]';
   const THINKING_SELECTOR = '[data-testid="thinking-block"]';
-  const RELEVANT_SELECTOR = `${VIEW_SELECTOR}, ${COMPOSER_SELECTOR}, ${THINKING_SELECTOR}`;
+  const TABLE_SELECTOR = '[data-markdown-root] table, .prose table, .markdown table, [data-testid="conversation-view"] table';
+  const FILE_CELL_SELECTOR = '[data-markdown-root] td, .prose td, .markdown td, [data-testid="conversation-view"] table td';
+  const EXCLUDED_CELL_ANCESTOR = '[role="dialog"], #ag-token-analytics-panel, [data-ag-token-ui]';
+  const FILE_LINK_SELECTOR = '.inline-pill, a[href^="file:"], a[href^="vscode-"], [data-uri^="file:"], [data-uri^="vscode-"]';
+  const FILE_ITEM_SELECTOR = `${FILE_LINK_SELECTOR}, code`;
+  const PURE_SEP_RE = /^\s*[、,，]\s*$/;
+  const SEP_FILENAME_RE = /^(\s*)([、,，])(\s*)([\w./\\-]+(?:\.[\w-]+)*)(\s*)$/;
+  const RELEVANT_SELECTOR = `${VIEW_SELECTOR}, ${COMPOSER_SELECTOR}, ${THINKING_SELECTOR}, ${TABLE_SELECTOR}, ${FILE_CELL_SELECTOR}`;
   const BADGE_CLASS = 'cds-thinking-duration';
 
   const composerCleanups = new Map();
   const thinkingBadges = new Map();
   const resolvedDurations = new WeakMap();
   const observedTiming = new WeakMap();
+  const origSepMap = new WeakMap();
+  const cellWidths = new WeakMap();
+  const trackedSepNodes = new Set();
+  const observedCells = new Set();
   let scanTimer = 0;
 
   function isEnglish() {
@@ -52,14 +63,14 @@
 
   function formatThinkingDuration(ms, english) {
     const totalSec = Math.max(0, Math.round(ms / 1000));
-    if (totalSec < 1) return english ? 'Thought for <1s' : '思考了 <1 秒';
-    if (totalSec < 60) return english ? `Thought for ${totalSec}s` : `思考了 ${totalSec} 秒`;
+    if (totalSec < 1) return english ? 'Thought for <1s' : '思考了 <1秒';
+    if (totalSec < 60) return english ? `Thought for ${totalSec}s` : `思考了 ${totalSec}秒`;
     const mins = Math.floor(totalSec / 60);
     const secs = totalSec % 60;
     if (english) {
       return secs > 0 ? `Thought for ${mins}m ${secs}s` : `Thought for ${mins}m`;
     }
-    return secs > 0 ? `思考了 ${mins} 分 ${secs} 秒` : `思考了 ${mins} 分`;
+    return secs > 0 ? `思考了 ${mins}分${secs}秒` : `思考了 ${mins}分`;
   }
 
   function resolveComposerVisualTarget(composer) {
@@ -235,10 +246,245 @@
     }
   }
 
+  function isHiddenSubtree(el) {
+    if (!el || el.hidden) return true;
+    const tag = el.tagName ? String(el.tagName).toUpperCase() : '';
+    if (tag === 'SVG' || tag === 'STYLE' || tag === 'SCRIPT') return true;
+    if (typeof window.getComputedStyle === 'function') {
+      try {
+        const cs = window.getComputedStyle(el);
+        if (cs && cs.display === 'none') return true;
+      } catch {}
+    }
+    return false;
+  }
+
+  function collectVisibleTextNodes(root, currentItem, out) {
+    if (!root || !root.childNodes) return;
+    for (let i = 0; i < root.childNodes.length; i++) {
+      const child = root.childNodes[i];
+      if (child.nodeType === 3) {
+        out.push({ node: child, itemEl: currentItem || child._itemEl || null });
+      } else if (child.nodeType === 1) {
+        if (isHiddenSubtree(child)) continue;
+        const nextItem = child.matches?.(FILE_ITEM_SELECTOR) ? child : currentItem;
+        collectVisibleTextNodes(child, nextItem, out);
+      }
+    }
+  }
+
+  function getEntryRects(entry) {
+    if (!entry) return [];
+    if (typeof document.createRange === 'function' && Array.isArray(entry.nodes) && entry.nodes.length > 0) {
+      const rects = [];
+      for (const node of entry.nodes) {
+        const len = node.nodeValue ? node.nodeValue.length : 0;
+        if (!len) continue;
+        try {
+          const range = document.createRange();
+          range.setStart(node, 0);
+          range.setEnd(node, len);
+          const raw = range.getClientRects?.() || [];
+          for (let i = 0; i < raw.length; i++) {
+            const r = raw[i];
+            if (r && r.width > 0 && r.height > 0) rects.push(r);
+          }
+        } catch {}
+      }
+      if (rects.length > 0) return rects;
+    }
+    const el = entry.el;
+    if (!el) return [];
+    const filterRects = (raw) => {
+      const rects = [];
+      for (let i = 0; i < (raw?.length || 0); i++) {
+        const r = raw[i];
+        if (r && r.width > 0 && r.height > 0) rects.push(r);
+      }
+      return rects;
+    };
+    if (el.tagName === 'BUTTON') {
+      const selectSpan = el.querySelector?.('.select-text');
+      if (selectSpan && typeof selectSpan.getClientRects === 'function') {
+        const r = filterRects(selectSpan.getClientRects());
+        if (r.length > 0) return r;
+      }
+      const spans = el.querySelectorAll?.('span') || [];
+      for (let i = 0; i < spans.length; i++) {
+        if (typeof spans[i].getClientRects === 'function') {
+          const r = filterRects(spans[i].getClientRects());
+          if (r.length > 0) return r;
+        }
+      }
+      if (typeof el.querySelector === 'function') {
+        const single = el.querySelector(':scope > span');
+        if (single && typeof single.getClientRects === 'function') {
+          const r = filterRects(single.getClientRects());
+          if (r.length > 0) return r;
+        }
+      }
+    }
+    return typeof el.getClientRects === 'function' ? filterRects(el.getClientRects()) : [];
+  }
+
+  function getTextRangeRect(node, start, end) {
+    if (typeof document.createRange !== 'function') return null;
+    try {
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, end);
+      const rects = range.getClientRects?.();
+      if (!rects || rects.length === 0) return null;
+      return rects[0];
+    } catch {
+      return null;
+    }
+  }
+
+  function polishFileListCell(td) {
+    if (!td || !td.isConnected) return false;
+    if (td.closest?.(EXCLUDED_CELL_ANCESTOR)) return false;
+
+    const textEntries = [];
+    collectVisibleTextNodes(td, null, textEntries);
+    if (textEntries.length === 0) return false;
+
+    const tokens = [];
+    let lastItemEl = null;
+
+    for (let i = 0; i < textEntries.length; i++) {
+      const { node, itemEl } = textEntries[i];
+      if (itemEl) {
+        if (itemEl !== lastItemEl) {
+          tokens.push({
+            kind: 'item',
+            el: itemEl,
+            isLink: Boolean(itemEl.matches?.(FILE_LINK_SELECTOR)),
+            nodes: [node],
+          });
+          lastItemEl = itemEl;
+        } else {
+          tokens[tokens.length - 1].nodes.push(node);
+        }
+        continue;
+      }
+
+      lastItemEl = null;
+      const orig = origSepMap.has(node) ? origSepMap.get(node) : (node.nodeValue || '');
+      if (!orig.trim()) continue;
+      if (PURE_SEP_RE.test(orig)) {
+        tokens.push({ kind: 'pure', node, orig });
+      } else {
+        const m = orig.match(SEP_FILENAME_RE);
+        if (m) {
+          tokens.push({ kind: 'filename', node, orig, match: m });
+        } else {
+          tokens.push({ kind: 'other' });
+        }
+      }
+    }
+
+    const pairs = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const cur = tokens[i];
+      const prev = tokens[i - 1];
+      if (!prev || prev.kind !== 'item') continue;
+
+      if (cur.kind === 'pure') {
+        const next = tokens[i + 1];
+        if (next && next.kind === 'item' && (prev.isLink || next.isLink)) {
+          pairs.push({ kind: 'pure', node: cur.node, orig: cur.orig, prev, next });
+        }
+      } else if (cur.kind === 'filename' && prev.isLink) {
+        pairs.push({ kind: 'filename', node: cur.node, orig: cur.orig, match: cur.match, prev });
+      }
+    }
+
+    if (pairs.length === 0) return false;
+
+    for (const pair of pairs) {
+      if (!origSepMap.has(pair.node)) origSepMap.set(pair.node, pair.orig);
+      trackedSepNodes.add(pair.node);
+      if (pair.node.nodeValue !== pair.orig) pair.node.nodeValue = pair.orig;
+    }
+
+    for (const pair of pairs) {
+      const prevRects = getEntryRects(pair.prev);
+      if (prevRects.length === 0) continue;
+      const prevLast = prevRects[prevRects.length - 1];
+
+      if (pair.kind === 'pure') {
+        const nextRects = getEntryRects(pair.next);
+        if (nextRects.length === 0) continue;
+        if (Math.abs(nextRects[0].top - prevLast.top) >= 6) {
+          pair.node.nodeValue = ' ';
+          const afterRects = getEntryRects(pair.next);
+          if (afterRects.length > 0 && Math.abs(afterRects[0].top - prevLast.top) < 6) {
+            pair.node.nodeValue = pair.orig;
+          }
+        }
+      } else {
+        const m = pair.match;
+        const tokenStart = m[1].length + m[2].length + m[3].length;
+        const tokenEnd = tokenStart + m[4].length;
+        const tokenRect = getTextRangeRect(pair.node, tokenStart, tokenEnd);
+        if (!tokenRect) continue;
+        if (Math.abs(tokenRect.top - prevLast.top) >= 6) {
+          const hiddenVal = ' ' + m[4] + m[5];
+          pair.node.nodeValue = hiddenVal;
+          const afterRect = getTextRangeRect(pair.node, 1, 1 + m[4].length);
+          if (afterRect && Math.abs(afterRect.top - prevLast.top) < 6) {
+            pair.node.nodeValue = pair.orig;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  const cellResizeObserver = typeof window.ResizeObserver === 'function'
+    ? new window.ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const td = entry.target;
+          if (!td || !td.isConnected) continue;
+          const width = td.clientWidth;
+          if (cellWidths.get(td) === width) continue;
+          cellWidths.set(td, width);
+          polishFileListCell(td);
+        }
+      })
+    : null;
+
+  function syncFileListCells() {
+    const cells = document.querySelectorAll(FILE_CELL_SELECTOR);
+    const active = new Set();
+    cells.forEach((td) => {
+      if (!isVisible(td)) return;
+      if (polishFileListCell(td)) {
+        active.add(td);
+        cellWidths.set(td, td.clientWidth);
+        if (cellResizeObserver && !observedCells.has(td)) {
+          observedCells.add(td);
+          cellResizeObserver.observe(td);
+        }
+      }
+    });
+    for (const td of observedCells) {
+      if (!td.isConnected || !active.has(td)) {
+        cellResizeObserver?.unobserve(td);
+        observedCells.delete(td);
+      }
+    }
+    for (const node of trackedSepNodes) {
+      if (!node.isConnected) trackedSepNodes.delete(node);
+    }
+  }
+
   function render() {
     if (document.hidden) return;
     syncComposers();
     syncThinkingBlocks();
+    syncFileListCells();
   }
 
   function schedule() {
@@ -254,6 +500,7 @@
     const target = r.target;
     if (target.closest?.('.' + BADGE_CLASS)) return false;
     if (r.type === 'attributes') return Boolean(target.closest?.(THINKING_SELECTOR));
+    if (target.closest?.('td, table')) return true;
     // The editor's own text and streamed Markdown do not change drag bindings.
     for (const nodes of [r.addedNodes, r.removedNodes]) {
       for (const node of nodes) {
@@ -272,9 +519,19 @@
 
   observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'data-ag-lang'] });
   document.addEventListener('visibilitychange', schedule);
+  try { document.fonts?.ready?.then?.(() => schedule()); } catch {}
 
   function cleanup() {
     observer.disconnect();
+    cellResizeObserver?.disconnect();
+    observedCells.clear();
+    for (const node of trackedSepNodes) {
+      const orig = origSepMap.get(node);
+      if (orig !== undefined && node.isConnected) {
+        node.nodeValue = orig;
+      }
+    }
+    trackedSepNodes.clear();
     document.removeEventListener('visibilitychange', schedule);
     if (scanTimer) window.clearTimeout(scanTimer);
     scanTimer = 0;

@@ -27,6 +27,7 @@
     "soundAlerts": true,
     "turnActivity": true,
     "claudeMotion": true,
+    "claudeMicro": true,
     "composerPolish": true,
     "serifVoice": false
   },
@@ -37,6 +38,7 @@
     "soundAlerts": true,
     "turnActivity": true,
     "claudeMotion": true,
+    "claudeMicro": true,
     "composerPolish": true
   }
 }

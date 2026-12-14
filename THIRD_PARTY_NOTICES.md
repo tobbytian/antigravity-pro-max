@@ -33,3 +33,9 @@ Anti-Pro-Max integrates, adapts, or distributes components from the following op
 - **Component Adapted**: `rules/AGENTS.md` (`anti-claude` block)
 - **License**: See upstream repository for full license terms.
 - **Role**: Claude-style interleaved progress updates, proactive step checklists, and interactive choice card rules.
+
+## 6. corner-dots
+- **Repository**: https://github.com/sentacraft/corner-dots
+- **Component Adapted**: `modules/turn-activity/corner-dots.js`
+- **License**: MIT License
+- **Role**: Pure-SVG six-state parametric loading animation (`default`, `search`, `write`, `read`, `code`, `think`) with seam-aware hub transitions, adapted for the left indicator of the progress summary bar.

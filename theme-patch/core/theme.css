@@ -94,7 +94,7 @@ body[data-agy-font] :where(.font-sans),
 .pdf-sdk-root {
   --font-sans: 'Google Sans Flex', 'Google Sans', 'AgSarasaUI', 'Sarasa UI SC', '更纱黑体 UI SC', 'PingFang SC', 'Hiragino Sans GB', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif !important;
   --vscode-font-family: var(--font-sans) !important;
-  --editor-font-family: 'Anthropic Mono', 'Anthropic Mono Web', 'anthropic-mono', 'Sarasa Mono Slab SC', '等距更纱黑体 Slab SC', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace !important;
+  --editor-font-family: 'Anthropic Mono', 'Anthropic Mono Web', 'anthropic-mono', 'AgSarasaUI', 'Sarasa UI SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace !important;
   --font-mono: var(--editor-font-family) !important;
   --default-font-family: var(--font-sans) !important;
   --default-mono-font-family: var(--font-mono) !important;
@@ -111,7 +111,7 @@ body[data-agy-font="inter"] :where(.font-sans) {
 }
 
 :root {
-  --ag-chat-font-size: 16px;
+  --ag-chat-font-size: 14px;
   --ag-wax-seal-hover: #8A3F2D;
   --ag-dark-wax-seal-hover: rgba(110, 154, 166, 0.72);
   --ag-ink-shadow-xs: 0 0 0.15px rgba(38, 36, 34, 0.25);
@@ -132,7 +132,7 @@ body[data-agy-font="inter"] :where(.font-sans) {
   --cds-weight-header: 500;
   --cds-font-sans: 'Google Sans Flex', 'Anthropic Sans', 'AgSarasaUI', 'Sarasa UI SC', '更纱黑体 UI SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
   --cds-font-voice: 'Anthropic Serif', 'Anthropic Serif Web', 'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', Georgia, serif;
-  --cds-font-mono: 'Sarasa Mono SC', 'Anthropic Mono', 'Anthropic Mono Web', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --cds-font-mono: 'Anthropic Mono', 'Anthropic Mono Web', 'anthropic-mono', 'Sarasa UI SC', 'AgSarasaUI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --cds-dur-fast: 60ms;
   --cds-dur-snap: 120ms;
   --cds-dur-base: 200ms;
@@ -194,7 +194,7 @@ html[data-ag-os="win32"] body[data-agy-font] :where(.font-sans),
 html[data-ag-os="win32"] .pdf-sdk-root {
   --font-sans: 'Google Sans Flex', 'Google Sans', 'Sarasa UI SC', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif !important;
   --vscode-font-family: var(--font-sans) !important;
-  --editor-font-family: 'Anthropic Mono', 'Anthropic Mono Web', 'anthropic-mono', 'Sarasa Mono Slab SC', ui-monospace, 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', monospace !important;
+  --editor-font-family: 'Anthropic Mono', 'Anthropic Mono Web', 'anthropic-mono', 'Sarasa UI SC', 'Microsoft YaHei UI', ui-monospace, 'Cascadia Mono', Consolas, monospace !important;
   --font-mono: var(--editor-font-family) !important;
   --default-font-family: var(--font-sans) !important;
   --default-mono-font-family: var(--font-mono) !important;
@@ -367,6 +367,30 @@ html :is([data-markdown-root], [data-testid="user-message-content"], .agy-user-b
   line-height: 1.62;
 }
 
+:is([data-markdown-root], .prose, .markdown) :is(p, li, blockquote, td, th) {
+  line-break: strict;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+:is([data-markdown-root], .prose, .markdown) :is(td, th) {
+  line-height: 1.6;
+  vertical-align: top;
+}
+
+:is([data-markdown-root], .prose, .markdown) a.inline-pill:is([href^="file:"], [href^="vscode-"]) {
+  display: inline !important;
+  white-space: normal !important;
+  word-break: normal !important;
+  overflow-wrap: anywhere !important;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+:is([data-markdown-root], .prose, .markdown) a.inline-pill:is([href^="file:"], [href^="vscode-"]) > :is(div, span) {
+  display: inline !important;
+}
+
 /* Windows DirectWrite 可变字体命名实例修正：Windows 版 AnthropicSerif TTF 仅暴露 TextLight (wght=300) 实例名，显式驱动 wght 轴还原 400 正文/斜体、500 中黑与 600 粗体/粗斜体（覆盖 p/li/blockquote/td 子节点以防被上方 font-variation-settings: normal 截断回落 300 Display Light），并收敛更纱回退为单族名防缺字多重穿透 */
 html[data-ag-os="win32"] :is([data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .select-text:not([role="dialog"] *), .prose, .markdown, article),
 html[data-ag-os="win32"] :is([data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .select-text:not([role="dialog"] *), .prose, .markdown, article) :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th) {
@@ -395,8 +419,11 @@ html[data-ag-os="win32"] :is(code, pre, kbd, samp, .font-mono, .monaco-editor, .
   font-variation-settings: normal !important;
 }
 
+:is([data-markdown-root], [data-testid="user-message-content"], [data-testid="user-message-content"] .select-text, .agy-user-bubble, .prose, .markdown),
+:is([data-markdown-root], .prose, .markdown) :is(p, li, blockquote, td, th),
+[data-testid="thinking-block"] > button,
 html[data-ag-custom-font-size="true"] :is([data-markdown-root], [data-testid="user-message-content"], [data-testid="user-message-content"] .select-text, .agy-user-bubble, .prose, .markdown, [class*="chat-message"]) {
-  font-size: var(--ag-chat-font-size) !important;
+  font-size: var(--ag-chat-font-size, 14px) !important;
 }
 
 html[data-ag-prose-serif="off"] :is([data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .select-text:not([role="dialog"] *), .prose, .markdown, article),
@@ -449,12 +476,12 @@ div[contenteditable="true"] :is(p, span, div),
 [data-composer],
 .ProseMirror,
 .ProseMirror :is(p, span) {
-  font-family: 'Sarasa Mono Slab SC', '等距更纱黑体 Slab SC', 'Anthropic Mono', 'Anthropic Mono Web', ui-monospace, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', monospace !important;
+  font-family: var(--font-mono) !important;
   font-variation-settings: normal !important;
 }
 
 html[data-ag-os="win32"] :is(div[contenteditable="true"], textarea, div[contenteditable="true"] :is(p, span, div), [data-lexical-editor="true"], [data-lexical-editor="true"] :is(p, span, div), [data-lexical-editor="true"] ~ p.pointer-events-none, :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"]) div:has(> [data-lexical-editor="true"]) > p.pointer-events-none, [data-composer], .ProseMirror, .ProseMirror :is(p, span)) {
-  font-family: 'Sarasa Mono Slab SC', 'Anthropic Mono', 'Anthropic Mono Web', ui-monospace, 'Microsoft YaHei UI', 'Microsoft YaHei', monospace !important;
+  font-family: var(--font-mono) !important;
 }
 
 html[data-ag-preset="absolutely"]:not([data-ag-theme-mode="dark"]) :is(div[contenteditable="true"], textarea, div[contenteditable="true"] :is(p, span, div), [data-lexical-editor="true"], [data-lexical-editor="true"] :is(p, span, div), [data-lexical-editor="true"] ~ p.pointer-events-none, :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"]) div:has(> [data-lexical-editor="true"]) > p.pointer-events-none, [data-composer], .ProseMirror, .ProseMirror :is(p, span)),
@@ -488,15 +515,14 @@ html[data-ag-os="darwin"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.
   -webkit-backdrop-filter: none !important;
 }
 
-/* 浮层、斜杠命令菜单、@ 提及列表、下拉菜单统一强制不透明背景与高 z-index，防止底部消息或 diff 按钮透底遮挡 */
-:is([role="listbox"], [role="menu"], [data-select-popup], .agy-overlay, .agy-fastpick, [data-radix-popper-content-wrapper] > div, [id="antigravity.agentSidePanelInputBox"] [role="listbox"], .surface-composer [role="listbox"], [id="antigravity.agentSidePanelInputBox"] .surface-glass, .surface-composer .surface-glass) {
+/* 浮层、斜杠命令菜单、@ 提及列表、下拉菜单统一不透明背景与高 z-index（不强覆写 opacity，并排除空/关闭态节点与非浮层控件） */
+:is([role="listbox"], [role="menu"], [data-select-popup], .agy-overlay, .agy-fastpick, [data-radix-popper-content-wrapper] > div):not(:empty):not([hidden]):not([aria-hidden="true"]):not([data-state="closed"]) {
   background-color: var(--card, #ffffff) !important;
-  opacity: 1 !important;
   border: 1px solid var(--border, #e5e5e5) !important;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06) !important;
   z-index: 80 !important;
 }
-:is(html[data-ag-theme-mode="dark"] body, body.dark) :is([role="listbox"], [role="menu"], [data-select-popup], .agy-overlay, .agy-fastpick, [data-radix-popper-content-wrapper] > div, [id="antigravity.agentSidePanelInputBox"] [role="listbox"], .surface-composer [role="listbox"], [id="antigravity.agentSidePanelInputBox"] .surface-glass, .surface-composer .surface-glass) {
+:is(html[data-ag-theme-mode="dark"] body, body.dark) :is([role="listbox"], [role="menu"], [data-select-popup], .agy-overlay, .agy-fastpick, [data-radix-popper-content-wrapper] > div):not(:empty):not([hidden]):not([aria-hidden="true"]):not([data-state="closed"]) {
   background-color: var(--popover, #262624) !important;
   border-color: var(--border, rgba(255, 255, 255, 0.14)) !important;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45) !important;
@@ -1805,9 +1831,9 @@ html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.
   font-weight: 400;
 }
 
-html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) :is(strong, b) {
-  font-weight: 600;
-  color: #1a1a18;
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) :is(strong, b, .font-bold) {
+  font-weight: 600 !important;
+  color: #111110 !important;
 }
 
 html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is(button, [role="button"], [role="menuitem"], [role="option"], input, select) {
@@ -1815,8 +1841,16 @@ html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.
 }
 
 html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is(h1, h2, h3, h4, h5, h6, th, [role="dialog"] h2) {
-  font-weight: 600;
-  color: #1a1a18;
+  font-weight: 600 !important;
+  color: #111110 !important;
+}
+
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) [data-testid="thinking-block"] {
+  margin-block: 6px 8px;
+}
+
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) [data-testid="thinking-block"] > button {
+  font-size: var(--ag-chat-font-size, 14px) !important;
 }
 
 html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is(a[class*="inline-flex items-center"], .bg-sidebar a, .bg-sidebar button) {
@@ -1835,10 +1869,10 @@ html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.
 }
 
 html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .select-text, .prose, .markdown) :not(pre) > code {
-  background-color: transparent !important;
+  background-color: rgba(0, 0, 0, 0.032) !important;
   border: 0 !important;
-  border-radius: 0 !important;
-  padding: 0 0.08em !important;
+  border-radius: 4px !important;
+  padding: 0.05em 0.28em !important;
   color: #2b2b28 !important;
   font-size: 0.91em;
 }
@@ -1849,28 +1883,82 @@ html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.
   box-shadow: none !important;
   padding: 0 2px !important;
   color: #1F4E79 !important;
-  text-decoration: underline !important;
-  text-decoration-color: rgba(31, 78, 121, 0.32) !important;
-  text-underline-offset: 2px !important;
+  font-size: 0.96em !important;
+  text-decoration: none !important;
 }
 
 html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], .inline-pill[data-uri^="file:"], .inline-pill[data-uri^="vscode-"], [data-markdown-root] .inline-pill):hover {
   color: #163A5C !important;
-  background-color: rgba(31, 78, 121, 0.06) !important;
-  text-decoration: underline !important;
-  text-decoration-color: rgba(22, 58, 92, 0.65) !important;
-  text-underline-offset: 2px !important;
+  background-color: rgba(31, 78, 121, 0.055) !important;
+  text-decoration: none !important;
 }
 
 html[data-ag-preset="claude-native"] :is([data-markdown-root], .prose, .markdown) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], .inline-pill[data-uri^="file:"], .inline-pill[data-uri^="vscode-"], a[href^="file:"], a[href^="vscode-"]) {
   gap: 0 !important;
 }
 
-html[data-ag-preset="claude-native"] :is([data-markdown-root], .prose, .markdown) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], .inline-pill[data-uri^="file:"], .inline-pill[data-uri^="vscode-"], a[href^="file:"], a[href^="vscode-"]) :is(svg, img, .codicon, [class*="file-icon"], [class*="icon"]) {
+html[data-ag-preset="claude-native"] :is([data-markdown-root], .prose, .markdown) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], a[href^="file:"], a[href^="vscode-"]) {
+  display: inline-block !important;
+  max-width: 100% !important;
+  white-space: normal !important;
+  word-break: normal !important;
+  overflow-wrap: anywhere !important;
+  vertical-align: baseline !important;
+  font-size: 0.96em !important;
+  padding: 0 1px !important;
+  border-radius: 3px !important;
+  text-decoration: none !important;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+html[data-ag-preset="claude-native"] :is([data-markdown-root], .prose, .markdown) :is(button.inline-pill[data-uri^="file:"], button.inline-pill[data-uri^="vscode-"], button.inline-pill):has(> span) {
+  display: contents !important;
+}
+
+html[data-ag-preset="claude-native"] :is([data-markdown-root], .prose, .markdown) :is(button.inline-pill[data-uri^="file:"], button.inline-pill[data-uri^="vscode-"], button.inline-pill):has(> span) > :not(span):not(svg):not(img):not(.codicon):not([class*="file-icon"]):not([class*="icon"]) {
+  display: inline !important;
+}
+
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) :is(button.inline-pill[data-uri^="file:"], button.inline-pill[data-uri^="vscode-"], button.inline-pill):has(> span) > span:not(.codicon):not([class*="file-icon"]):not([class*="icon"]):not(:has(svg, img, .codicon)):not(:empty) {
+  display: inline-block !important;
+  max-width: 100% !important;
+  white-space: normal !important;
+  word-break: normal !important;
+  overflow-wrap: anywhere !important;
+  vertical-align: baseline !important;
+  font-size: 0.96em !important;
+  padding: 0 1px !important;
+  border-radius: 3px !important;
+  cursor: pointer !important;
+  color: #1F4E79 !important;
+  text-decoration: none !important;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) :is(button.inline-pill[data-uri^="file:"], button.inline-pill[data-uri^="vscode-"], button.inline-pill):has(> span):hover > span:not(.codicon):not([class*="file-icon"]):not([class*="icon"]):not(:has(svg, img, .codicon)):not(:empty) {
+  color: #163A5C !important;
+  background-color: rgba(31, 78, 121, 0.055) !important;
+  text-decoration: none !important;
+}
+
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], a[href^="file:"], a[href^="vscode-"]):hover {
+  color: #163A5C !important;
+  background-color: rgba(31, 78, 121, 0.055) !important;
+  text-decoration: none !important;
+}
+
+html[data-ag-preset="claude-native"] :is([data-markdown-root], .prose, .markdown) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], .inline-pill[data-uri^="file:"], .inline-pill[data-uri^="vscode-"], button.inline-pill, a[href^="file:"], a[href^="vscode-"]) :is(svg, img, .codicon, [class*="file-icon"], [class*="icon"]) {
+  display: none !important;
+}
+
+html[data-ag-preset="claude-native"] :is([data-markdown-root], .prose, .markdown) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], .inline-pill[data-uri^="file:"], .inline-pill[data-uri^="vscode-"], button.inline-pill, a[href^="file:"], a[href^="vscode-"]) :is(:is(div, span):has(svg, img, .codicon):not(:has(.select-text)), :is(div, span):empty) {
   display: none !important;
 }
 
 html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) table {
+  width: 100% !important;
   border-collapse: collapse !important;
   box-shadow: none !important;
 }
@@ -1882,16 +1970,35 @@ html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.
 
 html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) :is(th, td) {
   border-color: var(--cds-border-subtle) !important;
+  line-height: 1.6 !important;
+  vertical-align: top !important;
+  padding: 10px 14px !important;
+  word-break: normal !important;
+  max-width: none !important;
 }
 
-html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) a:not(.inline-pill) {
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) :is(th, td) > :is(p, div) {
+  max-width: none !important;
+}
+
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) table tr > :is(th, td):first-child:nth-last-child(2) {
+  width: 32%;
+  min-width: 150px;
+}
+
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) table tr > :is(th, td):last-child:nth-child(2) {
+  width: 68%;
+  max-width: none !important;
+}
+
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) a:not(.inline-pill):not([href^="file:"]):not([href^="vscode-"]) {
   color: #1F4E79 !important;
   text-decoration: underline !important;
   text-decoration-color: rgba(31, 78, 121, 0.35) !important;
   text-underline-offset: 2px !important;
 }
 
-html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) a:not(.inline-pill):hover {
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-markdown-root], .prose, .markdown) a:not(.inline-pill):not([href^="file:"]):not([href^="vscode-"]):hover {
   color: #163A5C !important;
   text-decoration: underline !important;
   text-decoration-color: rgba(22, 58, 92, 0.72) !important;
@@ -2742,7 +2849,20 @@ html[data-ag-dark-preset="claude-native-dark"][data-ag-preset] body[data-agy-the
 }
 
 :is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) :is(h1, h2, h3, h4, h5, h6, th, [role="dialog"] h2) {
-  font-weight: var(--cds-weight-header, 500);
+  font-weight: 600 !important;
+}
+
+:is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) :is([data-markdown-root], .prose, .markdown) :is(strong, b, .font-bold) {
+  font-weight: 600 !important;
+  color: #f5f4ee !important;
+}
+
+:is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) [data-testid="thinking-block"] {
+  margin-block: 6px 8px;
+}
+
+:is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) [data-testid="thinking-block"] > button {
+  font-size: var(--ag-chat-font-size, 14px) !important;
 }
 
 :is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) .agy-user-bubble {
@@ -2766,16 +2886,79 @@ html[data-ag-dark-preset="claude-native-dark"][data-ag-preset] body[data-agy-the
   box-shadow: none !important;
   padding: 0 2px !important;
   color: #e5e4de !important;
-  text-decoration: underline !important;
-  text-decoration-color: rgba(240, 239, 234, 0.28) !important;
-  text-underline-offset: 2px !important;
+  font-size: 0.96em !important;
+  text-decoration: none !important;
 }
 
 :is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], .inline-pill[data-uri^="file:"], .inline-pill[data-uri^="vscode-"], [data-markdown-root] .inline-pill):hover {
-  background-color: rgba(255, 255, 255, 0.07) !important;
+  background-color: rgba(255, 255, 255, 0.055) !important;
+  text-decoration: none !important;
+}
+
+html[data-ag-dark-preset="claude-native-dark"] :is([data-markdown-root], .prose, .markdown) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], .inline-pill[data-uri^="file:"], .inline-pill[data-uri^="vscode-"], a[href^="file:"], a[href^="vscode-"]) {
+  gap: 0 !important;
+}
+
+html[data-ag-dark-preset="claude-native-dark"] :is([data-markdown-root], .prose, .markdown) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], a[href^="file:"], a[href^="vscode-"]) {
+  display: inline-block !important;
+  max-width: 100% !important;
+  white-space: normal !important;
+  word-break: normal !important;
+  overflow-wrap: anywhere !important;
+  vertical-align: baseline !important;
+  font-size: 0.96em !important;
+  padding: 0 1px !important;
+  border-radius: 3px !important;
+  text-decoration: none !important;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+html[data-ag-dark-preset="claude-native-dark"] :is([data-markdown-root], .prose, .markdown) :is(button.inline-pill[data-uri^="file:"], button.inline-pill[data-uri^="vscode-"], button.inline-pill):has(> span) {
+  display: contents !important;
+}
+
+html[data-ag-dark-preset="claude-native-dark"] :is([data-markdown-root], .prose, .markdown) :is(button.inline-pill[data-uri^="file:"], button.inline-pill[data-uri^="vscode-"], button.inline-pill):has(> span) > :not(span):not(svg):not(img):not(.codicon):not([class*="file-icon"]):not([class*="icon"]) {
+  display: inline !important;
+}
+
+:is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) :is([data-markdown-root], .prose, .markdown) :is(button.inline-pill[data-uri^="file:"], button.inline-pill[data-uri^="vscode-"], button.inline-pill):has(> span) > span:not(.codicon):not([class*="file-icon"]):not([class*="icon"]):not(:has(svg, img, .codicon)):not(:empty) {
+  display: inline-block !important;
+  max-width: 100% !important;
+  white-space: normal !important;
+  word-break: normal !important;
+  overflow-wrap: anywhere !important;
+  vertical-align: baseline !important;
+  font-size: 0.96em !important;
+  padding: 0 1px !important;
+  border-radius: 3px !important;
+  cursor: pointer !important;
+  color: #e5e4de !important;
+  text-decoration: none !important;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+:is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) :is([data-markdown-root], .prose, .markdown) :is(button.inline-pill[data-uri^="file:"], button.inline-pill[data-uri^="vscode-"], button.inline-pill):has(> span):hover > span:not(.codicon):not([class*="file-icon"]):not([class*="icon"]):not(:has(svg, img, .codicon)):not(:empty) {
+  background-color: rgba(255, 255, 255, 0.055) !important;
+  text-decoration: none !important;
+}
+
+html[data-ag-dark-preset="claude-native-dark"] :is([data-markdown-root], .prose, .markdown) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], a[href^="file:"], a[href^="vscode-"]):hover {
+  background-color: rgba(255, 255, 255, 0.055) !important;
+  text-decoration: none !important;
+}
+
+html[data-ag-dark-preset="claude-native-dark"] :is([data-markdown-root], .prose, .markdown) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], .inline-pill[data-uri^="file:"], .inline-pill[data-uri^="vscode-"], button.inline-pill, a[href^="file:"], a[href^="vscode-"]) :is(svg, img, .codicon, [class*="file-icon"], [class*="icon"]) {
+  display: none !important;
+}
+
+html[data-ag-dark-preset="claude-native-dark"] :is([data-markdown-root], .prose, .markdown) :is(a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], .inline-pill[data-uri^="file:"], .inline-pill[data-uri^="vscode-"], button.inline-pill, a[href^="file:"], a[href^="vscode-"]) :is(:is(div, span):has(svg, img, .codicon):not(:has(.select-text)), :is(div, span):empty) {
+  display: none !important;
 }
 
 :is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) :is([data-markdown-root], .prose, .markdown) table {
+  width: 100% !important;
   border-collapse: collapse !important;
   box-shadow: none !important;
 }
@@ -2783,6 +2966,29 @@ html[data-ag-dark-preset="claude-native-dark"][data-ag-preset] body[data-agy-the
 :is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) :is([data-markdown-root], .prose, .markdown) :is(thead, thead tr, th) {
   background-color: transparent !important;
   border-bottom: 1px solid var(--cds-border-strong) !important;
+}
+
+:is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) :is([data-markdown-root], .prose, .markdown) :is(th, td) {
+  border-color: var(--cds-border-subtle) !important;
+  line-height: 1.6 !important;
+  vertical-align: top !important;
+  padding: 10px 14px !important;
+  word-break: normal !important;
+  max-width: none !important;
+}
+
+:is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) :is([data-markdown-root], .prose, .markdown) :is(th, td) > :is(p, div) {
+  max-width: none !important;
+}
+
+:is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) :is([data-markdown-root], .prose, .markdown) table tr > :is(th, td):first-child:nth-last-child(2) {
+  width: 32%;
+  min-width: 150px;
+}
+
+:is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) :is([data-markdown-root], .prose, .markdown) table tr > :is(th, td):last-child:nth-child(2) {
+  width: 68%;
+  max-width: none !important;
 }
 
 :is(html[data-ag-dark-preset="claude-native-dark"][data-ag-theme-mode="dark"] body, html[data-ag-dark-preset="claude-native-dark"] body.dark, html[data-ag-dark-preset="claude-native-dark"] body.theme-dark) .bg-border {
@@ -5753,3 +5959,196 @@ html[data-ag-preset="native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) .
   background-color: var(--ag-ctx-sep);
 }
 /* __AG_CONTEXT_MENU_CSS_END__ */
+
+/* __AG_CDS_PROSE_TYPOGRAPHY_START__ */
+@layer base {
+@scope ([data-testid="agent-response"] :is([data-markdown-root], .prose, .markdown)) to (
+  .not-prose,
+  [data-not-prose],
+  [data-ag-turn-activity-bar],
+  [data-testid="changed-files-card"],
+  [data-testid="step-plan"],
+  [data-testid="interaction-takeover-card"],
+  [role="dialog"],
+  [role="alertdialog"],
+  .monaco-editor,
+  .xterm
+) {
+  html:root:root:root body [data-testid="agent-response"] :scope {
+    --_prose-flow-base: 0.75em;
+    --_prose-flow: var(--_prose-flow-base);
+    --_prose-x-after-heading: 0.667;
+    --_prose-x-break: 2;
+    --_prose-x-after-table: 2;
+    --_prose-x-li-child: 0.333;
+    --_prose-h1-space: 3;
+    --_prose-h2-space: 2.5;
+    --_prose-h3-space: 2;
+    --_prose-h4-space: 1.667;
+    --_prose-h5-space: 1.667;
+    --_prose-h6-space: 1.667;
+    --_cds-text-inset: 0px;
+    --_cds-text-stop: clamp(0px, (100% - 640px) * 0.12, 36px);
+    row-gap: 0 !important;
+  }
+
+  /* 1. Single-flow spacing matrix: zero bottom margins & zero flex row-gap; top margins driven by sibling context */
+  html:root:root:root body [data-testid="agent-response"] :scope :is(p, ul, ol, dl, blockquote, pre, table, figure, details, hr, .markdown-alert, .agy-md-table, .md-table-frame, div:has(> pre)) {
+    margin-block-start: var(--_prose-flow) !important;
+    margin-block-end: 0 !important;
+  }
+
+  html:root:root:root body [data-testid="agent-response"] :scope > :first-child,
+  html:root:root:root body [data-testid="agent-response"] :scope :first-child:not(summary, li > :where(ul, ol, dl, blockquote, pre, table, figure, details)) {
+    margin-block-start: 0 !important;
+  }
+
+  html:root:root:root body [data-testid="agent-response"] :scope :is(h1, h2, h3, h4, h5, h6) {
+    margin-block-end: 0 !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope h1 { margin-block-start: calc(var(--_prose-flow) * var(--_prose-h1-space)) !important; }
+  html:root:root:root body [data-testid="agent-response"] :scope h2 { margin-block-start: calc(var(--_prose-flow) * var(--_prose-h2-space)) !important; }
+  html:root:root:root body [data-testid="agent-response"] :scope h3 { margin-block-start: calc(var(--_prose-flow) * var(--_prose-h3-space)) !important; }
+  html:root:root:root body [data-testid="agent-response"] :scope h4 { margin-block-start: calc(var(--_prose-flow) * var(--_prose-h4-space)) !important; }
+  html:root:root:root body [data-testid="agent-response"] :scope h5 { margin-block-start: calc(var(--_prose-flow) * var(--_prose-h5-space)) !important; }
+  html:root:root:root body [data-testid="agent-response"] :scope h6 { margin-block-start: calc(var(--_prose-flow) * var(--_prose-h6-space)) !important; }
+
+  html:root:root:root body [data-testid="agent-response"] :scope :is(h1, h2, h3, h4, h5, h6) + :is(p, ul, ol, dl, blockquote, pre, table, figure, details, hr, .markdown-alert, .agy-md-table, .md-table-frame, div:has(> pre)) {
+    margin-block-start: calc(var(--_prose-flow) * var(--_prose-x-after-heading)) !important;
+  }
+
+  html:root:root:root body [data-testid="agent-response"] :scope :is(ul, ol, dl, hr, .markdown-alert) + :is(p, ul, ol, dl, blockquote, pre, table, figure, details, hr, .markdown-alert, .agy-md-table, .md-table-frame, div:has(> pre)) {
+    margin-block-start: calc(var(--_prose-flow) * var(--_prose-x-break)) !important;
+  }
+
+  html:root:root:root body [data-testid="agent-response"] :scope :is(table, .agy-md-table, .md-table-frame) + :is(p, ul, ol, dl, blockquote, pre, table, figure, details, hr, .markdown-alert, .agy-md-table, .md-table-frame, div:has(> pre)) {
+    margin-block-start: calc(var(--_prose-flow) * var(--_prose-x-after-table)) !important;
+  }
+
+  html:root:root:root body [data-testid="agent-response"] :scope :is(ul, ol, dl, hr, table, .agy-md-table, .md-table-frame, .markdown-alert) + h1 { margin-block-start: calc(var(--_prose-flow) * max(var(--_prose-x-break), var(--_prose-h1-space))) !important; }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(ul, ol, dl, hr, table, .agy-md-table, .md-table-frame, .markdown-alert) + h2 { margin-block-start: calc(var(--_prose-flow) * max(var(--_prose-x-break), var(--_prose-h2-space))) !important; }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(ul, ol, dl, hr, table, .agy-md-table, .md-table-frame, .markdown-alert) + h3 { margin-block-start: calc(var(--_prose-flow) * max(var(--_prose-x-break), var(--_prose-h3-space))) !important; }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(ul, ol, dl, hr, table, .agy-md-table, .md-table-frame, .markdown-alert) + h4 { margin-block-start: calc(var(--_prose-flow) * max(var(--_prose-x-break), var(--_prose-h4-space))) !important; }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(ul, ol, dl, hr, table, .agy-md-table, .md-table-frame, .markdown-alert) + h5 { margin-block-start: calc(var(--_prose-flow) * max(var(--_prose-x-break), var(--_prose-h5-space))) !important; }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(ul, ol, dl, hr, table, .agy-md-table, .md-table-frame, .markdown-alert) + h6 { margin-block-start: calc(var(--_prose-flow) * max(var(--_prose-x-break), var(--_prose-h6-space))) !important; }
+
+  html:root:root:root body [data-testid="agent-response"] :scope :is(ul, ol):not(.contains-task-list) {
+    padding-inline-start: 1.25em !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope li {
+    margin-block-start: calc(var(--_prose-flow) * var(--_prose-x-li-child)) !important;
+    margin-block-end: 0 !important;
+    padding-inline-start: 0.2em !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope li > :is(p, ul, ol, dl, blockquote, pre, table) {
+    margin-block-start: calc(var(--_prose-flow) * var(--_prose-x-li-child)) !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope li > :first-child {
+    margin-block-start: 0 !important;
+  }
+
+  html:root:root:root body [data-testid="agent-response"] :scope hr {
+    border: 0 !important;
+    border-block-start: 0.5px solid color-mix(in srgb, currentColor 15%, transparent) !important;
+    margin-block: calc(var(--_prose-flow) * var(--_prose-x-break)) 0 !important;
+    margin-inline: 0.375em !important;
+  }
+
+  html:root:root:root body [data-testid="agent-response"] :scope blockquote:not(.markdown-alert) {
+    border-inline-start: 4px solid color-mix(in srgb, currentColor 12%, transparent) !important;
+    margin-inline: 0.5em 0 !important;
+    padding-inline-start: 1em !important;
+  }
+
+  html:root:root:root body [data-testid="agent-response"] :scope .markdown-alert > p + p {
+    margin-block-start: calc(var(--_prose-flow) * 0.5) !important;
+  }
+
+  html:root:root:root body [data-testid="agent-response"] :scope :is(blockquote, details, th, td, .markdown-alert) > * {
+    --_prose-x-break: 1.5;
+    --_prose-x-after-table: 1.5;
+    --_prose-h1-space: 1.667;
+    --_prose-h2-space: 1.667;
+    --_prose-h3-space: 1.667;
+  }
+
+  /* 2. Compact chat headings (headingSize="sm") */
+  html:root:root:root body [data-testid="agent-response"] :scope :is(h1, h2) {
+    font-size: calc(1em + 0.125rem) !important;
+    line-height: 1.45 !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(h3, h4, h5, h6) {
+    font-size: 1em !important;
+    line-height: 1.5 !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope h6 {
+    color: var(--muted-foreground, color-mix(in srgb, currentColor 70%, transparent));
+  }
+
+  /* 3. True flat borderless tables (strip host .agy-md-table box, flush-left first col aligned to 4px inset + 1.5em col gap) */
+  html:root:root:root body [data-testid="agent-response"] :scope :is(.agy-md-table, .md-table-frame) {
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    overflow-x: auto !important;
+    padding-inline-start: var(--_cds-text-inset, 4px) !important;
+    padding-inline-end: 0 !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(.agy-md-table, .md-table-frame) > table {
+    margin-block-start: 0 !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope table {
+    width: 100% !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    text-align: start !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(thead, thead tr, th) {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(th, td) {
+    padding-block: calc(0.4375em + 1px) !important;
+    padding-inline: 0 !important;
+    vertical-align: top !important;
+    text-align: start !important;
+    border: 0 !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(th, td):not(:first-child) {
+    padding-inline-start: 1.5em !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope thead > tr > :is(th, td) {
+    border-block-end: 1px solid color-mix(in srgb, currentColor 15%, transparent) !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope tbody > tr:not(:first-child) > :is(th, td) {
+    border-block-start: 1px solid color-mix(in srgb, currentColor 9%, transparent) !important;
+  }
+
+  /* 4. Inline code line-height & padding lock */
+  html:root:root:root body [data-testid="agent-response"] :scope :not(pre) > code {
+    font-size: 0.9em !important;
+    line-height: 1 !important;
+    padding: 1px 4px !important;
+    border-radius: 4px !important;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
+
+  /* 5. Optical 4px left inset + moderated right reading measure (exempting alerts & nested boxes) */
+  html:root:root:root body [data-testid="agent-response"] :scope :is(p, dt, h1, h2, h3, h4, h5, h6) {
+    padding-inline-start: var(--_cds-text-inset, 4px) !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(p, h1, h2, h3, h4, h5, h6, ul, ol, dl) {
+    padding-inline-end: var(--_cds-text-stop, 0px) !important;
+  }
+  html:root:root:root body [data-testid="agent-response"] :scope :is(li, blockquote, td, th, dd, details, figure, .markdown-alert) {
+    --_cds-text-inset: 0px;
+    --_cds-text-stop: 0px;
+  }
+}
+}
+/* __AG_CDS_PROSE_TYPOGRAPHY_END__ */

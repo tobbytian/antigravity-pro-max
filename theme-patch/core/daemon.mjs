@@ -694,7 +694,7 @@ function persistWorkbenchPreference({ key, value }) {
 
 const EXTRA_MODULE_SWITCHES = new Set(['claudeMotion', 'composerPolish']);
 const EXTRA_CORE_SWITCHES = new Set(['serifVoice']);
-const EXTRA_STRING_PREFERENCES = new Set(['customFontSans', 'customFontMono']);
+const EXTRA_STRING_PREFERENCES = new Set(['customFontSans', 'customFontMono', 'customFontComposer', 'chatFontSize']);
 
 function sanitizeCustomFontValue(raw) {
   if (typeof raw !== 'string') return null;
@@ -702,6 +702,13 @@ function sanitizeCustomFontValue(raw) {
   if (trimmed.length > 160) return null;
   if (/[\u0000-\u001f\u007f;{}<>\\]/.test(trimmed)) return null;
   return trimmed;
+}
+
+function sanitizeChatFontSize(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  return /^(?:1[2-9]|20)px$/.test(trimmed) ? trimmed : null;
 }
 
 const SYSTEM_FONTS_CACHE_TTL_MS = 60_000;
@@ -773,7 +780,7 @@ function parseExtraWorkbenchPreference(payload) {
   if (!req || typeof req !== 'object' || Array.isArray(req) || Object.keys(req).length !== 3 || !Object.hasOwn(req, 'value') ||
       typeof req.id !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(req.id) || typeof req.key !== 'string') return null;
   if (EXTRA_STRING_PREFERENCES.has(req.key)) {
-    const clean = sanitizeCustomFontValue(req.value);
+    const clean = req.key === 'chatFontSize' ? sanitizeChatFontSize(req.value) : sanitizeCustomFontValue(req.value);
     return clean === null ? null : { id: req.id, key: req.key, value: clean };
   }
   if (!EXTRA_MODULE_SWITCHES.has(req.key) && !EXTRA_CORE_SWITCHES.has(req.key)) return null;
@@ -1763,12 +1770,16 @@ function rebuildBundleIfNeeded(opts = {}) {
   workbenchPreferences.serifVoice = rawModules.serifVoice === true;
   workbenchPreferences.customFontSans = sanitizeCustomFontValue(rawModules.customFontSans) ?? '';
   workbenchPreferences.customFontMono = sanitizeCustomFontValue(rawModules.customFontMono) ?? '';
+  workbenchPreferences.customFontComposer = sanitizeCustomFontValue(rawModules.customFontComposer) ?? '';
+  workbenchPreferences.chatFontSize = sanitizeChatFontSize(rawModules.chatFontSize) || '14px';
   for (const key of ['quotaBar', 'clawdMascot', 'soundAlerts', 'turnActivity']) rawModules[key] = workbenchPreferences[key];
   rawModules.claudeMotion = workbenchPreferences.claudeMotion;
   rawModules.composerPolish = workbenchPreferences.composerPolish;
   rawModules.serifVoice = workbenchPreferences.serifVoice;
   rawModules.customFontSans = workbenchPreferences.customFontSans;
   rawModules.customFontMono = workbenchPreferences.customFontMono;
+  rawModules.customFontComposer = workbenchPreferences.customFontComposer;
+  rawModules.chatFontSize = workbenchPreferences.chatFontSize;
   rawModules.composerWaxSeal = workbenchPreferences.composerWaxSeal;
   rawModules.metrics = workbenchPreferences.metrics;
   rawModules.proseSerif = workbenchPreferences.proseSerif;

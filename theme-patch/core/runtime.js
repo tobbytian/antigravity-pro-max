@@ -576,15 +576,16 @@
       return `'${name.replace(/'/g, '')}'`;
     });
     const fallback =
-      kind === 'mono'
-        ? "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+      kind === 'mono' || kind === 'composer'
+        ? "'Sarasa UI SC', 'Microsoft YaHei UI', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
         : "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', sans-serif";
     return `${formatted.join(', ')}, ${fallback}`;
   }
 
-  function applyCustomFontOverride(sansRaw, monoRaw) {
+  function applyCustomFontOverride(sansRaw, monoRaw, composerRaw) {
     const sansStack = buildCustomFontStack(sansRaw, 'sans');
     const monoStack = buildCustomFontStack(monoRaw, 'mono');
+    const composerVal = sanitizeFontInputValue(composerRaw);
     const blocks = [];
     if (sansStack) {
       document.documentElement.setAttribute('data-ag-custom-font-sans', '1');
@@ -622,6 +623,21 @@
     } else {
       document.documentElement.removeAttribute('data-ag-custom-font-mono');
     }
+    if (composerVal) {
+      const composerTarget = composerVal === '__sans__' ? 'var(--font-sans)' : buildCustomFontStack(composerVal, 'composer');
+      if (composerTarget) {
+        document.documentElement.setAttribute('data-ag-custom-font-composer', '1');
+        blocks.push(
+          `html[data-ag-custom-font-composer="1"]:not(#__ag_never) :is(div[contenteditable="true"], textarea, div[contenteditable="true"] :is(p, span, div), [data-lexical-editor="true"], [data-lexical-editor="true"] :is(p, span, div), [data-lexical-editor="true"] ~ p.pointer-events-none, :is(#antigravity\\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"]) div:has(> [data-lexical-editor="true"]) > p.pointer-events-none, [data-composer], .ProseMirror, .ProseMirror :is(p, span)) {\n` +
+            `  font-family: ${composerTarget} !important;\n` +
+            `}`
+        );
+      } else {
+        document.documentElement.removeAttribute('data-ag-custom-font-composer');
+      }
+    } else {
+      document.documentElement.removeAttribute('data-ag-custom-font-composer');
+    }
     let fontStyle = document.getElementById('ag-user-custom-font-style');
     if (blocks.length === 0) {
       if (fontStyle) {
@@ -643,6 +659,20 @@
       fontStyle.textContent = nextCss;
       window.__ag_style_rev = (window.__ag_style_rev || 0) + 1;
     }
+  }
+
+  function applyChatFontSize(rawSize) {
+    const root = document.documentElement;
+    if (!root || !root.style) return;
+    const cleaned = typeof rawSize === 'string' ? rawSize.trim() : '';
+    const themeVarSize = THEME_VARS && typeof THEME_VARS['--ag-chat-font-size'] === 'string'
+      ? THEME_VARS['--ag-chat-font-size'].trim()
+      : '';
+    const resolved = /^(?:1[2-9]|20)px$/.test(cleaned)
+      ? cleaned
+      : (/^(?:1[2-9]|20)px$/.test(themeVarSize) ? themeVarSize : '14px');
+    root.style.setProperty('--ag-chat-font-size', resolved);
+    root.setAttribute('data-ag-custom-font-size', 'true');
   }
 
   // Antigravity 2.31.2+ BaseWindow + curtainView 底色同步与宿主内联色彩亮度解析
@@ -1315,7 +1345,8 @@
   const detectedOs = DETECTED_OS;
   document.documentElement.setAttribute('data-ag-os', detectedOs);
   applyThemeVars(THEME_VARS, DARK_THEME_VARS);
-  applyCustomFontOverride(MODULES.customFontSans, MODULES.customFontMono);
+  applyCustomFontOverride(MODULES.customFontSans, MODULES.customFontMono, MODULES.customFontComposer);
+  applyChatFontSize(MODULES.chatFontSize);
 
   let userStyle = document.getElementById('antigravity-user-custom-style');
   if (MODULES.customCss && CUSTOM_CSS_TEXT.trim()) {
@@ -1356,13 +1387,12 @@
       document.documentElement.setAttribute('data-ag-prose-serif', 'off');
       document.documentElement.setAttribute('data-ag-serif-voice', 'off');
       document.documentElement.removeAttribute('data-ag-custom-font-size');
+      document.documentElement.style.removeProperty('--ag-chat-font-size');
     } else {
       document.documentElement.setAttribute('data-ag-wax-seal', MODULES.composerWaxSeal === false ? 'off' : 'on');
       document.documentElement.setAttribute('data-ag-prose-serif', MODULES.proseSerif === true ? 'on' : 'off');
       document.documentElement.setAttribute('data-ag-serif-voice', MODULES.serifVoice === true ? 'on' : 'off');
-      if (THEME_VARS && THEME_VARS['--ag-chat-font-size']) {
-        document.documentElement.setAttribute('data-ag-custom-font-size', 'true');
-      }
+      applyChatFontSize(MODULES.chatFontSize);
     }
   }
 
@@ -2532,7 +2562,10 @@
         composerPolishDesc: 'Drag-and-drop glow ring and thinking duration badge',
         turnTimingEnabled: 'Message time and turn duration', turnTimingFormat: 'Time format',
         turnTimingEnabledDesc: 'Show timestamps and turn duration on messages',
-        customFontSans: 'Interface font', customFontMono: 'Code font',
+        customFontSans: 'Interface font', customFontMono: 'Code font', customFontComposer: 'Input box font',
+        chatFontSize: 'Chat font size',
+        chatFontSizeDesc: 'Base font size for messages, lists, and tables (default 14px)',
+        fontSize13: '13px', fontSize14: '14px', fontSize15: '15px', fontSize16: '16px',
         fontPlaceholder: 'Theme default (search system fonts…)',
         fontApply: 'Apply', fontReset: 'Default', fontRefresh: 'Refresh system fonts',
         fontLoading: 'Loading system fonts…',
@@ -2540,6 +2573,7 @@
         fontLoadFailed: 'Could not read system fonts; you can still type any font name.',
         fontPreviewSans: 'AaBbCc 123 — Interface preview',
         fontPreviewMono: 'const ok = true; // Mono preview',
+        fontPreviewComposer: 'abs · Type a message…',
         system: 'Follow system', gentle: 'Gentle motion', always: 'Always animate',
         save: 'Save', formatHint: 'Use YYYY/YY, MM, DD, HH/hh, mm, ss and A. Put literal text in [brackets].',
         preview: 'Preview ', saving: 'Saving…', saved: 'Saved', failed: 'Could not save the setting.',
@@ -2566,7 +2600,10 @@
         composerPolishDesc: '拖入文件时输入框橙色光环与思考块耗时',
         turnTimingEnabled: '消息时间与本轮用时', turnTimingFormat: '时间格式',
         turnTimingEnabledDesc: '在消息旁显示发送时间与单轮耗时',
-        customFontSans: '界面字体', customFontMono: '代码字体',
+        customFontSans: '界面字体', customFontMono: '代码字体', customFontComposer: '输入栏字体',
+        chatFontSize: '正文字号',
+        chatFontSizeDesc: '对话正文、列表与表格的基础字号（默认 14px）',
+        fontSize13: '13px', fontSize14: '14px', fontSize15: '15px', fontSize16: '16px',
         fontPlaceholder: '主题默认（输入或选择系统字体…）',
         fontApply: '应用', fontReset: '默认', fontRefresh: '刷新系统字体',
         fontLoading: '正在读取系统字体…',
@@ -2574,6 +2611,7 @@
         fontLoadFailed: '未能读取系统字体，仍可直接输入字体名。',
         fontPreviewSans: '简体中文 AaBbCc 123 — 界面字体预览',
         fontPreviewMono: 'const ok = true; // 代码字体预览',
+        fontPreviewComposer: 'abs · 输入任何问题，输入 @ 提及',
         system: '跟随系统', gentle: '轻动画', always: '始终播放',
         save: '保存', formatHint: '可用 YYYY/YY、MM、DD、HH/hh、mm、ss 和 A；用 [文字] 显示原文。',
         preview: '预览 ', saving: '正在保存…', saved: '已保存', failed: '未能保存设置。',
@@ -2589,9 +2627,16 @@
         { value: 'Microsoft YaHei UI', zh: '微软雅黑（Microsoft YaHei UI）', en: 'Microsoft YaHei UI' },
       ],
       mono: [
-        { value: '', zh: '主题默认（更纱等宽）', en: 'Theme default (Sarasa Mono)' },
+        { value: '', zh: '主题默认（Anthropic Mono + 更纱黑体）', en: 'Theme default (Anthropic Mono + Sarasa)' },
         { value: 'Anthropic Mono Web', zh: 'Claude 等宽（Anthropic Mono）', en: 'Claude Mono (Anthropic Mono)' },
         { value: 'Cascadia Code', zh: 'Cascadia Code', en: 'Cascadia Code' },
+      ],
+      composer: [
+        { value: '', zh: '跟随代码字体（Anthropic Mono + 更纱黑体）', en: 'Follow code font (Anthropic Mono + Sarasa)' },
+        { value: '__sans__', zh: '跟随界面字体（无衬线）', en: 'Follow interface font (Sans-serif)' },
+        { value: 'Sarasa Mono Slab SC', zh: '等距粗衬线（Sarasa Mono Slab SC）', en: 'Sarasa Mono Slab SC (Slab)' },
+        { value: 'Sarasa UI SC', zh: '更纱黑体（Sarasa UI SC）', en: 'Sarasa UI SC' },
+        { value: 'Microsoft YaHei UI', zh: '微软雅黑（Microsoft YaHei UI）', en: 'Microsoft YaHei UI' },
       ],
     };
     let systemFontsList = [];
@@ -3542,7 +3587,9 @@
           control.disabled = busy;
         }
         for (const [key, { groupEl, rowEl, buttons }] of segGroups) {
-          const activeVal = key === 'serifMode' ? getSerifMode() : String(workbenchValues[key] || '');
+          const activeVal = key === 'serifMode'
+            ? getSerifMode()
+            : (key === 'chatFontSize' ? (workbenchValues.chatFontSize || '14px') : String(workbenchValues[key] || ''));
           groupEl.setAttribute('data-ag-active-val', activeVal);
           for (const [val, btn] of buttons) {
             btn.setAttribute('aria-pressed', String(val === activeVal));
@@ -3598,9 +3645,12 @@
             document.documentElement?.setAttribute('data-ag-serif-voice', confirmedValue ? 'on' : 'off');
           } else if (ok && (key === 'claudeMotion' || key === 'composerPolish')) {
             MODULES[key] = confirmedValue;
-          } else if (ok && (key === 'customFontSans' || key === 'customFontMono')) {
+          } else if (ok && (key === 'customFontSans' || key === 'customFontMono' || key === 'customFontComposer')) {
             MODULES[key] = confirmedValue;
-            applyCustomFontOverride(MODULES.customFontSans, MODULES.customFontMono);
+            applyCustomFontOverride(MODULES.customFontSans, MODULES.customFontMono, MODULES.customFontComposer);
+          } else if (ok && key === 'chatFontSize') {
+            MODULES.chatFontSize = confirmedValue || '14px';
+            applyChatFontSize(MODULES.chatFontSize);
           }
           renderValues();
           if (workbenchPanel !== section) workbenchPanel?.renderWorkbenchValues?.();
@@ -3813,9 +3863,15 @@
             const t = getWorkbenchText();
             if (select.getAttribute('aria-label') !== t[key]) select.setAttribute('aria-label', t[key]);
             const val = sanitizeFontInputValue(select.value);
-            const stack = buildCustomFontStack(val, kind);
-            previewSample.style.fontFamily = stack || '';
-            const sampleText = kind === 'mono' ? t.fontPreviewMono : t.fontPreviewSans;
+            if (kind === 'composer') {
+              if (val === '__sans__') previewSample.style.fontFamily = 'var(--font-sans)';
+              else if (!val) previewSample.style.fontFamily = 'var(--font-mono)';
+              else previewSample.style.fontFamily = buildCustomFontStack(val, 'composer');
+            } else {
+              const stack = buildCustomFontStack(val, kind);
+              previewSample.style.fontFamily = stack || '';
+            }
+            const sampleText = kind === 'composer' ? t.fontPreviewComposer : (kind === 'mono' ? t.fontPreviewMono : t.fontPreviewSans);
             if (previewSample.textContent !== sampleText) previewSample.textContent = sampleText;
           };
 
@@ -3832,6 +3888,7 @@
 
         addFontRow('customFontSans', 'sans');
         addFontRow('customFontMono', 'mono');
+        addFontRow('customFontComposer', 'composer');
 
         section.syncFontOptions = () => {
           for (const [, ctl] of fontControls) {
@@ -3840,6 +3897,11 @@
           }
         };
       }
+      addSegRow('chatFontSize', ['13px', '14px', '15px', '16px'], typographyGroup.box, {
+        subrow: false,
+        descKey: 'chatFontSizeDesc',
+        labelMap: { '13px': 'fontSize13', '14px': 'fontSize14', '15px': 'fontSize15', '16px': 'fontSize16' },
+      });
       if (available.proseSerif || available.serifVoice) {
         addSegRow('serifMode', ['off', 'ai', 'all'], typographyGroup.box, {
           subrow: false,
@@ -5984,7 +6046,11 @@
         'Nothing needs you': '无需您处理项',
         'Nothing running': '无运行项',
         'Compare with now': '与当前对比',
-        'Open full timeline': '打开完整时间轴'
+        'Open full timeline': '打开完整时间轴',
+        'Searching earlier posts…': '正在搜索更早的发言…',
+        'No loaded posts match': '已加载的发言中无匹配项',
+        'Retry loading earlier posts': '重试加载更早的发言',
+        'Show or hide each member': '显示或隐藏各成员'
       }
     : null;
 
@@ -6246,7 +6312,45 @@
     const RE_SWARM_NARRATOR_FAILED_TIP = /^The\s+narrator['\u2019]s\s+last\s+step\s+failed:\s*(.+)$/i;
     const RE_SWARM_POSTED_IN_CH = /^Posted\s+in\s+#([^\s;]+);\s*click\s+to\s+show\s+only\s+#\1$/i;
     const RE_SWARM_GOTO_SEQ = /^Go\s+to\s+#(\d+)(?:\s*\((.+)\))?$/i;
+    const RE_SWARM_GOTO_BOARD = /^Go\s+to\s+#(\d+)\s+on\s+the\s+Board$/i;
+    const RE_SWARM_OPEN_AGENT = /^Open\s+(@[A-Za-z0-9._-]+)$/i;
     const RE_SWARM_TPROG_DONE = /^(.+?)\s+done$/i;
+    const RE_BANKED_RESETS_COUNT = /^(\d+)\s+banked\s+resets?$/i;
+    const RE_BANKED_RESET_USE_LEFT = /^Use\s+banked\s+reset\s*\((\d+)\s+left\)$/i;
+    const RE_BANKED_RESETS_AVAIL = /^(\d+)\s+banked\s+resets?\s+available$/i;
+    const RE_MODEL_RETRY_IN = /^Model\s+unavailable,\s*retrying\s+in\s+(\d+)s\s*\(attempt\s+(\d+)\)$/i;
+    const RE_MODEL_RETRYING = /^Model\s+unavailable,\s*retrying\s*\(attempt\s+(\d+)\)$/i;
+    const RE_SHOWING_COMPUTER_STEPS = /^Showing\s+latest\s+(\d+)\s+computer\s+steps?$/i;
+    const RE_SUBAGENTS_START = /^(Starting|Started)\s+(\d+)\s+subagents?$/i;
+    const RE_TASKS_RUNNING = /^(\d+)\s+tasks?\s+running$/i;
+    const RE_SEE_N_MORE = /^See\s+(\d+)\s+more(?:\s+(.+))?$/i;
+    const RE_SEE_MORE_CAT = /^See\s+more\s+(.+)$/i;
+    const RE_SIDEBAR_SHOW_HIDE = /^(Show|Hide)\s+([^\r\n]{1,80}?)\s+(in|from)\s+sidebar$/i;
+    const RE_SIDEBAR_ADDED_HIDDEN = /^(Added|Hidden)\s+([^\r\n]{1,80}?)\s+(to|from)\s+sidebar$/i;
+    const RE_NEW_AGENTS_AVAIL = /^(\d+)\s+new\s+(team\s+)?agents?\s+available$/i;
+    const RE_INVITES_COUNT = /^(\d+)\s+invites?$/i;
+    const RE_PROJ_INVITES_COUNT = /^(\d+)\s+project\s+invitations?$/i;
+    const RE_INVITE_ACTION = /^(Accept|Decline)\s+invitation\s+to\s+(.+)$/i;
+    const RE_INVITE_RESULT = /^(Joined|Declined\s+invite\s+to)\s+(.+)$/i;
+    const RE_INVITED_BY = /^Invited\s+by\s+(@?\S+)$/i;
+    const RE_MORE_FOR = /^More\s+(actions|options)\s+for\s+(.+)$/i;
+    const RE_DETAILS_FOR = /^Details\s+for\s+(.+)$/i;
+    const RE_SIGN_IN_TO = /^Sign\s+in\s+to\s+(.+)$/i;
+    const RE_MESSAGE_FROM = /^Message\s+from\s+(.+)$/i;
+    const RE_CLONE_FROM = /^Clone\s+from\s+(.+)$/i;
+    const RE_REMOVE_CTX_FROM = /^Remove\s+context\s+from\s+(.+)$/i;
+    const RE_DELETED_QUOTED = /^(Deleted|Failed\s+to\s+delete)\s+["\u201c](.+)["\u201d]$/i;
+    const RE_CHROME_IMPORTED = /^Imported\s+(\d+)\s+cookies?\s+for\s+(.+?)\s+from\s+(.+?)\.?$/i;
+    const RE_CHROME_NO_COOKIES = /^No\s+cookies\s+found\s+for\s+(.+?)\s+in\s+Chrome\.?$/i;
+    const RE_CHROME_COOKIES_FOR = /^(Update|Import|Delete)\s+cookies\s+for\s+(.+)$/i;
+    const RE_SKILLS_UPLOADED = /^(\d+)\s+skills?\s+uploaded\s+to\s+Remote$/i;
+    const RE_UPLOAD_ALL_LOCAL = /^Upload\s+all\s+local\s*\((\d+)\)$/i;
+    const RE_RECORDING_SHORTCUT = /^Recording\s+shortcut\s+for\s+(.+)$/i;
+    const RE_BACK_TO_MODES = /^Back\s+to\s+modes,\s*choose\s+model\s+for\s+(.+)$/i;
+    const RE_SWITCH_ENV = /^Switch\s+environment\s*\((.+)\)$/i;
+    const RE_DETACHED_AT = /^Detached\s+at\s+(.+)$/i;
+    const RE_LIVE_TAB_OF = /^Live\s+tab\s+of\s+(.+)$/i;
+    const RE_KEY_INPUT_FOR = /^Keyboard\s+input\s+for\s+(.+)$/i;
     const RE_INSTALLED_COUNT = /^(\d+)\s+installed$/i;
     const RE_ACCOUNTS_COUNT = /^(\d+)\s+accounts?$/i;
     const RE_UPDATES_COUNT = /^(\d+)\s+updates?$/i;
@@ -6531,6 +6635,18 @@
         .trim();
     }
 
+    function formatDurationZh(str) {
+      const s = String(str || '').trim();
+      if (s === '<1s' || s === '< 1s') return '<1秒';
+      if (s === '<1m' || s === '< 1m') return '<1分';
+      return s
+        .replace(/(\d+)\s*d\b/gi, '$1天')
+        .replace(/(\d+)\s*h\b/gi, '$1小时')
+        .replace(/(\d+)\s*m\b/gi, '$1分')
+        .replace(/(\d+)\s*s\b/gi, '$1秒')
+        .replace(/\s+/g, '');
+    }
+
     function formatUpdatedAtZh(datePart, timePart) {
       if (!datePart) return '更新于 ' + timePart.trim();
       const mEnDate = datePart.trim().match(/^([A-Za-z]{3})\s+(\d{1,2})$/);
@@ -6726,6 +6842,14 @@
         if (RE_POSTS_COUNT.test(trimmed)) return raw.replace(RE_POSTS_COUNT, '$1 条发言');
         if (RE_MEMBERS_COUNT.test(trimmed)) return raw.replace(RE_MEMBERS_COUNT, '$1 名成员');
         if (RE_MCP_FAILED_START.test(trimmed)) return raw.replace(RE_MCP_FAILED_START, '$1 个 MCP 服务器启动失败');
+        if (RE_BANKED_RESETS_COUNT.test(trimmed)) return raw.replace(RE_BANKED_RESETS_COUNT, '$1 张配额重置券');
+        if (RE_BANKED_RESETS_AVAIL.test(trimmed)) return raw.replace(RE_BANKED_RESETS_AVAIL, '剩余 $1 张配额重置券可用');
+        if (RE_TASKS_RUNNING.test(trimmed)) return raw.replace(RE_TASKS_RUNNING, '$1 个任务运行中');
+        const mNewAgents = trimmed.match(RE_NEW_AGENTS_AVAIL);
+        if (mNewAgents) return raw.replace(trimmed, () => '有 ' + mNewAgents[1] + ' 个新' + (mNewAgents[2] ? '团队 ' : '') + 'Agent 可用');
+        if (RE_INVITES_COUNT.test(trimmed)) return raw.replace(RE_INVITES_COUNT, '$1 条邀请');
+        if (RE_PROJ_INVITES_COUNT.test(trimmed)) return raw.replace(RE_PROJ_INVITES_COUNT, '$1 条项目邀请');
+        if (RE_SKILLS_UPLOADED.test(trimmed)) return raw.replace(RE_SKILLS_UPLOADED, '已将 $1 个技能上传到远程');
         if (IS_SWARM_PLUGIN_FRAME) {
           if (RE_SWARM_N_OF_M_DONE.test(trimmed)) return raw.replace(RE_SWARM_N_OF_M_DONE, '已完成 $1 / $2');
           if (RE_SWARM_N_WAITING_ON.test(trimmed)) return raw.replace(RE_SWARM_N_WAITING_ON, '$1 项等待 $2');
@@ -6852,10 +6976,35 @@
           );
         }
         if (RE_SEE_ALL.test(trimmed)) return raw.replace(RE_SEE_ALL, '查看全部 ($1)');
+        const mSeeNMore = trimmed.match(RE_SEE_N_MORE);
+        if (mSeeNMore) {
+          const catRaw = mSeeNMore[2] ? mSeeNMore[2].trim() : '';
+          const catZh = catRaw ? dictLookup(catRaw) || catRaw : '';
+          return raw.replace(trimmed, () => (catZh ? '查看更多 ' + catZh + '（+' + mSeeNMore[1] + '）' : '再查看 ' + mSeeNMore[1] + ' 项'));
+        }
+        const mSeeMoreCat = trimmed.match(RE_SEE_MORE_CAT);
+        if (mSeeMoreCat) {
+          const catZh = dictLookup(mSeeMoreCat[1].trim());
+          if (typeof catZh === 'string') return raw.replace(trimmed, () => '查看更多 ' + catZh);
+        }
         if (RE_SHOW_BREAKDOWNS.test(trimmed)) return raw.replace(RE_SHOW_BREAKDOWNS, '展开明细 ($1 项)');
         if (RE_SHOW_N_MORE.test(trimmed)) return raw.replace(RE_SHOW_N_MORE, '展开其余 $1 项');
         if (RE_SHOW_MORE_SUBAGENTS.test(trimmed)) return raw.replace(RE_SHOW_MORE_SUBAGENTS, '再显示 $1 个子 Agent');
         if (RE_SHOW_EARLIER_STEPS.test(trimmed)) return raw.replace(RE_SHOW_EARLIER_STEPS, '展开前 $1 个步骤');
+        if (RE_SHOWING_COMPUTER_STEPS.test(trimmed)) return raw.replace(RE_SHOWING_COMPUTER_STEPS, '当前显示最近 $1 个电脑操作步骤');
+        const mSubStart = trimmed.match(RE_SUBAGENTS_START);
+        if (mSubStart) {
+          return raw.replace(trimmed, () => (/^Starting/i.test(mSubStart[1]) ? '正在启动 ' : '已启动 ') + mSubStart[2] + ' 个子 Agent');
+        }
+        const mShowSide = trimmed.match(RE_SIDEBAR_SHOW_HIDE);
+        if (mShowSide) {
+          const verbZh = /^show/i.test(mShowSide[1]) ? '在侧边栏显示 ' : '从侧边栏隐藏 ';
+          return raw.replace(trimmed, () => verbZh + mShowSide[2].trim());
+        }
+        const mSignIn = trimmed.match(RE_SIGN_IN_TO);
+        if (mSignIn) return raw.replace(trimmed, () => '登录 ' + mSignIn[1].trim());
+        const mSwitchEnv = trimmed.match(RE_SWITCH_ENV);
+        if (mSwitchEnv) return raw.replace(trimmed, () => '切换环境（' + mSwitchEnv[1].trim() + '）');
         if (RE_SORT_FILTER_ACTIVE.test(trimmed)) return raw.replace(RE_SORT_FILTER_ACTIVE, '排序与筛选对话（已启用 $1 项）');
         if (RE_STILL_THINKING_SEC.test(trimmed)) return raw.replace(RE_STILL_THINKING_SEC, '仍在思考（$1 秒）');
         if (RE_SIDE_QUESTION_TITLE.test(trimmed)) return raw.replace(RE_SIDE_QUESTION_TITLE, (_, q) => '支线提问：' + q);
@@ -6880,9 +7029,11 @@
         }
         if (firstUpper === 'W') {
           if (RE_WORKED_FOR_UPDATES.test(trimmed)) {
-            return raw.replace(RE_WORKED_FOR_UPDATES, (_, dur, cnt) => '已工作 ' + dur.trim() + ' · ' + cnt + ' 条进展');
+            return raw.replace(RE_WORKED_FOR_UPDATES, (_, dur, cnt) => '已工作 ' + formatDurationZh(dur) + ' · ' + cnt + ' 条进展');
           }
-          if (RE_WORKED_FOR.test(trimmed)) return raw.replace(RE_WORKED_FOR, '已工作 $1');
+          if (RE_WORKED_FOR.test(trimmed)) {
+            return raw.replace(RE_WORKED_FOR, (_, dur) => '已工作 ' + formatDurationZh(dur));
+          }
           if (RE_WAITING_CMD_SEC.test(trimmed)) {
             return raw.replace(RE_WAITING_CMD_SEC, '正在等待命令完成（最多 $1 秒）');
           }
@@ -6912,8 +7063,8 @@
           return raw.replace(RE_MARKED_READ, '已将 $1 个对话标为已读');
         }
       } else if (firstUpper === 'T') {
-        if (RE_THOUGHT_FOR.test(trimmed)) return raw.replace(RE_THOUGHT_FOR, '已思考 $1');
-        if (RE_THINKING_FOR.test(trimmed)) return raw.replace(RE_THINKING_FOR, '已思考 $1');
+        if (RE_THOUGHT_FOR.test(trimmed)) return raw.replace(RE_THOUGHT_FOR, (_, dur) => '已思考 ' + formatDurationZh(dur));
+        if (RE_THINKING_FOR.test(trimmed)) return raw.replace(RE_THINKING_FOR, (_, dur) => '已思考 ' + formatDurationZh(dur));
         if (RE_DELETE_RECORDINGS_CONFIRM.test(trimmed)) {
           return raw.replace(
             RE_DELETE_RECORDINGS_CONFIRM,
@@ -6962,11 +7113,15 @@
         }
         if (firstUpper === 'R') {
           if (RE_RUNNING_FOR.test(trimmed)) {
-            return raw.replace(RE_RUNNING_FOR, '已运行 $1');
+            return raw.replace(RE_RUNNING_FOR, (_, dur) => '已运行 ' + formatDurationZh(dur));
           }
           if (!inHdr && RE_RUNNING_CMD.test(trimmed)) {
             return raw.replace(RE_RUNNING_CMD, (_, cmd) => '正在运行 ' + cmd);
           }
+          const mRecShort = trimmed.match(RE_RECORDING_SHORTCUT);
+          if (mRecShort) return raw.replace(trimmed, () => '正在录制「' + mRecShort[1].trim() + '」的快捷键');
+          const mRemCtx = trimmed.match(RE_REMOVE_CTX_FROM);
+          if (mRemCtx) return raw.replace(trimmed, () => '移除 ' + mRemCtx[1].trim() + ' 的上下文');
         }
       } else if (firstUpper === 'D') {
         const mNamedD = trimmed.match(RE_NAMED_LIMIT_RESETS);
@@ -6977,13 +7132,29 @@
         if (RE_DELETED_RECORDINGS.test(trimmed)) {
           return raw.replace(RE_DELETED_RECORDINGS, '已删除 $1 条录音 ($2)');
         }
+        const mDelQ = trimmed.match(RE_DELETED_QUOTED);
+        if (mDelQ) {
+          return raw.replace(trimmed, () => (/^Deleted/i.test(mDelQ[1]) ? '已删除「' : '删除「') + mDelQ[2] + (/^Deleted/i.test(mDelQ[1]) ? '」' : '」失败'));
+        }
+        const mDetached = trimmed.match(RE_DETACHED_AT);
+        if (mDetached) return raw.replace(trimmed, () => '分离头指针于 ' + mDetached[1].trim());
+        const mDetailsFor = trimmed.match(RE_DETAILS_FOR);
+        if (mDetailsFor) return raw.replace(trimmed, () => mDetailsFor[1].trim() + ' 详情');
+        const mDeclineRes = trimmed.match(RE_INVITE_RESULT);
+        if (mDeclineRes) return raw.replace(trimmed, () => '已拒绝来自 ' + mDeclineRes[2].trim() + ' 的邀请');
         const mDismiss = trimmed.match(RE_DISMISS_COLON);
         if (mDismiss) {
           return raw.replace(trimmed, () => (mDismiss[1] ? '已忽略：' : '忽略：') + mDismiss[2].trim());
         }
       } else if (firstUpper === 'U') {
         if (RE_USING_BROWSER_SEC.test(trimmed)) {
-          return raw.replace(RE_USING_BROWSER_SEC, '正在操作浏览器 ($1s)');
+          return raw.replace(RE_USING_BROWSER_SEC, '正在操作浏览器（$1秒）');
+        }
+        if (RE_BANKED_RESET_USE_LEFT.test(trimmed)) {
+          return raw.replace(RE_BANKED_RESET_USE_LEFT, '使用重置券（剩 $1 张）');
+        }
+        if (RE_UPLOAD_ALL_LOCAL.test(trimmed)) {
+          return raw.replace(RE_UPLOAD_ALL_LOCAL, '上传全部本地项（$1）');
         }
         if (RE_UP_NEXT_COUNT.test(trimmed)) {
           return raw.replace(RE_UP_NEXT_COUNT, '接下来 · $1');
@@ -7260,6 +7431,60 @@
         }
       }
 
+      if (firstUpper === 'M') {
+        if (RE_MODEL_RETRY_IN.test(trimmed)) return raw.replace(RE_MODEL_RETRY_IN, '模型暂不可用，$1秒后重试（第 $2 次）');
+        if (RE_MODEL_RETRYING.test(trimmed)) return raw.replace(RE_MODEL_RETRYING, '模型暂不可用，正在重试（第 $1 次）');
+        const mMoreFor = trimmed.match(RE_MORE_FOR);
+        if (mMoreFor) return raw.replace(trimmed, () => mMoreFor[2].trim() + (/actions/i.test(mMoreFor[1]) ? ' 的更多操作' : ' 的更多选项'));
+        const mMsgFrom = trimmed.match(RE_MESSAGE_FROM);
+        if (mMsgFrom) return raw.replace(trimmed, () => '来自 ' + mMsgFrom[1].trim() + ' 的消息');
+      } else if (firstUpper === 'A') {
+        const mAddedSide = trimmed.match(RE_SIDEBAR_ADDED_HIDDEN);
+        if (mAddedSide) {
+          const item = mAddedSide[2].trim();
+          const mTeam = item.match(/^(\d+)\s+team\s+agents?$/i);
+          return raw.replace(trimmed, () => mTeam ? '已将 ' + mTeam[1] + ' 个团队 Agent 添加到侧边栏' : '已将 ' + item + ' 添加到侧边栏');
+        }
+        const mInvAct = trimmed.match(RE_INVITE_ACTION);
+        if (mInvAct) return raw.replace(trimmed, () => '接受 ' + mInvAct[2].trim() + ' 的邀请');
+      } else if (firstUpper === 'H') {
+        const mHiddenSide = trimmed.match(RE_SIDEBAR_ADDED_HIDDEN);
+        if (mHiddenSide) {
+          const item = mHiddenSide[2].trim();
+          const mTeam = item.match(/^(\d+)\s+team\s+agents?$/i);
+          return raw.replace(trimmed, () => mTeam ? '已从侧边栏隐藏 ' + mTeam[1] + ' 个团队 Agent' : '已从侧边栏隐藏 ' + item);
+        }
+      } else if (firstUpper === 'J') {
+        const mJoined = trimmed.match(RE_INVITE_RESULT);
+        if (mJoined) return raw.replace(trimmed, () => '已加入 ' + mJoined[2].trim());
+      } else if (firstUpper === 'I') {
+        if (RE_INVITED_BY.test(trimmed)) return raw.replace(RE_INVITED_BY, '由 $1 邀请');
+        const mImp = trimmed.match(RE_CHROME_IMPORTED);
+        if (mImp) return raw.replace(trimmed, () => '已从 ' + mImp[3].trim() + ' 为 ' + mImp[2].trim() + ' 导入 ' + mImp[1] + ' 条 Cookie');
+      } else if (firstUpper === 'N') {
+        const mNoCk = trimmed.match(RE_CHROME_NO_COOKIES);
+        if (mNoCk) return raw.replace(trimmed, () => '未在 Chrome 中找到 ' + mNoCk[1].trim() + ' 的 Cookie。');
+      } else if (firstUpper === 'B') {
+        const mBackMode = trimmed.match(RE_BACK_TO_MODES);
+        if (mBackMode) return raw.replace(trimmed, () => '返回模式列表，为 ' + mBackMode[1].trim() + ' 选择模型');
+      } else if (firstUpper === 'C') {
+        const mClone = trimmed.match(RE_CLONE_FROM);
+        if (mClone) return raw.replace(trimmed, () => '从 ' + mClone[1].trim() + ' 克隆');
+      } else if (firstUpper === 'K') {
+        const mKeyIn = trimmed.match(RE_KEY_INPUT_FOR);
+        if (mKeyIn) return raw.replace(trimmed, () => mKeyIn[1].trim() + ' 的键盘输入');
+      } else if (firstUpper === 'L') {
+        const mLiveTab = trimmed.match(RE_LIVE_TAB_OF);
+        if (mLiveTab) return raw.replace(trimmed, () => mLiveTab[1].trim() + ' 的实时标签页');
+      }
+      const mCkFor = trimmed.match(RE_CHROME_COOKIES_FOR);
+      if (mCkFor) {
+        const vMap = { update: '更新', import: '导入', delete: '删除' };
+        return raw.replace(trimmed, () => (vMap[mCkFor[1].toLowerCase()] || mCkFor[1]) + ' ' + mCkFor[2].trim() + ' 的 Cookie');
+      }
+      const mDeclineAct = firstUpper === 'D' && trimmed.match(RE_INVITE_ACTION);
+      if (mDeclineAct) return raw.replace(trimmed, () => '拒绝 ' + mDeclineAct[2].trim() + ' 的邀请');
+
       return null;
     }
 
@@ -7500,6 +7725,14 @@
         const mGotoSeq = atrim.match(RE_SWARM_GOTO_SEQ);
         if (mGotoSeq) {
           return '跳至 #' + mGotoSeq[1] + (mGotoSeq[2] ? '（' + mGotoSeq[2].trim() + '）' : '');
+        }
+        const mGotoBoard = atrim.match(RE_SWARM_GOTO_BOARD);
+        if (mGotoBoard) {
+          return '跳至讨论板 #' + mGotoBoard[1];
+        }
+        const mOpenAgent = atrim.match(RE_SWARM_OPEN_AGENT);
+        if (mOpenAgent) {
+          return '打开 ' + mOpenAgent[1];
         }
         const mHiveAgent = atrim.match(RE_SWARM_HIVE_AGENT_TIP);
         if (mHiveAgent) {

@@ -78,15 +78,38 @@
     }
   }
 
-  function waitUntil(fn, timeoutMs = 900, intervalMs = 30) {
+  function waitUntil(fn, timeoutMs = 900, intervalMs = 60) {
     return new Promise(resolve => {
       const start = performance.now();
+      let settled = false;
+      let timerId = 0;
+      let mo = null;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        if (timerId) clearTimeout(timerId);
+        mo?.disconnect?.();
+        resolve(val || null);
+      };
       const look = () => {
+        if (settled) return;
         let hit = null;
         try { hit = fn(); } catch {}
-        if (hit || performance.now() - start > timeoutMs) resolve(hit || null);
-        else setTimeout(look, intervalMs);
+        if (hit || performance.now() - start > timeoutMs) {
+          done(hit);
+          return;
+        }
+        if (timerId) clearTimeout(timerId);
+        timerId = setTimeout(look, Math.max(45, intervalMs));
       };
+      if (typeof MutationObserver === 'function' && document?.documentElement) {
+        try {
+          mo = new MutationObserver(() => {
+            if (!settled) look();
+          });
+          mo.observe(document.body || document.documentElement, { childList: true, subtree: true, attributes: true });
+        } catch {}
+      }
       look();
     });
   }
@@ -791,11 +814,35 @@
   function waitFor(fn, timeoutMs = 1200) {
     return new Promise((resolve) => {
       const start = performance.now();
-      const tick = () => {
-        const hit = fn();
-        if (hit || performance.now() - start > timeoutMs) resolve(hit);
-        else setTimeout(tick, 30);
+      let settled = false;
+      let timerId = 0;
+      let mo = null;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        if (timerId) clearTimeout(timerId);
+        mo?.disconnect?.();
+        resolve(val);
       };
+      const tick = () => {
+        if (settled) return;
+        let hit = null;
+        try { hit = fn(); } catch {}
+        if (hit || performance.now() - start > timeoutMs) {
+          done(hit);
+          return;
+        }
+        if (timerId) clearTimeout(timerId);
+        timerId = setTimeout(tick, 60);
+      };
+      if (typeof MutationObserver === 'function' && document?.documentElement) {
+        try {
+          mo = new MutationObserver(() => {
+            if (!settled) tick();
+          });
+          mo.observe(document.body || document.documentElement, { childList: true, subtree: true, attributes: true });
+        } catch {}
+      }
       tick();
     });
   }

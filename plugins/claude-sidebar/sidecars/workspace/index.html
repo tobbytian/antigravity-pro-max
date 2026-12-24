@@ -687,8 +687,12 @@
       min-height: calc(100dvh - 88px);
       background: var(--env-panel-bg);
     }
+    @keyframes envFadeSlideIn {
+      from { opacity: 0; transform: translate3d(0, -3px, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
     .tab-pane { display: none; }
-    .tab-pane.active { display: block; }
+    .tab-pane.active { display: block; animation: envFadeSlideIn 140ms ease-out; }
 
     .section { padding: 8px 0; }
     .section:first-child { padding-top: 2px; }
@@ -839,7 +843,7 @@
     .chevron svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .is-open .chevron { transform: rotate(90deg); }
     .drawer { display: none; padding: 6px var(--env-title-inset) 2px; }
-    .is-open .drawer { display: block; }
+    .is-open .drawer { display: block; animation: envFadeSlideIn 150ms ease-out; }
 
     /* Context bar & badges */
     .ctx-pill { display: block; width: clamp(28px, 14vw, 52px); height: 7px; border-radius: 999px; background: var(--env-pill-track); overflow: hidden; padding: 1.5px; }
@@ -929,7 +933,7 @@
       background: var(--env-surface);
       border: 1px solid var(--env-divider);
     }
-    .inline-box.open { display: block; }
+    .inline-box.open { display: block; animation: envFadeSlideIn 150ms ease-out; }
     .box-title { color: var(--env-muted); font-weight: var(--env-regular-weight); font-size: var(--env-fs-secondary); margin-bottom: 6px; }
     .text-input {
       width: 100%;
@@ -1107,6 +1111,26 @@
     }
     .task-jump svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .task-row.clickable:hover .task-jump { opacity: 1; transform: translateX(1px); }
+    .task-stop-btn {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      flex-shrink: 0;
+      opacity: 0.72;
+      transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+    }
+    .task-row:hover .task-stop-btn,
+    .task-stop-btn:focus-visible,
+    .task-stop-btn.confirm { opacity: 1; }
+    .task-stop-btn.confirm {
+      width: auto;
+      padding: 0 7px;
+      font-size: var(--env-fs-meta);
+      font-weight: var(--env-heading-weight);
+      white-space: nowrap;
+      color: var(--env-del-fg);
+      background: var(--env-del-bg);
+    }
     .task-ctx-ring { width: 14px; height: 14px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
     .task-ctx-ring svg { width: 14px; height: 14px; transform: rotate(-90deg); }
     .env-tip-pop {
@@ -1765,6 +1789,18 @@
 
   <!-- ==================== TAB 4: SERVERS ==================== -->
   <div class="tab-pane" id="pane-servers">
+    <section class="section" id="sec-running-tasks">
+      <div class="section-header">
+        <span class="section-title" data-i18n="runningTasksTitle">Running Background Tasks</span>
+        <span class="label-muted" id="running-tasks-count"></span>
+      </div>
+      <div id="running-tasks-list">
+        <div class="empty-hint" data-i18n="runningTasksEmpty">No running background tasks</div>
+      </div>
+    </section>
+
+    <div class="divider"></div>
+
     <section class="section" id="sec-local-servers">
       <div class="section-header has-accordion">
         <button type="button" class="accordion-header" id="local-servers-header" aria-expanded="false" style="flex:1;min-width:0;">
@@ -1930,6 +1966,9 @@
       diffSourceWorkingTree: 'Git working tree',
       diffSourceGitIndex: 'Staged Git changes',
       serversTitle: 'Local Listening Servers',
+      runningTasksTitle: 'Running Background Tasks',
+      runningTasksEmpty: 'No running background tasks',
+      currentConvTag: 'Current',
       rescanPortsTitle: 'Rescan ports',
       serversLoadingHint: 'Scanning local development ports…',
       projectServersTitle: 'Project Ports',
@@ -2007,6 +2046,10 @@
       taskKindCoordinator: 'Coordinator',
       taskKindTask: 'Task',
       taskJumpTitle: 'Click to open conversation',
+      stopTaskTitle: 'Stop background task',
+      confirmStopTaskBtn: 'Stop?',
+      taskStopped: 'Background task stopped',
+      taskStopFailed: 'Failed to stop task',
       taskStepsCount: '{n} steps',
       tasksShowMore: 'Show {n} more',
       tasksShowLess: 'Show less',
@@ -2215,6 +2258,9 @@
       diffSourceWorkingTree: 'Git 工作区',
       diffSourceGitIndex: 'Git 暂存区',
       serversTitle: '本地服务',
+      runningTasksTitle: '运行中的后台任务',
+      runningTasksEmpty: '暂无运行中的后台任务',
+      currentConvTag: '当前对话',
       rescanPortsTitle: '重新扫描端口',
       serversLoadingHint: '打开此页时自动扫描本地端口',
       projectServersTitle: '项目端口',
@@ -2292,6 +2338,10 @@
       taskKindCoordinator: '协调者',
       taskKindTask: '后台任务',
       taskJumpTitle: '打开对应对话',
+      stopTaskTitle: '停止后台任务',
+      confirmStopTaskBtn: '停止？',
+      taskStopped: '已停止后台任务',
+      taskStopFailed: '停止任务失败',
       taskStepsCount: '{n} 步',
       tasksShowMore: '再显示 {n} 项',
       tasksShowLess: '收起',
@@ -2487,10 +2537,24 @@
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
   const colorSample = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   let lastHostBackground;
+  let hasSyncedHostBg = false;
+  let lastAppliedEnvHostBg = null;
+
+  const lastHtmlMap = new WeakMap();
+  function setHtmlIfChanged(el, html, { respectConfirm = false } = {}) {
+    if (!el) return false;
+    const next = String(html ?? '');
+    if (respectConfirm && el.querySelector?.('.confirm, [data-confirm="1"]')) return false;
+    if (lastHtmlMap.get(el) === next) return false;
+    lastHtmlMap.set(el, next);
+    el.innerHTML = next;
+    return true;
+  }
 
   function syncHostTheme() {
     const hostBackground = getComputedStyle(hostRoot).getPropertyValue('--background').trim();
-    if (hostBackground && hostBackground === lastHostBackground) return;
+    if (hasSyncedHostBg && hostBackground === lastHostBackground) return;
+    hasSyncedHostBg = true;
     lastHostBackground = hostBackground;
     const valid = hostBackground && CSS.supports('color', hostBackground);
     let dark = systemDark.matches;
@@ -2510,9 +2574,13 @@
         if (lightness < 0.075 || lightness > 0.58) background = hostBackground;
       }
     }
-    hostRoot.dataset.envTheme = dark ? 'dark' : 'light';
-    if (background) hostRoot.style.setProperty('--env-host-bg', background);
-    else hostRoot.style.removeProperty('--env-host-bg');
+    const nextTheme = dark ? 'dark' : 'light';
+    if (hostRoot.dataset.envTheme !== nextTheme) hostRoot.dataset.envTheme = nextTheme;
+    if (background !== lastAppliedEnvHostBg) {
+      lastAppliedEnvHostBg = background;
+      if (background) hostRoot.style.setProperty('--env-host-bg', background);
+      else hostRoot.style.removeProperty('--env-host-bg');
+    }
   }
 
   const conversationId = window.sidecar?.conversationId || new URLSearchParams(location.search).get('conversationId') || '';
@@ -3229,6 +3297,8 @@
     }
   }
 
+  let lastWrittenSnapJson = '';
+
   function writeCachedSnapshot(data) {
     if (!data || !data.ok) return;
     try {
@@ -3237,18 +3307,19 @@
         _wsOverride: workspaceOverride || '',
         changes: data.changes ? { ...data.changes, files: Array.isArray(data.changes.files) ? data.changes.files.slice(0, 40) : [] } : data.changes,
       };
-      localStorage.setItem(getSnapCacheKey(), JSON.stringify(compact));
+      const nextJson = JSON.stringify(compact);
+      if (nextJson === lastWrittenSnapJson) return;
+      lastWrittenSnapJson = nextJson;
+      const curKey = getSnapCacheKey();
+      localStorage.setItem(curKey, nextJson);
       const snapKeys = [];
       for (let i = 0; i < localStorage.length; i += 1) {
         const k = localStorage.key(i);
-        if (k && k.startsWith(SNAP_CACHE_PREFIX)) snapKeys.push(k);
+        if (k && k.startsWith(SNAP_CACHE_PREFIX) && k !== curKey) snapKeys.push(k);
       }
-      if (snapKeys.length > 6) {
-        for (const k of snapKeys) {
-          if (k !== getSnapCacheKey()) {
-            localStorage.removeItem(k);
-            if (snapKeys.length <= 6) break;
-          }
+      if (snapKeys.length > 5) {
+        for (let i = 0; i < snapKeys.length - 5; i += 1) {
+          localStorage.removeItem(snapKeys[i]);
         }
       }
     } catch {}
@@ -3360,7 +3431,7 @@
     if (ctx.available && Array.isArray(ctx.segments) && ctx.segments.length > 0) {
       const estTag = ctx.compactedPending ? ` <span class="mini-chip">${escapeHtml(t('ctxCompactedEst'))}</span>` : '';
       const compactTag = ctx.compactions > 0 ? ` · ${t('ctxCompactions', { n: ctx.compactions })}` : '';
-      segBar.innerHTML = ctx.segments.map(s => `<div class="seg-slice" style="width:${Math.min(100, Math.max(0, Number(s.pct) || 0))}%;background:${SEG_COLORS[s.key] || SEG_COLORS.other};" title="${escapeHtml(segLabel(s.key))}: ${fmtTokens(s.tokens)}"></div>`).join('');
+      setHtmlIfChanged(segBar, ctx.segments.map(s => `<div class="seg-slice" style="width:${Math.min(100, Math.max(0, Number(s.pct) || 0))}%;background:${SEG_COLORS[s.key] || SEG_COLORS.other};" title="${escapeHtml(segLabel(s.key))}: ${fmtTokens(s.tokens)}"></div>`).join(''));
       const totalLabel = ctx.swarm?.totalMembers > 1
         ? `${ctx.swarm.isCoordinator ? t('curWindowCoord') : t('curWindow')} · ${ctx.modelName || t('modelLabel')}`
         : (ctx.modelName || t('totalLabel'));
@@ -3382,21 +3453,21 @@
       const freeRow = ctx.maxTokens > 0
         ? `<div class="kv-item"><span class="kv-left"><span class="dot free"></span>${escapeHtml(t('ctxFreeLabel'))}</span><span class="kv-right"><span class="kv-val">${fmtTokens(ctx.freeTokens)}</span><span class="kv-pct">${(Number(ctx.freePct) || 0).toFixed(1)}%</span></span></div>`
         : '';
-      breakdown.innerHTML = segRowsHtml + freeRow + `<div class="kv-item" style="border-top:1px solid var(--env-divider);margin-top:4px;padding-top:5px;">
+      setHtmlIfChanged(breakdown, segRowsHtml + freeRow + `<div class="kv-item" style="border-top:1px solid var(--env-divider);margin-top:4px;padding-top:5px;">
         <span class="kv-left" style="min-width:0;flex:1;" title="${escapeHtml(totalLabel)}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${escapeHtml(totalLabel)}</span>${routeBadge}${estTag}</span>
         <span class="kv-val">${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens)}${compactTag}</span>
-      </div>`;
+      </div>`);
     } else {
-      segBar.innerHTML = '';
-      breakdown.innerHTML = `<div class="empty-hint">${escapeHtml(t('noCtxStats'))}</div>`;
+      setHtmlIfChanged(segBar, '');
+      setHtmlIfChanged(breakdown, `<div class="empty-hint">${escapeHtml(t('noCtxStats'))}</div>`);
     }
 
     if (ctx.orchestrator?.active) {
       const o = ctx.orchestrator;
       orchBox.hidden = false;
-      orchBox.innerHTML = `<div class="ctx-subbox-head"><span>${escapeHtml(t('orchSplitTitle'))}</span><span>${escapeHtml(t('orchCalls', { n: o.plannerCalls + o.executorCalls }))}</span></div>` +
+      setHtmlIfChanged(orchBox, `<div class="ctx-subbox-head"><span>${escapeHtml(t('orchSplitTitle'))}</span><span>${escapeHtml(t('orchCalls', { n: o.plannerCalls + o.executorCalls }))}</span></div>` +
         `<div class="kv-item"><span class="kv-left">${escapeHtml(t('orchPlanner'))}</span><span class="kv-val" title="${escapeHtml(o.plannerModel)}">${escapeHtml(o.plannerModel || '—')}${o.plannerCalls ? ` (${o.plannerCalls})` : ''}</span></div>` +
-        (o.executorModel ? `<div class="kv-item"><span class="kv-left">${escapeHtml(t('orchExecutor'))}</span><span class="kv-val" title="${escapeHtml(o.executorModel)}">${escapeHtml(o.executorModel)}${o.executorCalls ? ` (${o.executorCalls})` : ''}</span></div>` : '');
+        (o.executorModel ? `<div class="kv-item"><span class="kv-left">${escapeHtml(t('orchExecutor'))}</span><span class="kv-val" title="${escapeHtml(o.executorModel)}">${escapeHtml(o.executorModel)}${o.executorCalls ? ` (${o.executorCalls})` : ''}</span></div>` : ''));
     } else {
       orchBox.hidden = true;
     }
@@ -3404,7 +3475,7 @@
     if (ctx.swarm && Array.isArray(ctx.swarm.members) && ctx.swarm.members.length > 1) {
       const sw = ctx.swarm;
       swarmBox.hidden = false;
-      swarmBox.innerHTML = `<div class="ctx-subbox-head"><span>${escapeHtml(t('swarmMembersHead', { n: sw.totalMembers }))}</span><span>${escapeHtml(t('swarmIsolated'))}</span></div>` +
+      setHtmlIfChanged(swarmBox, `<div class="ctx-subbox-head"><span>${escapeHtml(t('swarmMembersHead', { n: sw.totalMembers }))}</span><span>${escapeHtml(t('swarmIsolated'))}</span></div>` +
         sw.members.map(m => {
           const mpct = Math.max(0, Math.min(100, Math.round(Number(m.usedPct) || 0)));
           const canJump = !m.isCurrent && Boolean(m.id);
@@ -3416,7 +3487,7 @@
             <span class="swarm-model">${escapeHtml(m.modelName || t('standby'))}</span>
             <span class="swarm-pct">${m.maxTokens ? mpct + '%' : '—'}</span>
           </div>`;
-        }).join('');
+        }).join(''));
     } else {
       swarmBox.hidden = true;
     }
@@ -3428,12 +3499,12 @@
     $('conn-count').textContent = data.connectors === null && skills.length === 0
       ? '—'
       : t('countItems', { n: conns.length + skills.length });
-    $('conn-list').innerHTML = conns.length > 0
+    setHtmlIfChanged($('conn-list'), conns.length > 0
       ? conns.map(c => `<div class="conn-item"${c.tools?.length ? ` data-tip="${escapeHtml(c.tools.join(', '))}"` : ''}>
           <span class="conn-left"><span class="conn-dot"></span><span class="conn-name">${escapeHtml(c.name)}</span></span>
           <span class="conn-badge">${escapeHtml(t('toolCount', { n: fmtNum(c.toolCount) }))}</span>
         </div>`).join('')
-      : `<div class="empty-hint">${escapeHtml(data.connectors === null ? t('connUnavailable') : t('connEmpty'))}</div>`;
+      : `<div class="empty-hint">${escapeHtml(data.connectors === null ? t('connUnavailable') : t('connEmpty'))}</div>`);
     renderSkillUsage(skills);
 
     // Goals & Tasks
@@ -3484,13 +3555,17 @@
         ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.5"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg>'
         : '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>';
       const clickable = Boolean(tk.canOpen && tk.conversationId);
-      const tag = clickable ? 'button' : 'div';
+      const canStop = Boolean(tk.canStop && status === 'running' && tk.conversationId);
+      const tag = (clickable && !canStop) ? 'button' : 'div';
       const attrs = clickable
-        ? `type="button" class="task-row clickable" data-open-conversation="${escapeHtml(tk.conversationId)}" title="${escapeHtml(t('taskJumpTitle'))}"`
+        ? `${tag === 'button' ? 'type="button"' : 'role="button" tabindex="0"'} class="task-row clickable" data-open-conversation="${escapeHtml(tk.conversationId)}" title="${escapeHtml(t('taskJumpTitle'))}"`
         : `class="task-row" title="${escapeHtml(tk.title)}"`;
       const pctNum = Number.isFinite(tk.usedPct) ? Math.max(0, Math.min(100, Math.round(tk.usedPct))) : null;
       const ringSvg = pctNum !== null
         ? `<span class="task-ctx-ring" data-tip="${pctNum}%"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="var(--env-pill-track)" stroke-width="2.2"/><circle cx="8" cy="8" r="5.5" fill="none" stroke="${pctNum >= 88 ? 'var(--env-del-fg)' : pctNum >= 75 ? 'var(--env-warn-fg)' : 'var(--env-accent)'}" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="${((pctNum / 100) * 34.56).toFixed(1)} 34.56"/></svg></span>`
+        : '';
+      const stopBtn = canStop
+        ? `<button type="button" class="icon-btn danger task-stop-btn" data-task-stop="1" data-task-kind="${escapeHtml(tk.kind || 'task')}" data-task-cid="${escapeHtml(tk.conversationId)}" data-task-step="${tk.stepIndex !== null && tk.stepIndex !== undefined ? escapeHtml(String(tk.stepIndex)) : ''}" title="${escapeHtml(t('stopTaskTitle'))}" aria-label="${escapeHtml(t('stopTaskTitle'))}"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>`
         : '';
       const jumpChevron = clickable
         ? '<span class="task-jump"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>'
@@ -3503,6 +3578,7 @@
           <span class="task-meta">${escapeHtml(metaParts.join(' · '))}</span>
         </span>
         ${ringSvg}
+        ${stopBtn}
         ${jumpChevron}
       </${tag}></li>`;
     };
@@ -3522,7 +3598,7 @@
         taskHtml.push(...finishedTasks.map(renderTaskItem));
       }
     }
-    $('task-list').innerHTML = taskHtml.join('');
+    setHtmlIfChanged($('task-list'), taskHtml.join(''), { respectConfirm: true });
 
     // Changes Tab
     const afList = matchesConversation && Array.isArray(data.agentFiles) ? data.agentFiles : [];
@@ -3532,12 +3608,12 @@
     if (reviewCount > 0) {
       $('outputs-count').textContent = String(reviewCount);
       const visibleOutputs = afList.slice(0, outputsExpanded ? afList.length : 5);
-      $('outputs-list').innerHTML = visibleOutputs.map(f => {
+      setHtmlIfChanged($('outputs-list'), visibleOutputs.map(f => {
         const badge = f.deliverable && f.deliverableKind
           ? `<span class="output-badge">${escapeHtml(f.deliverableKind)}</span>`
           : '';
         return `<button type="button" class="output-file-row${f.deliverable ? ' is-deliverable' : ''}" data-output-file="${escapeHtml(f.path)}" title="${escapeHtml(f.path)}">${fileTypeIconHtml(f.path || f.name)}<span class="output-file-name">${escapeHtml(f.name)}</span>${badge}</button>`;
-      }).join('');
+      }).join(''));
       const moreBtn = $('btn-outputs-more');
       if (afList.length > 5) {
         moreBtn.hidden = false;
@@ -3561,14 +3637,14 @@
       void loadCheckpoints();
     }
     if (!ch.isRepo) {
-      $('diff-stats').innerHTML = `<span class="label-muted">${escapeHtml(t('notGitRepo'))}</span>`;
-      $('changes-files').innerHTML = `<div class="empty-hint">${escapeHtml(t('notGitRepoHint'))}</div>`;
+      setHtmlIfChanged($('diff-stats'), `<span class="label-muted">${escapeHtml(t('notGitRepo'))}</span>`);
+      setHtmlIfChanged($('changes-files'), `<div class="empty-hint">${escapeHtml(t('notGitRepoHint'))}</div>`, { respectConfirm: true });
     } else if (!ch.fileCount) {
-      $('diff-stats').innerHTML = `<span class="label-muted">${escapeHtml(t('cleanRepo'))}</span>`;
-      $('changes-files').innerHTML = `<div class="empty-hint">${escapeHtml(t('cleanRepoHint'))}</div>`;
+      setHtmlIfChanged($('diff-stats'), `<span class="label-muted">${escapeHtml(t('cleanRepo'))}</span>`);
+      setHtmlIfChanged($('changes-files'), `<div class="empty-hint">${escapeHtml(t('cleanRepoHint'))}</div>`, { respectConfirm: true });
     } else {
-      $('diff-stats').innerHTML = `<span class="diff-add">+${fmtNum(ch.additions)}</span><span class="diff-del">-${fmtNum(ch.deletions)}</span>`;
-      $('changes-files').innerHTML = (ch.files || []).map(f => `
+      setHtmlIfChanged($('diff-stats'), `<span class="diff-add">+${fmtNum(ch.additions)}</span><span class="diff-del">-${fmtNum(ch.deletions)}</span>`);
+      setHtmlIfChanged($('changes-files'), (ch.files || []).map(f => `
         <div class="file-item" data-git-file="${escapeHtml(f.fullPath)}" data-git-rel="${escapeHtml(f.path)}" data-git-staged="${f.staged ? '1' : '0'}" data-git-untracked="${f.status === 'U' ? '1' : '0'}">
           <button type="button" class="file-main-btn" data-action="native" title="${escapeHtml(t('openNativeTitle', { path: f.path }))}">
             <span class="file-tag ${escapeHtml(f.status)}">${escapeHtml(f.status)}</span>
@@ -3588,13 +3664,13 @@
             </button>
           </span>
         </div>
-      `).join('');
+      `).join(''), { respectConfirm: true });
     }
 
     // Updated Files (Agent edits & deliverables)
     const dupAgentHints = buildDuplicateHintMap(afList);
     $('agent-files-count').textContent = afList.length ? t('countItems', { n: afList.length }) : '';
-    $('agent-files-list').innerHTML = afList.length === 0
+    setHtmlIfChanged($('agent-files-list'), afList.length === 0
       ? `<div class="empty-hint">${escapeHtml(t('agentFilesEmpty'))}</div>`
       : afList.map(f => {
         const hint = dupAgentHints.get(f.path) || '';
@@ -3618,7 +3694,7 @@
             </span>
           </span>
         </div>`;
-      }).join('');
+      }).join(''));
 
     if (activeTab === 'files' && env.fullPath && treeWorkspace !== env.fullPath) {
       treeRelPath = '';
@@ -3752,8 +3828,37 @@
     const focus = String(stepsData?.focus || '').trim();
     const prog = progress && typeof progress === 'object' ? progress : { active: false, phase: 'idle', recentTools: [] };
     const isActive = Boolean(prog.active);
-    const snap = JSON.stringify({ items, done, total, focus, prog });
-    if (snap === renderedSteps) return;
+    const stableProg = {
+      active: Boolean(prog.active),
+      phase: prog.phase || 'idle',
+      phaseDetail: prog.phaseDetail || '',
+      stallSuspected: Boolean(prog.stallSuspected),
+      retryCount: prog.retryCount || 0,
+      retryError: prog.retryError || '',
+      stale: Boolean(prog.stale || stepsData?.stale),
+      recentTools: (Array.isArray(prog.recentTools) ? prog.recentTools : []).map(tl => ({
+        name: tl.name,
+        status: tl.status,
+      })),
+    };
+    const snap = JSON.stringify({ items, done, total, focus, stableProg });
+    if (snap === renderedSteps) {
+      const tools = Array.isArray(prog.recentTools) ? prog.recentTools : [];
+      if (tools.length > 0) {
+        const durEls = $('steps-tools-list')?.querySelectorAll?.('.steps-tool-dur') || [];
+        for (let i = 0; i < tools.length && i < durEls.length; i++) {
+          const tl = tools[i];
+          const dur = tl.status === 'running' ? t('taskStatusRunning') : fmtDurationShort(tl.durationMs);
+          if (durEls[i].textContent !== dur) durEls[i].textContent = dur;
+        }
+      }
+      if (prog.stallSuspected) {
+        const nextBadge = t('stallBadge', { sec: Math.round((prog.silentMs || 0) / 1000) });
+        const badgeEl = $('steps-phase-badge');
+        if (badgeEl && badgeEl.textContent !== nextBadge) badgeEl.textContent = nextBadge;
+      }
+      return;
+    }
     renderedSteps = snap;
 
     const showSection = items.length > 0;
@@ -3810,24 +3915,24 @@
     focusEl.hidden = !focus;
     focusEl.textContent = focus;
     focusEl.title = focus;
-    $('steps-list').innerHTML = items.map(item => {
+    setHtmlIfChanged($('steps-list'), items.map(item => {
       const st = String(item.status || 'pending');
       return `<li class="step-row ${escapeHtml(st)}"><span class="step-ico ${escapeHtml(st)}">${stepIconSvg(st)}</span><span class="step-title">${escapeHtml(item.title)}</span></li>`;
-    }).join('');
+    }).join(''));
 
     const tools = Array.isArray(prog.recentTools) ? prog.recentTools : [];
     const toolsWrap = $('steps-tools-details');
     if (tools.length > 0) {
       toolsWrap.hidden = false;
       $('steps-tools-summary').textContent = t('recentToolsTitle', { n: tools.length });
-      $('steps-tools-list').innerHTML = tools.map(tl => {
+      setHtmlIfChanged($('steps-tools-list'), tools.map(tl => {
         const dotCls = tl.status === 'running' ? 'running' : tl.status === 'failed' ? 'failed' : 'completed';
         const dur = tl.status === 'running' ? t('taskStatusRunning') : fmtDurationShort(tl.durationMs);
         return `<div class="steps-tool-row">
           <span class="steps-tool-left"><span class="task-dot ${dotCls}"></span><span class="steps-tool-name">${escapeHtml(tl.name)}</span></span>
           <span class="steps-tool-dur">${escapeHtml(dur)}</span>
         </div>`;
-      }).join('');
+      }).join(''));
     } else {
       toolsWrap.hidden = true;
     }
@@ -3974,20 +4079,52 @@
   }
 
   function renderServers(res) {
+    const runningTasks = Array.isArray(res?.runningTasks) ? res.runningTasks : [];
     const servers = Array.isArray(res?.servers) ? res.servers : [];
     const projectServers = servers.filter(s => Boolean(s.isProject));
     const scripts = Array.isArray(res?.scripts) ? res.scripts : [];
-    $('badge-servers').textContent = String(projectServers.length);
-    $('badge-servers').hidden = projectServers.length === 0;
+    const badgeTotal = projectServers.length + runningTasks.length;
+    $('badge-servers').textContent = String(badgeTotal);
+    $('badge-servers').hidden = badgeTotal === 0;
+
+    $('running-tasks-count').textContent = runningTasks.length ? t('countItems', { n: runningTasks.length }) : '';
+    const runningHtml = runningTasks.length
+      ? runningTasks.map((tk) => {
+        const metaParts = [];
+        metaParts.push(tk.isCurrentConversation ? t('currentConvTag') : (tk.conversationTitle || t('taskKindTask')));
+        if (tk.isDaemon) metaParts.push('daemon');
+        const cmdLine = tk.command && tk.command !== tk.title
+          ? `<div class="server-cmd" title="${escapeHtml(tk.command)}">${escapeHtml(tk.command)}</div>`
+          : '';
+        const openBtn = tk.canOpen
+          ? `<button type="button" class="icon-btn" data-srv-task-open="${escapeHtml(tk.conversationId)}" title="${escapeHtml(t('taskJumpTitle'))}" aria-label="${escapeHtml(t('taskJumpTitle'))}"><svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></button>`
+          : '';
+        const stopBtn = tk.canStop
+          ? `<button type="button" class="icon-btn danger task-stop-btn" data-srv-task-stop="1" data-task-cid="${escapeHtml(tk.conversationId)}" data-task-step="${escapeHtml(String(tk.stepIndex))}" title="${escapeHtml(t('stopTaskTitle'))}" aria-label="${escapeHtml(t('stopTaskTitle'))}"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>`
+          : '';
+        return `<div class="server-card">
+          <div class="server-info">
+            <div class="server-top">
+              <span class="task-dot running"></span>
+              <span class="label-primary" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(tk.title)}">${escapeHtml(tk.title)}</span>
+            </div>
+            <div class="server-cmd" style="font-family:inherit;" title="${escapeHtml(metaParts.join(' · '))}">${escapeHtml(metaParts.join(' · '))}</div>
+            ${cmdLine}
+          </div>
+          <div class="row-right">${openBtn}${stopBtn}</div>
+        </div>`;
+      }).join('')
+      : `<div class="empty-hint">${escapeHtml(t('runningTasksEmpty'))}</div>`;
+    setHtmlIfChanged($('running-tasks-list'), runningHtml, { respectConfirm: true });
 
     $('local-servers-count').textContent = servers.length ? t('countItems', { n: servers.length }) : '';
-    $('servers-list').innerHTML = renderServerCards(servers, t('noServersFound'));
+    setHtmlIfChanged($('servers-list'), renderServerCards(servers, t('noServersFound')), { respectConfirm: true });
 
     $('project-servers-count').textContent = projectServers.length ? t('countItems', { n: projectServers.length }) : '';
-    $('project-servers-list').innerHTML = renderServerCards(projectServers, t('projectServersEmpty'));
+    setHtmlIfChanged($('project-servers-list'), renderServerCards(projectServers, t('projectServersEmpty')), { respectConfirm: true });
 
     $('scripts-count').textContent = scripts.length ? t('countItems', { n: scripts.length }) : '';
-    $('scripts-list').innerHTML = scripts.length === 0
+    setHtmlIfChanged($('scripts-list'), scripts.length === 0
       ? `<div class="empty-hint">${escapeHtml(t('scriptsEmpty'))}</div>`
       : scripts.map(sc => {
         const fullCmd = formatRunnerCommand(sc);
@@ -4008,14 +4145,17 @@
           </div>
         </div>
       `;
-      }).join('');
+      }).join(''));
   }
 
   async function loadServers(forceSpin = false) {
     const icon = $('btn-servers-refresh').querySelector('svg');
     if (forceSpin) icon.classList.add('spin');
     try {
-      const res = await apiPost('/api/servers/scan', { workspacePath: state?.environment?.fullPath || '' });
+      const res = await apiPost('/api/servers/scan', {
+        workspacePath: state?.environment?.fullPath || '',
+        conversationId: conversationId || '',
+      });
       if (!res?.ok) return;
       serversData = res;
       renderServers(res);
@@ -4060,6 +4200,45 @@
   }
   $('servers-list').addEventListener('click', handleServerListClick);
   $('project-servers-list').addEventListener('click', handleServerListClick);
+  $('running-tasks-list').addEventListener('click', async (e) => {
+    const openBtn = e.target.closest('[data-srv-task-open]');
+    if (openBtn) {
+      const cid = openBtn.getAttribute('data-srv-task-open') || '';
+      if (cid) openConversationTab(cid);
+      return;
+    }
+    const stopBtn = e.target.closest('[data-srv-task-stop]');
+    if (!stopBtn) return;
+    if (!stopBtn.classList.contains('confirm')) {
+      stopBtn.classList.add('confirm');
+      stopBtn.textContent = t('confirmStopTaskBtn');
+      setTimeout(() => {
+        if (stopBtn.isConnected && stopBtn.classList.contains('confirm')) {
+          stopBtn.classList.remove('confirm');
+          stopBtn.innerHTML = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+        }
+      }, 3000);
+      return;
+    }
+    stopBtn.disabled = true;
+    const cid = stopBtn.getAttribute('data-task-cid') || '';
+    const rawStep = stopBtn.getAttribute('data-task-step');
+    const stepIndex = rawStep !== null && rawStep !== '' ? Number(rawStep) : null;
+    try {
+      const res = await apiPost('/api/tasks/stop', { kind: 'task', conversationId: cid, stepIndex });
+      if (res?.ok) {
+        showToast(t('taskStopped'));
+        void loadServers(false);
+        void refresh(true);
+      } else {
+        showToast(res?.error || t('taskStopFailed'));
+        stopBtn.disabled = false;
+      }
+    } catch (err) {
+      showToast(err?.message || t('taskStopFailed'));
+      stopBtn.disabled = false;
+    }
+  });
 
   $('scripts-list').addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-script-action]');
@@ -4303,23 +4482,30 @@
   (() => {
     const pop = $('env-tip-pop');
     let timer = 0;
+    let activeAnchor = null;
     const hide = () => {
       clearTimeout(timer);
+      activeAnchor = null;
       pop.classList.remove('show');
     };
     const showFor = (el) => {
       const txt = el?.getAttribute?.('data-tip');
       if (!txt) return;
       clearTimeout(timer);
+      activeAnchor = el;
       timer = setTimeout(() => {
+        if (!activeAnchor || !activeAnchor.isConnected) {
+          hide();
+          return;
+        }
         pop.textContent = txt;
-        pop.classList.add('show');
-        const r = el.getBoundingClientRect();
+        const r = activeAnchor.getBoundingClientRect();
         const pr = pop.getBoundingClientRect();
         const left = Math.max(8, Math.min(window.innerWidth - pr.width - 8, r.left));
         const top = r.bottom + 6 + pr.height <= window.innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - pr.height - 6);
         pop.style.left = `${Math.round(left)}px`;
         pop.style.top = `${Math.round(top)}px`;
+        pop.classList.add('show');
       }, 180);
     };
     document.addEventListener('pointerover', (e) => {
@@ -4329,6 +4515,9 @@
     document.addEventListener('pointerout', (e) => {
       if (e.target?.closest?.('[data-tip]')) hide();
     });
+    document.addEventListener('pointermove', () => {
+      if (activeAnchor && !activeAnchor.isConnected) hide();
+    }, { passive: true });
     document.addEventListener('scroll', hide, true);
   })();
 
@@ -4338,10 +4527,10 @@
     const el = $('checkpoint-list');
     if (!el) return;
     if (checkpointsCache.length === 0) {
-      el.innerHTML = `<div class="empty-hint">${escapeHtml(t('checkpointEmpty'))}</div>`;
+      setHtmlIfChanged(el, `<div class="empty-hint">${escapeHtml(t('checkpointEmpty'))}</div>`, { respectConfirm: true });
       return;
     }
-    el.innerHTML = checkpointsCache.map(cp => {
+    setHtmlIfChanged(el, checkpointsCache.map(cp => {
       const ts = cp.timestamp ? new Date(cp.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
       return `
         <div class="checkpoint-row" data-cp-ref="${escapeHtml(cp.ref)}">
@@ -4356,7 +4545,7 @@
             </button>
           </div>
         </div>`;
-    }).join('');
+    }).join(''));
   }
 
   async function loadCheckpoints() {
@@ -4565,15 +4754,17 @@
   }
 
   function schedulePoll() {
-    clearInterval(pollTimer);
-    if (liveSync) {
-      pollTimer = setInterval(() => {
-        if (!document.hidden) {
-          void refresh(false);
-          if (activeTab === 'servers') void loadServers(false);
-        }
-      }, 4000);
-    }
+    clearTimeout(pollTimer);
+    if (!liveSync) return;
+    const active = Boolean(state?.progress?.active || (Array.isArray(state?.backgroundTasks) && state.backgroundTasks.some(tk => tk.status === 'running')));
+    const delay = active ? 2500 : 12000;
+    pollTimer = setTimeout(async () => {
+      if (!document.hidden) {
+        await refresh(false);
+        if (activeTab === 'servers') await loadServers(false);
+      }
+      schedulePoll();
+    }, delay);
   }
 
   function applyWorkspace(pathStr) {
@@ -4669,11 +4860,45 @@
     if (e.key === 'Escape') $('commit-box').classList.remove('open');
   });
 
-  $('task-list').addEventListener('click', (e) => {
+  $('task-list').addEventListener('click', async (e) => {
     const toggleBtn = e.target.closest('[data-tasks-toggle]');
     if (toggleBtn) {
       tasksExpanded = !tasksExpanded;
       if (state) render(state);
+      return;
+    }
+    const stopBtn = e.target.closest('[data-task-stop]');
+    if (stopBtn) {
+      e.stopPropagation();
+      if (!stopBtn.classList.contains('confirm')) {
+        stopBtn.classList.add('confirm');
+        stopBtn.textContent = t('confirmStopTaskBtn');
+        setTimeout(() => {
+          if (stopBtn.isConnected && stopBtn.classList.contains('confirm')) {
+            stopBtn.classList.remove('confirm');
+            stopBtn.innerHTML = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+          }
+        }, 3000);
+        return;
+      }
+      stopBtn.disabled = true;
+      const kind = stopBtn.getAttribute('data-task-kind') || 'task';
+      const conversationId = stopBtn.getAttribute('data-task-cid') || '';
+      const rawStep = stopBtn.getAttribute('data-task-step');
+      const stepIndex = rawStep !== null && rawStep !== '' ? Number(rawStep) : null;
+      try {
+        const res = await apiPost('/api/tasks/stop', { kind, conversationId, stepIndex });
+        if (res?.ok) {
+          showToast(t('taskStopped'));
+          void refresh(true);
+        } else {
+          showToast(res?.error || t('taskStopFailed'));
+          stopBtn.disabled = false;
+        }
+      } catch (err) {
+        showToast(err?.message || t('taskStopFailed'));
+        stopBtn.disabled = false;
+      }
       return;
     }
     const jumpBtn = e.target.closest('[data-open-conversation]');

@@ -16,6 +16,7 @@ import {
   classifyTrajectoryStatus,
   clearTranscriptCache,
   closeUnbalancedFences,
+  collectAllRunningBackgroundTasks,
   collectConversationEdits,
   collectLatestSteps,
   collectLatestFocus,
@@ -24,6 +25,7 @@ import {
   detectPreviewStudioCapability,
   exportConversationMarkdown,
   extractContextBreakdown,
+  fetchTrajectoryStepsWithTail,
   isSafeBranchName,
   parseTaskMdChecklist,
   pickUniqueFilePath,
@@ -38,6 +40,7 @@ import {
   saveConversationMarkdown,
   selectProjectTasks,
   shortSubagentModel,
+  stopBackgroundTask,
   updateSettings,
 } from '../plugins/claude-sidebar/sidecars/workspace/main.mjs';
 import { buildCustomAssets } from '../scripts/build-custom.mjs';
@@ -865,6 +868,91 @@ test('classifyRetryReason and buildLiveProgress detect phases, 90s stall, retrie
   assert.equal(retry.retrySummary?.code, 'rate-limit');
 });
 
+test('fetchTrajectoryStepsWithTail recovers tail steps past 64 MiB truncation and oversized-step 500s', async () => {
+  const calls = [];
+  const makeStep = (idx, ts) => ({
+    type: 'CORTEX_STEP_TYPE_GENERIC',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: { createdAt: ts },
+    idx,
+  });
+  const fetcher = async (method, body) => {
+    calls.push({ method, body });
+    const off = body.stepOffset ?? 0;
+    if (off === 0) {
+      return { ok: true, data: { steps: Array.from({ length: 284 }, (_, i) => makeStep(i, '2026-12-14T12:43:18Z')) } };
+    }
+    if (off === 284 || off === 414) {
+      return { ok: false, reason: 'http_500' };
+    }
+    if (off >= 464) {
+      const count = 494 - off;
+      return { ok: true, data: { steps: Array.from({ length: count }, (_, i) => makeStep(off + i, '2026-12-14T14:57:36Z')) } };
+    }
+    return { ok: true, data: { steps: [makeStep(off, '2026-12-14T13:00:00Z')] } };
+  };
+
+  const full = await fetchTrajectoryStepsWithTail('conv-1', 494, { fetcher });
+  assert.equal(full.ok, true);
+  assert.equal(full.reachedTail, true);
+  assert.equal(full.tailOnly, false);
+  assert.equal(full.tailSteps.at(-1)?.idx, 493);
+  assert.ok(full.steps.length > 284);
+
+  calls.length = 0;
+  const tailOnly = await fetchTrajectoryStepsWithTail('conv-1', 494, { fetcher, tailOnly: true });
+  assert.equal(tailOnly.ok, true);
+  assert.equal(tailOnly.reachedTail, true);
+  assert.equal(tailOnly.tailOnly, true);
+  assert.ok(calls.every(c => (c.body.stepOffset ?? 0) > 0));
+});
+
+test('buildLiveProgress respects summary.lastModifiedTime, extended metadata timestamps, and stepsTruncated', () => {
+  const now = Date.parse('2026-12-14T14:58:00Z');
+  const freshBySummary = buildLiveProgress({
+    summary: { status: 'CASCADE_RUN_STATUS_RUNNING', lastModifiedTime: '2026-12-14T14:57:50Z' },
+    steps: [
+      { type: 'CORTEX_STEP_TYPE_USER_INPUT', metadata: { createdAt: '2026-12-14T12:42:51Z' } },
+      { type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', status: 'CORTEX_STEP_STATUS_RUNNING', metadata: { createdAt: '2026-12-14T12:43:18Z' } },
+    ],
+    now,
+  });
+  assert.equal(freshBySummary.stallSuspected, false);
+  assert.equal(freshBySummary.silentMs, 10_000);
+
+  const freshByExtendedTs = buildLiveProgress({
+    summary: { status: 'CASCADE_RUN_STATUS_RUNNING' },
+    steps: [
+      { type: 'CORTEX_STEP_TYPE_USER_INPUT', metadata: { createdAt: '2026-12-14T14:50:00Z' } },
+      { type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', status: 'CORTEX_STEP_STATUS_RUNNING', metadata: { createdAt: '2026-12-14T14:50:05Z', finishedGeneratingAt: '2026-12-14T14:57:40Z' } },
+    ],
+    now,
+  });
+  assert.equal(freshByExtendedTs.stallSuspected, false);
+  assert.equal(freshByExtendedTs.silentMs, 20_000);
+
+  const truncatedWithoutSummaryClock = buildLiveProgress({
+    summary: { status: 'CASCADE_RUN_STATUS_RUNNING' },
+    steps: [
+      { type: 'CORTEX_STEP_TYPE_USER_INPUT', metadata: { createdAt: '2026-12-14T12:42:51Z' } },
+    ],
+    stepsTruncated: true,
+    now,
+  });
+  assert.equal(truncatedWithoutSummaryClock.stallSuspected, false);
+
+  const latest = collectLatestSteps([
+    {
+      type: 'CORTEX_STEP_TYPE_GENERIC',
+      metadata: {
+        completedAt: '2026-12-14T14:57:39Z',
+        toolCall: { name: 'update_steps', arguments: { steps: [{ title: 'Step A', status: 'in_progress' }] } },
+      },
+    },
+  ]);
+  assert.equal(latest.updatedAtMs, Date.parse('2026-12-14T14:57:39Z'));
+});
+
 test('apportionCounts and extractContextBreakdown split skills, align totals, detect compaction and routing', () => {
   const counts = apportionCounts([10, 20, 30], 100);
   assert.equal(counts.reduce((a, b) => a + b, 0), 100);
@@ -907,6 +995,35 @@ test('apportionCounts and extractContextBreakdown split skills, align totals, de
   ]);
   assert.equal(sameModel.modelName, 'Hydrogen (中)');
   assert.equal(sameModel.routingSwitched, false);
+
+  const neonCtx = extractContextBreakdown([
+    {
+      modelDisplayName: 'Gemini Neon (Medium)',
+      model: 'MODEL_PLACEHOLDER_M533',
+      responseModel: 'gemini-4-neon',
+      usage: { inputTokens: 1200, outputTokens: 200 },
+    },
+  ]);
+  assert.equal(neonCtx.modelName, 'Neon (中)');
+  assert.equal(neonCtx.routingSwitched, false);
+
+  const heliumCtx = extractContextBreakdown([
+    {
+      modelDisplayName: 'Gemini Helium (XHigh)',
+      model: 'MODEL_PLACEHOLDER_M999',
+      usage: { inputTokens: 800, outputTokens: 100 },
+    },
+  ]);
+  assert.equal(heliumCtx.modelName, 'Helium (超高)');
+
+  const orchCtx = extractContextBreakdown([
+    {
+      modelDisplayName: 'Orchestrator (Neon)',
+      model: 'MODEL_PLACEHOLDER_M500',
+      usage: { inputTokens: 900, outputTokens: 100 },
+    },
+  ]);
+  assert.equal(orchCtx.modelName, '编排器 (Neon)');
 });
 
 test('Git helpers preserve CJK filenames, validate branch names, and block checkout during rebase', async (t) => {
@@ -938,6 +1055,11 @@ test('closeUnbalancedFences and exportConversationMarkdown export clean turns', 
   assert.equal(closeUnbalancedFences('```js\nconst a = 1;'), '```js\nconst a = 1;\n```');
   assert.equal(closeUnbalancedFences('```js\nconst a = 1;\n```'), '```js\nconst a = 1;\n```');
   assert.equal(shortSubagentModel('Gemini 4 Neon (High)'), 'Neon');
+  assert.equal(shortSubagentModel('Gemini Neon (Medium)'), 'Neon');
+  assert.equal(shortSubagentModel('Gemini Helium (XHigh)'), 'Helium');
+  assert.equal(shortSubagentModel('Gemini Carbon (High)'), 'Carbon');
+  assert.equal(shortSubagentModel('Gemini Hydrogen (Low)'), 'Hydrogen');
+  assert.equal(shortSubagentModel('Gemini Argon (High)'), 'Argon');
 
   const dir = makeTempDir('export-md-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -1530,4 +1652,114 @@ test('sidebar-bridge coordinates Preview Studio, native source/diff, and aux-pan
   strip.visible = true;
   await new Promise(r => setTimeout(r, 350));
   assert.equal(menuCard.clicked, 1);
+});
+
+test('selectProjectTasks exposes stoppable metadata and stopBackgroundTask dispatches cancel RPCs', async () => {
+  const liveTasks = [
+    {
+      conversationId: 'conv-root',
+      task: { taskId: 't-1', stepIndex: 12, toolName: 'run_command', description: 'Run dev watcher', isDaemon: true },
+    },
+  ];
+  const summaries = {
+    'conv-root': {
+      annotations: { title: 'Root', projectId: 'proj-1' },
+      status: 'CASCADE_RUN_STATUS_RUNNING',
+      stepCount: 20,
+    },
+    'conv-sub': {
+      annotations: { title: 'Worker' },
+      status: 'CASCADE_RUN_STATUS_RUNNING',
+      stepCount: 5,
+      trajectoryMetadata: { rootConversationId: 'conv-root', parentConversationId: 'conv-root', subagentSpec: { typeName: 'research' } },
+    },
+  };
+  const stepTasks = collectStepBackgroundTasks([
+    {
+      type: 'CORTEX_STEP_TYPE_RUN_COMMAND',
+      status: 'CORTEX_STEP_STATUS_RUNNING',
+      metadata: { toolCall: { id: 'tc-9', name: 'run_command', argumentsJson: JSON.stringify({ toolSummary: 'Tail logs', IsDaemon: true }) } },
+      runCommand: { isDaemon: true },
+    },
+  ], 'conv-root', 40);
+  assert.equal(stepTasks[0].stepIndex, 40);
+  assert.equal(stepTasks[0].isDaemon, true);
+  assert.equal(stepTasks[0].canStop, true);
+
+  const merged = selectProjectTasks(liveTasks, summaries, {
+    conversationId: 'conv-root',
+    stepTasks,
+  });
+  const liveItem = merged.find(item => item.id.startsWith('live:'));
+  assert.equal(liveItem.taskId, 't-1');
+  assert.equal(liveItem.stepIndex, 12);
+  assert.equal(liveItem.isDaemon, true);
+  assert.equal(liveItem.canStop, true);
+
+  const subItem = merged.find(item => item.id === 'subagent:conv-sub');
+  assert.equal(subItem.canStop, true);
+
+  const calls = [];
+  const taskRes = await stopBackgroundTask(
+    { kind: 'task', conversationId: 'conv-root', stepIndex: 12 },
+    { caller: async (method, payload) => { calls.push({ method, payload }); return { ok: true }; } },
+  );
+  assert.equal(taskRes.ok, true);
+  assert.deepEqual(calls[0], { method: 'CancelCascadeSteps', payload: { cascadeId: 'conv-root', stepIndices: [12] } });
+
+  calls.length = 0;
+  const subRes = await stopBackgroundTask(
+    { kind: 'subagent', conversationId: 'conv-sub' },
+    { caller: async (method, payload) => { calls.push({ method, payload }); return { ok: method === 'ForceStopCascadeTree' }; } },
+  );
+  assert.equal(subRes.ok, true);
+  assert.equal(calls[0].method, 'CancelCascadeInvocation');
+  assert.equal(calls[1].method, 'ForceStopCascadeTree');
+  assert.deepEqual(calls[1].payload, { conversationId: 'conv-sub' });
+});
+
+test('collectAllRunningBackgroundTasks returns all cross-conversation live tasks sorted with current conversation first', () => {
+  const summaries = {
+    'conv-other': { annotations: { title: 'Android 构建' } },
+    'conv-cur': { annotations: { title: '当前对话' } },
+  };
+  const tasks = [
+    {
+      conversationId: 'conv-other',
+      task: {
+        taskId: 'task-997',
+        toolName: 'run_command',
+        toolSummary: '运行单测并构建正式安装包',
+        description: './gradlew.bat :app:testDebugUnitTest :app:assembleRelease --no-daemon',
+        startTime: '2026-12-21T05:50:11.911339Z',
+        stepIndex: 997,
+      },
+    },
+    {
+      conversationId: 'conv-cur',
+      task: {
+        taskId: 'task-10',
+        toolName: 'run_command',
+        toolSummary: '启动本地监控',
+        description: 'node watch.mjs',
+        startTime: '2026-12-21T05:40:00.000Z',
+        stepIndex: 10,
+        isDaemon: true,
+      },
+    },
+  ];
+  const result = collectAllRunningBackgroundTasks(tasks, summaries, 'conv-cur');
+  assert.equal(result.length, 2);
+  assert.equal(result[0].conversationId, 'conv-cur');
+  assert.equal(result[0].isCurrentConversation, true);
+  assert.equal(result[0].canOpen, false);
+  assert.equal(result[0].canStop, true);
+  assert.equal(result[0].isDaemon, true);
+  assert.equal(result[1].conversationId, 'conv-other');
+  assert.equal(result[1].conversationTitle, 'Android 构建');
+  assert.equal(result[1].title, '运行单测并构建正式安装包');
+  assert.equal(result[1].command, './gradlew.bat :app:testDebugUnitTest :app:assembleRelease --no-daemon');
+  assert.equal(result[1].stepIndex, 997);
+  assert.equal(result[1].canOpen, true);
+  assert.equal(result[1].canStop, true);
 });

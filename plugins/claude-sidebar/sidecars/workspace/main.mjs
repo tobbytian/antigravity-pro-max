@@ -2,7 +2,7 @@
 // Modules: Environment, Context, Connectors, Changes (Git + Commit), Servers (Localhost monitor & stop)
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, promises as fsPromises, readdirSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,6 +86,11 @@ function shortSubagentModel(label = '') {
   if (!raw || raw === '未知模型') return '';
   const stripped = raw.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
   if (/orchestrator/i.test(stripped)) return stripped.replace(/^gemini[-\s]*pro[-\s]*/i, '').trim() || 'Orchestrator';
+  const element = stripped.match(/gemini[\s-]*(?:4[\s-]+)?(neon|carbon|helium|hydrogen|argon)\b/i);
+  if (element) {
+    const low = element[1].toLowerCase();
+    return low.charAt(0).toUpperCase() + low.slice(1);
+  }
   const gemini = stripped.match(/gemini[\s-]*(\d+(?:\.\d+)?)[\s-]+([a-z0-9]+)(?:[\s-]+([a-z0-9]+))?/i);
   if (gemini) {
     const ver = gemini[1];
@@ -386,13 +391,27 @@ function themeUiLanguage(theme) {
   return theme.installedLocale === 'en' ? 'en' : null;
 }
 
+const themePatchConfigCache = new Map();
 function readThemePatchConfig(appDataDir) {
-  const cfg = readJsonSafe(join(appDataDir, 'theme-patch', 'user', 'config.json'));
-  return {
+  const cfgPath = join(appDataDir, 'theme-patch', 'user', 'config.json');
+  const now = Date.now();
+  const cached = themePatchConfigCache.get(cfgPath);
+  if (cached && now - cached.at < 8000) {
+    try {
+      const mtime = statSync(cfgPath, { throwIfNoEntry: false })?.mtimeMs || 0;
+      if (mtime === cached.mtime) return cached.data;
+    } catch {}
+  }
+  let mtime = 0;
+  try { mtime = statSync(cfgPath, { throwIfNoEntry: false })?.mtimeMs || 0; } catch {}
+  const cfg = readJsonSafe(cfgPath);
+  const data = {
     preset: String(cfg?.preset || 'absolutely'),
     darkPreset: String(cfg?.darkPreset || 'claude-warm'),
     hostLocale: themeUiLanguage(cfg),
   };
+  themePatchConfigCache.set(cfgPath, { at: now, mtime, data });
+  return data;
 }
 
 function escapeHtmlAttr(value) {
@@ -593,6 +612,11 @@ const MODEL_SLUG_LABELS = {
   'gemini-4-hydrogen-medium': 'Hydrogen (中)',
   'gemini-4-hydrogen-high': 'Hydrogen (高)',
   'gemini-4-hydrogen-xhigh': 'Hydrogen (超高)',
+  'gemini-4-helium': 'Helium',
+  'gemini-4-helium-low': 'Helium (低)',
+  'gemini-4-helium-medium': 'Helium (中)',
+  'gemini-4-helium-high': 'Helium (高)',
+  'gemini-4-helium-xhigh': 'Helium (超高)',
   'gemini-4-argon': 'Argon',
   'gemini-4-argon-low': 'Argon (低)',
   'gemini-4-argon-medium': 'Argon (中)',
@@ -614,8 +638,31 @@ const MODEL_SLUG_LABELS = {
   'claude-opus-4-6': 'Claude Opus 4.6',
 };
 
+const MODEL_EFFORT_ZH = {
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '超高',
+  'extra high': '超高',
+  '低': '低',
+  '中': '中',
+  '高': '高',
+  '超高': '超高',
+};
+
 function stripGemini4Prefix(name = '') {
-  return String(name || '').replace(/^Gemini\s+4\s+/i, '').trim();
+  const s = String(name || '').trim();
+  if (!s) return '';
+  const orch = s.match(/^Orchestrator\s*\(([^)]+)\)$/i);
+  if (orch) return `编排器 (${orch[1].trim()})`;
+  const elem = s.match(/^Gemini\s+(?:4\s+)?(Neon|Carbon|Helium|Hydrogen|Argon)(?:\s*\((Low|Medium|High|XHigh|Extra High|低|中|高|超高)\))?$/i);
+  if (elem) {
+    const cap = elem[1].charAt(0).toUpperCase() + elem[1].slice(1).toLowerCase();
+    const effortKey = String(elem[2] || '').trim().toLowerCase();
+    const effortZh = effortKey ? (MODEL_EFFORT_ZH[effortKey] || elem[2].trim()) : '';
+    return effortZh ? `${cap} (${effortZh})` : cap;
+  }
+  return s.replace(/^Gemini\s+4\s+/i, '').trim();
 }
 
 function formatModelLabel(rawDisplay, rawSlug = '') {
@@ -916,13 +963,20 @@ function formatConnectorName(rawId, installedMap) {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function scanConnectors(states, configDir) {
-  if (!Array.isArray(states)) return null;
+const pluginMetaCache = new Map();
+function readPluginMetaCached(configDir) {
+  const now = Date.now();
+  const cfgFile = join(configDir, 'config.json');
+  let cfgMtime = 0;
+  try { cfgMtime = statSync(cfgFile, { throwIfNoEntry: false })?.mtimeMs || 0; } catch {}
+  const cached = pluginMetaCache.get(configDir);
+  if (cached && cached.cfgMtime === cfgMtime && now - cached.at < 12_000) {
+    return cached.meta;
+  }
   let pluginConfig = {};
   try {
-    pluginConfig = JSON.parse(readFileSync(join(configDir, 'config.json'), 'utf8').replace(/^\uFEFF/, '')).plugins || {};
+    pluginConfig = JSON.parse(readFileSync(cfgFile, 'utf8').replace(/^\uFEFF/, '')).plugins || {};
   } catch {}
-
   const pluginLabels = new Map();
   const disabledPlugins = new Set();
   for (const [slug, settings] of Object.entries(pluginConfig)) {
@@ -937,6 +991,14 @@ function scanConnectors(states, configDir) {
       if (settings?.enabled === false) disabledPlugins.add(name);
     } catch {}
   }
+  const meta = { pluginLabels, disabledPlugins };
+  pluginMetaCache.set(configDir, { at: now, cfgMtime, meta });
+  return meta;
+}
+
+function scanConnectors(states, configDir) {
+  if (!Array.isArray(states)) return null;
+  const { pluginLabels, disabledPlugins } = readPluginMetaCached(configDir);
 
   const connectors = [];
   for (const server of states) {
@@ -1033,7 +1095,7 @@ function isSafeBranchName(branchName) {
   return !UNSAFE_BRANCH_RE.test(branchName);
 }
 
-const GIT_CHANGES_CACHE_TTL_MS = 2500;
+const GIT_CHANGES_CACHE_TTL_MS = 8000;
 const gitChangesCache = new Map();
 
 function normalizeRepoKey(p) {
@@ -1155,6 +1217,7 @@ async function inspectGitChanges(workspacePath, { useCache = false } = {}) {
   if (stagedRes.ok) parseNumstat(stagedRes.stdout, true);
 
   if (statusRes.ok) {
+    const untrackedTasks = [];
     for (const line of statusRes.stdout.split(/\r?\n/)) {
       if (line.length < 4) continue;
       const xy = line.slice(0, 2);
@@ -1174,24 +1237,28 @@ async function inspectGitChanges(workspacePath, { useCache = false } = {}) {
       };
       if (xy === '??') {
         cur.status = 'U';
-        // Count lines of small untracked text files for accurate +N display
-        try {
+        if (untrackedTasks.length < 40) {
           const abs = join(repoRoot, filePath);
-          const st = statSync(abs);
-          if (st.isFile() && st.size <= 512 * 1024) {
-            const content = readFileSync(abs, 'utf8');
-            if (!content.includes('\0')) {
-              const lines = content ? content.split(/\r?\n/).length : 0;
-              cur.additions = lines;
-            }
-          }
-        } catch {}
+          untrackedTasks.push(
+            fsPromises.stat(abs).then(async (st) => {
+              if (st.isFile() && st.size <= 512 * 1024) {
+                const content = await fsPromises.readFile(abs, 'utf8');
+                if (!content.includes('\0')) {
+                  cur.additions = content ? content.split(/\r?\n/).length : 0;
+                }
+              }
+            }).catch(() => {})
+          );
+        }
       } else {
         const code = xy[0] !== ' ' ? xy[0] : xy[1];
         cur.status = code || 'M';
         if (xy[0] !== ' ' && xy[0] !== '?') cur.staged = true;
       }
       fileMap.set(filePath, cur);
+    }
+    if (untrackedTasks.length > 0) {
+      await Promise.allSettled(untrackedTasks);
     }
   }
 
@@ -1724,7 +1791,7 @@ function attachProjectFlag(servers, workspacePath) {
 async function scanLocalServers(workspacePath = '') {
   const scripts = readWorkspaceScripts(workspacePath);
   const now = Date.now();
-  if (now - serversScanCache.at < 3000) {
+  if (now - serversScanCache.at < 10_000) {
     return { ok: true, servers: attachProjectFlag(serversScanCache.servers, workspacePath), scripts };
   }
 
@@ -1778,7 +1845,7 @@ async function scanLocalServers(workspacePath = '') {
           if (ignoreProcs.test(name)) continue;
           if (/antigravity-font-daemon|sidecars[\\/]workspace[\\/]main\.mjs|sidecars[\\/]context[\\/]main\.mjs/i.test(cmd)) continue;
           // Focus on common dev runtimes or common dev ports
-          const isDevRuntime = /^(node|bun|deno|python|python3|ruby|java|go|cargo|php|uvicorn|gunicorn|dotnet|caddy|nginx)\.exe$/i.test(name);
+          const isDevRuntime = /^(node|bun|deno|python|python3|pythonw|uv|vite|esbuild|hugo|ruby|java|go|cargo|php|uvicorn|gunicorn|dotnet|caddy|nginx)\.exe$/i.test(name);
           const isCommonDevPort = (port >= 3000 && port <= 9999) || port === 1313 || port === 1234;
           if (!isDevRuntime && !isCommonDevPort) continue;
           seenPort.add(port);
@@ -1922,7 +1989,7 @@ function classifyTrajectoryStatus(summary) {
   return Number(summary?.stepCount || 0) > 0 ? 'completed' : 'idle';
 }
 
-function collectStepBackgroundTasks(steps, conversationId = '') {
+function collectStepBackgroundTasks(steps, conversationId = '', stepOffset = 0) {
   if (!Array.isArray(steps) || steps.length === 0) return [];
   const items = [];
   for (let i = 0; i < steps.length; i += 1) {
@@ -1976,22 +2043,89 @@ function collectStepBackgroundTasks(steps, conversationId = '') {
       status = 'running';
     }
 
+    const rawStepIndex = step.stepIndex !== undefined && step.stepIndex !== null && step.stepIndex !== ''
+      ? Number(step.stepIndex)
+      : (stepOffset + i);
+    const stepIndex = Number.isInteger(rawStepIndex) && rawStepIndex >= 0 ? rawStepIndex : null;
+    const isDaemon = Boolean(rc.isDaemon || args.IsDaemon === true);
     const startTime = String(step.metadata?.startedAt || step.metadata?.createdAt || '');
     const updatedAt = String(step.metadata?.completedAt || startTime);
 
     items.push({
-      id: `step:${toolCall.id || i}`,
+      id: `step:${toolCall.id || (stepIndex ?? i)}`,
       kind: 'task',
       status,
       title: rawTitle.slice(0, 80),
       conversationId,
       conversationTitle: '',
+      stepIndex,
+      isDaemon,
       startTime,
       updatedAt,
       canOpen: false,
+      canStop: Boolean(status === 'running' && conversationId && stepIndex !== null),
     });
   }
   return items;
+}
+
+function collectAllRunningBackgroundTasks(tasks, summaries, currentConversationId = '') {
+  const safeSummaries = summaries && typeof summaries === 'object' ? summaries : {};
+  const seen = new Set();
+  const result = [];
+
+  for (const entry of (Array.isArray(tasks) ? tasks : [])) {
+    const owner = String(entry?.conversationId || '').trim();
+    const task = entry?.task;
+    if (!task || typeof task !== 'object') continue;
+    const rawTitle = String(task.toolSummary || task.description || task.toolName || '').replace(/\s+/g, ' ').trim();
+    if (!rawTitle) continue;
+    const dedupKey = JSON.stringify([owner, task.taskId ?? task.stepIndex ?? rawTitle]);
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+
+    const rawStepIdx = task.stepIndex !== undefined && task.stepIndex !== null && task.stepIndex !== ''
+      ? Number(task.stepIndex)
+      : NaN;
+    const stepIndex = Number.isInteger(rawStepIdx) && rawStepIdx >= 0 ? rawStepIdx : null;
+    const command = String(task.description || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+    const isCurrentConversation = Boolean(currentConversationId && owner === currentConversationId);
+
+    result.push({
+      id: `live:${owner}:${task.taskId ?? task.stepIndex ?? rawTitle}`,
+      kind: 'task',
+      status: 'running',
+      title: rawTitle.slice(0, 80),
+      command,
+      toolName: String(task.toolName || ''),
+      taskId: task.taskId ? String(task.taskId) : '',
+      stepIndex,
+      isDaemon: Boolean(task.isDaemon),
+      conversationId: owner,
+      conversationTitle: String(safeSummaries[owner]?.annotations?.title || safeSummaries[owner]?.summary || '').trim(),
+      isCurrentConversation,
+      startTime: String(task.startTime || ''),
+      canOpen: Boolean(owner && owner !== currentConversationId),
+      canStop: Boolean(owner && stepIndex !== null),
+    });
+  }
+
+  return result.sort((a, b) => {
+    const curA = a.isCurrentConversation ? 1 : 0;
+    const curB = b.isCurrentConversation ? 1 : 0;
+    if (curA !== curB) return curB - curA;
+    return (Date.parse(b.startTime) || 0) - (Date.parse(a.startTime) || 0);
+  });
+}
+
+async function listRunningBackgroundTasks(currentConversationId = '') {
+  const [tasksRes, summariesRes] = await Promise.all([
+    callLanguageServer('ListBackgroundTasks', {}, 2500),
+    callLanguageServer('GetAllCascadeTrajectories', {}, 2500),
+  ]);
+  const tasks = tasksRes?.ok ? (tasksRes.data?.tasks || []) : [];
+  const summaries = summariesRes?.ok ? (summariesRes.data?.trajectorySummaries || {}) : {};
+  return collectAllRunningBackgroundTasks(tasks, summaries, currentConversationId);
 }
 
 function selectProjectTasks(tasks, summaries, { conversationId, workspaceUris, manualWorkspace, stepTasks = [] }) {
@@ -2031,6 +2165,10 @@ function selectProjectTasks(tasks, summaries, { conversationId, workspaceUris, m
     if (seen.has(key)) continue;
     seen.add(key);
     liveDedupKeys.add(`${owner || ''}::${title.toLowerCase()}`);
+    const rawStepIdx = task.stepIndex !== undefined && task.stepIndex !== null && task.stepIndex !== ''
+      ? Number(task.stepIndex)
+      : NaN;
+    const stepIndex = Number.isInteger(rawStepIdx) && rawStepIdx >= 0 ? rawStepIdx : null;
     result.push({
       id: `live:${owner}:${task.taskId ?? task.stepIndex ?? title}`,
       kind: 'task',
@@ -2039,9 +2177,13 @@ function selectProjectTasks(tasks, summaries, { conversationId, workspaceUris, m
       conversationId: owner,
       conversationTitle: owner === conversationId ? '' :
         String(safeSummaries[owner]?.annotations?.title || safeSummaries[owner]?.summary || '').trim(),
+      taskId: task.taskId ? String(task.taskId) : '',
+      stepIndex,
+      isDaemon: Boolean(task.isDaemon),
       startTime: task.startTime || '',
       updatedAt: task.startTime || '',
       canOpen: Boolean(owner && owner !== conversationId),
+      canStop: Boolean(owner && stepIndex !== null),
     });
   }
 
@@ -2067,11 +2209,12 @@ function selectProjectTasks(tasks, summaries, { conversationId, workspaceUris, m
       const kind = subagentType === 'worker' ? 'swarm' : 'subagent';
       const isCoordinator = cid === rootId;
 
+      const taskStatus = classifyTrajectoryStatus(s);
       result.push({
         id: `subagent:${cid}`,
         kind,
         subagentType,
-        status: classifyTrajectoryStatus(s),
+        status: taskStatus,
         title: resolveTrajectoryLabel(cid, s, isCoordinator),
         conversationId: cid,
         conversationTitle: '',
@@ -2080,6 +2223,7 @@ function selectProjectTasks(tasks, summaries, { conversationId, workspaceUris, m
         updatedAt: s.lastModifiedTime || s.createdTime || '',
         isCoordinator,
         canOpen: true,
+        canStop: Boolean(cid && taskStatus === 'running' && !isCoordinator),
       });
     }
   }
@@ -2091,10 +2235,17 @@ function selectProjectTasks(tasks, summaries, { conversationId, workspaceUris, m
     const key = JSON.stringify(['step', st.id || st.title]);
     if (seen.has(key)) continue;
     seen.add(key);
+    const ownerId = st.conversationId || conversationId || '';
+    const rawStepIdx = st.stepIndex !== undefined && st.stepIndex !== null && st.stepIndex !== ''
+      ? Number(st.stepIndex)
+      : NaN;
+    const stepIndex = Number.isInteger(rawStepIdx) && rawStepIdx >= 0 ? rawStepIdx : null;
     result.push({
       ...st,
-      conversationId: st.conversationId || conversationId || '',
+      conversationId: ownerId,
+      stepIndex,
       canOpen: Boolean(st.canOpen && st.conversationId),
+      canStop: Boolean(st.status === 'running' && ownerId && stepIndex !== null),
     });
   }
 
@@ -2423,6 +2574,20 @@ function deriveScopeRoots(workspacePath, editedDirs = []) {
     addRoot(dir);
   }
   return roots.slice(0, 4);
+}
+
+const scopeDeliverableCache = new Map();
+function scanScopeStrongDeliverablesCached(roots = [], opts = {}) {
+  const key = `${roots.join('|')}::${opts.windowStartMs || 0}`;
+  const now = Date.now();
+  const hit = scopeDeliverableCache.get(key);
+  if (hit && now - hit.at < 8000) {
+    return hit.items.filter(item => !opts.inputKeys?.has?.(fileKeyForMap(item.path)));
+  }
+  const items = scanScopeStrongDeliverables(roots, opts);
+  if (scopeDeliverableCache.size >= 16) scopeDeliverableCache.clear();
+  scopeDeliverableCache.set(key, { at: now, items });
+  return items;
 }
 
 function scanScopeStrongDeliverables(roots = [], { windowStartMs = 0, windowEndMs = 0, inputKeys = new Set() } = {}) {
@@ -2876,7 +3041,7 @@ function collectConversationEdits(steps, options = {}) {
     if (scopeRoots.length > 0) {
       const windowStartMs = Math.max(conversationStartMs || firstWriteCmdMs, firstWriteCmdMs) - 5_000;
       const windowEndMs = lastWriteCmdMs > 0 ? lastWriteCmdMs + 30_000 : Date.now() + 5_000;
-      for (const found of scanScopeStrongDeliverables(scopeRoots, { windowStartMs, windowEndMs, inputKeys })) {
+      for (const found of scanScopeStrongDeliverablesCached(scopeRoots, { windowStartMs, windowEndMs, inputKeys })) {
         const key = fileKeyForMap(found.path);
         if (fileMap.has(key)) continue;
         ensureCandidateEntry(found.path, {
@@ -2974,8 +3139,28 @@ function extractStepsFromToolCall(tc) {
   return null;
 }
 
+function stepTimestampMs(step) {
+  if (!step || typeof step !== 'object') return 0;
+  const candidates = [
+    step.metadata?.completedAt,
+    step.metadata?.finishedGeneratingAt,
+    step.metadata?.startedAt,
+    step.metadata?.viewableAt,
+    step.metadata?.createdAt,
+    step.created_at,
+    step.updated_at,
+  ];
+  let best = 0;
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms) && ms > best) best = ms;
+  }
+  return best;
+}
+
 function collectLatestSteps(steps) {
-  const empty = { items: [], done: 0, total: 0 };
+  const empty = { items: [], done: 0, total: 0, updatedAtMs: 0 };
   if (!Array.isArray(steps) || steps.length === 0) return empty;
   for (let i = steps.length - 1; i >= 0; i -= 1) {
     const step = steps[i];
@@ -3004,7 +3189,7 @@ function collectLatestSteps(steps) {
       if (status === 'done') done += 1;
       items.push({ title, status });
     }
-    if (items.length > 0) return { items, done, total: items.length };
+    if (items.length > 0) return { items, done, total: items.length, updatedAtMs: stepTimestampMs(step) };
   }
   return empty;
 }
@@ -3243,7 +3428,7 @@ function classifyRetryReason(raw = '') {
   return { code: 'other', zh: compact, en: compact };
 }
 
-function buildLiveProgress({ summary = null, steps = [], resolvedSteps = null, now = Date.now() } = {}) {
+function buildLiveProgress({ summary = null, steps = [], resolvedSteps = null, now = Date.now(), stepsTruncated = false } = {}) {
   const statusStr = String(summary?.status || '');
   const active = /^CASCADE_RUN_STATUS_(RUNNING|BUSY|CANCELING)$/.test(statusStr);
   const list = Array.isArray(steps) ? steps : [];
@@ -3254,15 +3439,15 @@ function buildLiveProgress({ summary = null, steps = [], resolvedSteps = null, n
     const t = String(list[i]?.type || '');
     if (t === 'CORTEX_STEP_TYPE_USER_INPUT' || t === 'USER_INPUT') {
       turnStartIdx = i;
-      const ts = Date.parse(list[i]?.metadata?.createdAt || list[i]?.created_at || '');
-      if (Number.isFinite(ts) && ts > 0) turnStartMs = ts;
+      const ts = stepTimestampMs(list[i]);
+      if (ts > 0) turnStartMs = ts;
       break;
     }
   }
   const turnSteps = list.slice(turnStartIdx);
   if (!turnStartMs && turnSteps[0]) {
-    const ts = Date.parse(turnSteps[0]?.metadata?.createdAt || turnSteps[0]?.created_at || '');
-    if (Number.isFinite(ts) && ts > 0) turnStartMs = ts;
+    const ts = stepTimestampMs(turnSteps[0]);
+    if (ts > 0) turnStartMs = ts;
   }
 
   const isMetaTool = (name) => /(?:^|[:.])(?:update_focus|update_steps)$/.test(String(name || '').trim());
@@ -3282,9 +3467,8 @@ function buildLiveProgress({ summary = null, steps = [], resolvedSteps = null, n
     const sStatus = String(s.status || s.metadata?.status || '');
     const createdMs = Date.parse(s.metadata?.startedAt || s.metadata?.createdAt || s.created_at || '');
     const completedMs = Date.parse(s.metadata?.completedAt || '');
-    for (const ms of [createdMs, completedMs]) {
-      if (Number.isFinite(ms) && ms > lastActivityMs) lastActivityMs = ms;
-    }
+    const stepMs = stepTimestampMs(s);
+    if (stepMs > lastActivityMs) lastActivityMs = stepMs;
 
     if (s.error || sType === 'CORTEX_STEP_TYPE_ERROR_MESSAGE' || sType === 'ERROR_MESSAGE' || /ERROR|FAILED/i.test(sStatus)) {
       errorCount += 1;
@@ -3345,9 +3529,18 @@ function buildLiveProgress({ summary = null, steps = [], resolvedSteps = null, n
     }
   }
 
+  const summaryModMs = Date.parse(summary?.lastModifiedTime || '');
+  if (Number.isFinite(summaryModMs) && summaryModMs > lastActivityMs) {
+    lastActivityMs = summaryModMs;
+  }
+
   const elapsedMs = active && turnStartMs > 0 ? Math.max(0, now - turnStartMs) : null;
   const silentMs = active && lastActivityMs > 0 ? Math.max(0, now - lastActivityMs) : null;
-  const stallSuspected = Boolean(active && (phase === 'streaming' || phase === 'thinking') && silentMs !== null && silentMs >= STREAM_SILENT_WARN_MS);
+  const hasReliableClock = !stepsTruncated || (Number.isFinite(summaryModMs) && summaryModMs > 0);
+  const stallSuspected = Boolean(
+    active && hasReliableClock && (phase === 'streaming' || phase === 'thinking') &&
+    silentMs !== null && silentMs >= STREAM_SILENT_WARN_MS
+  );
 
   const items = Array.isArray(resolvedSteps?.items) ? resolvedSteps.items : [];
   const hasUnfinished = items.some(it => it.status === 'in_progress' || it.status === 'pending');
@@ -3391,43 +3584,198 @@ function resolveCombinedSteps(nativeSteps, mdSteps, focus = '') {
   };
 }
 
+function latestStepTimestampMs(steps) {
+  if (!Array.isArray(steps) || steps.length === 0) return 0;
+  let best = 0;
+  for (let i = steps.length - 1; i >= Math.max(0, steps.length - 12); i -= 1) {
+    const ms = stepTimestampMs(steps[i]);
+    if (ms > best) best = ms;
+  }
+  return best;
+}
+
+function mergeActivityItems(prevList = [], nextList = [], keyFn) {
+  const merged = new Map();
+  for (const item of Array.isArray(prevList) ? prevList : []) {
+    if (!item || typeof item !== 'object') continue;
+    const k = keyFn(item);
+    if (k) merged.set(k, item);
+  }
+  for (const item of Array.isArray(nextList) ? nextList : []) {
+    if (!item || typeof item !== 'object') continue;
+    const k = keyFn(item);
+    if (k) merged.set(k, item);
+  }
+  return Array.from(merged.values());
+}
+
+async function fetchTrajectoryStepsWithTail(conversationId, stepCount = 0, options = {}) {
+  const fetcher = typeof options.fetcher === 'function' ? options.fetcher : callLanguageServer;
+  const tailOnly = Boolean(options.tailOnly);
+  const tailWindows = Array.isArray(options.tailWindows) && options.tailWindows.length > 0
+    ? options.tailWindows
+    : [80, 30, 12, 4, 1];
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 4500;
+  const totalCount = Number(stepCount) > 0 ? Number(stepCount) : 0;
+
+  const fetchTailWindow = async (minOffset = 0) => {
+    if (totalCount <= 0) return { steps: [], offset: 0, reachedTail: false };
+    const tried = new Set();
+    let best = { steps: [], offset: 0, reachedTail: false };
+    const candidates = [];
+    for (const w of tailWindows) {
+      candidates.push(Math.max(minOffset, totalCount - w));
+    }
+    for (let i = 0; i < candidates.length; i += 1) {
+      const offset = candidates[i];
+      if (tried.has(offset)) continue;
+      tried.add(offset);
+      const res = await fetcher('GetCascadeTrajectorySteps', { cascadeId: conversationId, stepOffset: offset }, timeoutMs);
+      if (!res?.ok || !Array.isArray(res.data?.steps)) continue;
+      const chunk = res.data.steps;
+      if (chunk.length === 0) continue;
+      const endOffset = offset + chunk.length;
+      if (endOffset >= totalCount) {
+        return { steps: chunk, offset, reachedTail: true };
+      }
+      if (endOffset > best.offset + best.steps.length) {
+        best = { steps: chunk, offset, reachedTail: false };
+      }
+      // Also probe right after the truncated chunk in case the next step is not oversized
+      if (!tried.has(endOffset) && endOffset < totalCount) {
+        candidates.splice(i + 1, 0, endOffset);
+      }
+    }
+    return best;
+  };
+
+  if (tailOnly && totalCount > 0) {
+    const tail = await fetchTailWindow(0);
+    return {
+      ok: tail.steps.length > 0,
+      steps: tail.steps,
+      tailSteps: tail.steps,
+      tailOffset: tail.offset || 0,
+      reachedTail: tail.reachedTail,
+      tailOnly: true,
+    };
+  }
+
+  const res = await fetcher('GetCascadeTrajectorySteps', { cascadeId: conversationId }, timeoutMs);
+  if (res?.ok && Array.isArray(res.data?.steps)) {
+    const prefix = res.data.steps;
+    if (totalCount <= 0 || prefix.length >= totalCount) {
+      return { ok: true, steps: prefix, tailSteps: prefix, tailOffset: 0, reachedTail: true, tailOnly: false };
+    }
+    const tail = await fetchTailWindow(prefix.length);
+    const tailSteps = tail.steps.length > 0 ? tail.steps : prefix;
+    const tailOffset = tail.steps.length > 0 ? (tail.offset || 0) : 0;
+    const steps = tail.steps.length > 0 ? [...prefix, ...tail.steps] : prefix;
+    return { ok: true, steps, tailSteps, tailOffset, reachedTail: tail.reachedTail, tailOnly: false };
+  }
+
+  if (totalCount > 0) {
+    const tail = await fetchTailWindow(0);
+    return {
+      ok: tail.steps.length > 0,
+      steps: tail.steps,
+      tailSteps: tail.steps,
+      tailOffset: tail.offset || 0,
+      reachedTail: tail.reachedTail,
+      tailOnly: true,
+    };
+  }
+
+  return { ok: false, steps: [], tailSteps: [], tailOffset: 0, reachedTail: false, tailOnly: false };
+}
+
 async function readConversationActivity(conversationId, summary, options = {}) {
   const stepCount = Number(summary?.stepCount || 0);
   const lastModifiedTime = summary?.lastModifiedTime || '';
+  const statusStr = String(summary?.status || '');
   const workspacePath = String(options?.workspacePath || '').trim();
-  const isActive = /^CASCADE_RUN_STATUS_(RUNNING|BUSY|CANCELING)$/.test(summary?.status || '');
+  const isActive = /^CASCADE_RUN_STATUS_(RUNNING|BUSY|CANCELING)$/.test(statusStr);
   const cached = conversationActivityCache.get(conversationId);
-  if (cached && cached.stepCount === stepCount && cached.lastModifiedTime === lastModifiedTime &&
+  if (cached && cached.status === statusStr && cached.stepCount === stepCount && cached.lastModifiedTime === lastModifiedTime &&
       cached.workspacePath === workspacePath &&
-      !cached.skills.some(skill => skill.running) && (!isActive || Date.now() - cached.readAt < 3500)) {
+      !cached.skills.some(skill => skill.running) && (!isActive || Date.now() - cached.readAt < 6000)) {
     return cached;
   }
 
-  const res = await callLanguageServer('GetCascadeTrajectorySteps', { cascadeId: conversationId }, 4500);
-  if (!res.ok || !Array.isArray(res.data?.steps)) {
+  const canTailOnly = Boolean(
+    stepCount > 120 && cached && cached.workspacePath === workspacePath &&
+    stepCount >= cached.stepCount && cached.files
+  );
+  const fetched = await fetchTrajectoryStepsWithTail(conversationId, stepCount, { tailOnly: canTailOnly });
+  if (!fetched.ok) {
     const transcript = readProgressFromTranscript(conversationId);
     const mdSteps = readStepsFromTaskMd(conversationId);
     const resolvedSteps = resolveCombinedSteps(transcript.steps, mdSteps, transcript.focus);
     const progress = buildLiveProgress({ summary, steps: transcript.entries, resolvedSteps });
     return {
-      files: [],
-      skills: [],
-      stepTasks: [],
+      files: cached?.files || [],
+      skills: cached?.skills || [],
+      stepTasks: cached?.stepTasks || [],
       steps: { ...resolvedSteps, stale: progress.stale },
       progress,
     };
   }
-  const { files } = collectConversationEdits(res.data.steps, { workspacePath });
-  let nativeSteps = collectLatestSteps(res.data.steps);
-  let focus = collectLatestFocus(res.data.steps);
-  if (nativeSteps.items.length === 0 || !focus) {
-    const transcript = readProgressFromTranscript(conversationId);
-    if (nativeSteps.items.length === 0) nativeSteps = transcript.steps;
-    if (!focus) focus = transcript.focus;
+
+  const tailEdits = collectConversationEdits(fetched.tailSteps, { workspacePath });
+  const tailSkills = getConversationSkills(fetched.tailSteps);
+  const tailStepTasks = collectStepBackgroundTasks(fetched.tailSteps, conversationId, fetched.tailOffset || 0);
+  const files = fetched.tailOnly && cached
+    ? mergeActivityItems(cached.files, tailEdits.files, item => String(item.path || '').toLowerCase())
+    : (fetched.steps.length > fetched.tailSteps.length
+      ? collectConversationEdits(fetched.steps, { workspacePath }).files
+      : tailEdits.files);
+  const skills = fetched.tailOnly && cached
+    ? mergeActivityItems(cached.skills, tailSkills, item => String(item.name || '').toLowerCase())
+    : (fetched.steps.length > fetched.tailSteps.length ? getConversationSkills(fetched.steps) : tailSkills);
+  const stepTasks = fetched.tailOnly && cached
+    ? mergeActivityItems(cached.stepTasks, tailStepTasks, item => String(item.id || item.command || item.title || ''))
+    : (fetched.steps.length > fetched.tailSteps.length
+      ? collectStepBackgroundTasks(fetched.steps, conversationId, 0)
+      : tailStepTasks);
+
+  let nativeSteps = collectLatestSteps(fetched.tailSteps);
+  let focus = collectLatestFocus(fetched.tailSteps);
+  if (nativeSteps.items.length === 0 && fetched.steps.length > fetched.tailSteps.length) {
+    nativeSteps = collectLatestSteps(fetched.steps);
   }
+  if (!focus && fetched.steps.length > fetched.tailSteps.length) {
+    focus = collectLatestFocus(fetched.steps);
+  }
+  if (nativeSteps.items.length === 0 && fetched.tailOnly && cached?.steps?.items?.length > 0) {
+    nativeSteps = cached.steps;
+  }
+  if (!focus && fetched.tailOnly && cached?.steps?.focus) {
+    focus = cached.steps.focus;
+  }
+
+  let progressSteps = fetched.tailSteps;
+  let stepsTruncated = !fetched.reachedTail;
+  if (!fetched.reachedTail || nativeSteps.items.length === 0 || !focus) {
+    const transcript = readProgressFromTranscript(conversationId);
+    if (transcript.steps.items.length > 0 && (nativeSteps.items.length === 0 || transcript.steps.updatedAtMs > (nativeSteps.updatedAtMs || 0))) {
+      nativeSteps = transcript.steps;
+    }
+    if (!focus && transcript.focus) {
+      focus = transcript.focus;
+    }
+    if (!fetched.reachedTail && transcript.entries.length > 0) {
+      const txLatestMs = latestStepTimestampMs(transcript.entries);
+      const tailLatestMs = latestStepTimestampMs(fetched.tailSteps);
+      if (txLatestMs > tailLatestMs || fetched.tailSteps.length === 0) {
+        progressSteps = transcript.entries;
+        stepsTruncated = false;
+      }
+    }
+  }
+
   const mdSteps = readStepsFromTaskMd(conversationId);
   const resolvedSteps = resolveCombinedSteps(nativeSteps, mdSteps, focus);
-  const progress = buildLiveProgress({ summary, steps: res.data.steps, resolvedSteps });
+  const progress = buildLiveProgress({ summary, steps: progressSteps, resolvedSteps, stepsTruncated });
   const latestSteps = { ...resolvedSteps, stale: progress.stale };
 
   if (conversationActivityCache.size >= MAX_CONTEXT_CACHE) {
@@ -3435,13 +3783,15 @@ async function readConversationActivity(conversationId, summary, options = {}) {
     if (oldest) conversationActivityCache.delete(oldest);
   }
   const activity = {
+    status: statusStr,
     stepCount,
     lastModifiedTime,
     workspacePath,
+    reachedTail: fetched.reachedTail,
     readAt: Date.now(),
     files,
-    skills: getConversationSkills(res.data.steps),
-    stepTasks: collectStepBackgroundTasks(res.data.steps, conversationId),
+    skills,
+    stepTasks,
     steps: latestSteps,
     progress,
   };
@@ -3752,6 +4102,45 @@ async function collectSwarmContext(targetId, summary, summaries, currentContext)
   return snapshot;
 }
 
+async function stopBackgroundTask({ kind = '', conversationId = '', stepIndex = null } = {}, { caller = callLanguageServer } = {}) {
+  const cid = String(conversationId || '').trim();
+  const taskKind = String(kind || '').trim();
+  if (!cid) return { ok: false, error: '缺少会话 ID' };
+
+  if (taskKind === 'task') {
+    const rawStep = stepIndex !== undefined && stepIndex !== null && stepIndex !== '' ? Number(stepIndex) : NaN;
+    if (!Number.isInteger(rawStep) || rawStep < 0) {
+      return { ok: false, error: '缺少有效的任务步骤索引' };
+    }
+    const res = await caller('CancelCascadeSteps', { cascadeId: cid, stepIndices: [rawStep] }, 4500);
+    if (res?.ok) {
+      conversationActivityCache.delete(cid);
+      return { ok: true };
+    }
+    return { ok: false, error: res?.error || '停止后台任务失败' };
+  }
+
+  if (taskKind === 'subagent' || taskKind === 'swarm') {
+    const res = await caller('CancelCascadeInvocation', {
+      cascadeId: cid,
+      killBackgroundTasks: true,
+      notifyParent: true,
+    }, 4500);
+    if (res?.ok) {
+      conversationActivityCache.delete(cid);
+      return { ok: true };
+    }
+    const fallback = await caller('ForceStopCascadeTree', { conversationId: cid }, 4500);
+    if (fallback?.ok) {
+      conversationActivityCache.delete(cid);
+      return { ok: true };
+    }
+    return { ok: false, error: fallback?.error || res?.error || '停止子代理失败' };
+  }
+
+  return { ok: false, error: '不支持的任务类型' };
+}
+
 function startHealthWatchdog(onShutdown) {
   const addr = String(process.env.ANTIGRAVITY_LS_ADDRESS || '').trim();
   if (!addr) return { stop() {} };
@@ -3782,11 +4171,26 @@ async function startSidecar() {
   const { Response, SidecarApp } = await import('sidecar_sdk');
   const app = new SidecarApp();
 
-  app.page('/', () => new Response(renderInitialHtml(readFileSync(HTML_PATH, 'utf8'), resolveAppDataDir()), {
-    status: 200,
-    contentType: 'text/html; charset=utf-8',
-    headers: NO_STORE_HEADERS,
-  }));
+  let cachedHtmlResp = { mtime: 0, themeKey: '', body: '' };
+  app.page('/', () => {
+    const appDataDir = resolveAppDataDir();
+    let mtime = 0;
+    try { mtime = statSync(HTML_PATH, { throwIfNoEntry: false })?.mtimeMs || 0; } catch {}
+    const theme = readThemePatchConfig(appDataDir);
+    const themeKey = `${theme.preset}|${theme.darkPreset}|${theme.hostLocale || ''}`;
+    if (!cachedHtmlResp.body || cachedHtmlResp.mtime !== mtime || cachedHtmlResp.themeKey !== themeKey) {
+      cachedHtmlResp = {
+        mtime,
+        themeKey,
+        body: renderInitialHtml(readFileSync(HTML_PATH, 'utf8'), appDataDir),
+      };
+    }
+    return new Response(cachedHtmlResp.body, {
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      headers: NO_STORE_HEADERS,
+    });
+  });
 
   const post = (route, handler) => app.api(route, handler, 'POST');
 
@@ -3877,11 +4281,25 @@ async function startSidecar() {
   });
 
   post('/api/servers/scan', async (data) => {
-    return scanLocalServers(String(data?.workspacePath || '').trim());
+    const workspacePath = String(data?.workspacePath || '').trim();
+    const convId = String(data?.conversationId || '').trim();
+    const [scanRes, runningTasks] = await Promise.all([
+      scanLocalServers(workspacePath),
+      listRunningBackgroundTasks(convId),
+    ]);
+    return { ...scanRes, runningTasks };
   });
 
   post('/api/servers/stop', async (data) => {
     return stopLocalServer(data?.pid);
+  });
+
+  post('/api/tasks/stop', async (data) => {
+    return stopBackgroundTask({
+      kind: String(data?.kind || '').trim(),
+      conversationId: String(data?.conversationId || '').trim(),
+      stepIndex: data?.stepIndex,
+    });
   });
 
   post('/api/scripts/run', async (data) => {
@@ -3951,7 +4369,9 @@ export {
   detectGitOperation,
   isSafeBranchName,
   selectProjectTasks,
+  collectAllRunningBackgroundTasks,
   collectStepBackgroundTasks,
+  stopBackgroundTask,
   apportionCounts,
   extractContextBreakdown,
   collectLatestSteps,
@@ -3961,6 +4381,7 @@ export {
   clearTranscriptCache,
   classifyRetryReason,
   buildLiveProgress,
+  fetchTrajectoryStepsWithTail,
   classifyTrajectoryStatus,
   goalsFromSections,
   readGoalSections,

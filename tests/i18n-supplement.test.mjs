@@ -88,6 +88,8 @@ function createMockDom(initialLang = 'zh-CN', scriptSrc = DELETE_MODAL_SRC, apiS
         if (s === '[contenteditable="true"]') return this.getAttribute('contenteditable') === 'true';
         if (s === '[role="dialog"]') return this.getAttribute('role') === 'dialog';
         if (s === '[role="alertdialog"]') return this.getAttribute('role') === 'alertdialog';
+        const attrMatch = s.match(/^\[([a-z0-9-]+)="([^"]+)"\]$/i);
+        if (attrMatch) return this.getAttribute(attrMatch[1]) === attrMatch[2];
         if (s === 'div.fixed') return this.tagName === 'DIV' && (this.attrs.class || '').includes('fixed');
         if (s === '[aria-label]') return this.hasAttribute('aria-label');
         if (s === '[title]') return this.hasAttribute('title');
@@ -250,6 +252,22 @@ test('restores original English text when switching to en and leaves unrelated p
   assert.equal(p1.textContent, 'Are you sure you want to delete project ooo?');
   assert.equal(p2.textContent, 'This will permanently delete 1 个进行中的对话 within it.');
   assert.equal(pOther.textContent, 'Open project settings');
+});
+
+test('ui-fragments normalizes partially translated Asking N 个问题', () => {
+  const { bodyEl, MockElement, api } = createMockDom(
+    'zh-CN',
+    UI_FRAGMENTS_SRC,
+    '__agUserUiFragmentsLocalization'
+  );
+  const conv = new MockElement('div', { 'data-testid': 'conversation-view' });
+  const s1 = new MockElement('span').append('Asking 1 个问题');
+  const s2 = new MockElement('span').append('Asking 2 questions');
+  conv.append(s1, s2);
+  bodyEl.append(conv);
+  api.refresh();
+  assert.equal(s1.textContent, '正在提问（1 项）');
+  assert.equal(s2.textContent, '正在提问（2 项）');
 });
 
 test('i18n.override.json is valid UTF-8 without BOM and includes key newly covered UI strings', () => {
@@ -456,4 +474,166 @@ test('ui-fragments handles array-like NodeList childNodes without .some() on plu
   bodyEl.append(h2);
   assert.doesNotThrow(() => api.refresh());
   assert.equal(rawNodes[0].data ?? rawNodes[0].nodeValue ?? rawNodes[0].textContent, '包含内容');
+});
+
+test('i18n.override.json fixes inaccurate terms and covers 2.42.0 model-unavailable and plugin descriptions', () => {
+  const dict = JSON.parse(OVERRIDE_DICT_RAW);
+
+  assert.equal(dict['Stage'], '暂存');
+  assert.equal(dict['System'], '系统');
+  assert.equal(dict['Last'], '上次');
+  assert.equal(dict['Latest'], '最新');
+  assert.equal(dict['Background'], '背景');
+  assert.equal(dict['Tab Speed'], 'Tab 补全速度');
+  assert.equal(dict['Show Plugins'], '显示插件');
+  assert.equal(dict['Sign in'], '登录');
+  assert.equal(dict['Back to Home'], '返回首页');
+  assert.equal(dict['Your 5-hour usage limit has been reached.'], '已达到 5 小时用量上限。');
+  assert.equal(dict['Hooks'], 'Hooks');
+  assert.equal(
+    dict['Configure your interface layout, chat input, application behavior, and workspace defaults.'],
+    '配置界面布局、聊天输入、应用行为与工作区默认设置。'
+  );
+  assert.equal(
+    dict['Control what the agent can access and run without asking for approval.'],
+    '控制 Agent 在无需询问批准时可访问和执行的内容。'
+  );
+  assert.equal(dict['Open the Swarm UI'], '打开 Swarm 界面');
+  assert.equal(dict['Pull requests'], 'Pull Requests');
+  assert.equal(dict['Model unavailable'], '模型不可用');
+  assert.equal(dict['Models unavailable'], '模型不可用');
+  assert.equal(dict['Model unavailable, retrying'], '模型暂不可用，正在重试');
+  assert.equal(dict['Out of quota'], '配额已用尽');
+  assert.equal(dict['Rate limited'], '请求频率受限');
+
+  // Verify newly added official, partner, and installed plugin descriptions exist
+  const values = Object.values(dict);
+  for (const snippet of [
+    '参数化零件',
+    '机器人插件套件',
+    'Obsidian CLI',
+    'Firecrawl MCP',
+    'Google Flow (flow.google.com)',
+    'DOCX/XLSX/PPTX',
+  ]) {
+    assert.ok(values.some((v) => typeof v === 'string' && v.includes(snippet)), `missing translated plugin snippet: ${snippet}`);
+  }
+});
+
+test('ui-fragments localizes 2.42.0 model unavailable alerts, quota resets, and plan aria-labels without touching user/markdown content', () => {
+  const { rootEl, bodyEl, MockElement, api } = createMockDom(
+    'zh-CN',
+    UI_FRAGMENTS_SRC,
+    '__agUserUiFragmentsLocalization'
+  );
+
+  const convView = new MockElement('div', { 'data-testid': 'conversation-view' });
+  const alertBox = new MockElement('div', { role: 'alert' });
+  const pRetry = new MockElement('p').append('Model unavailable, retrying in 5s (attempt 1/3)');
+  const pQuota = new MockElement('p').append('Your quota for Gemini 3.1 Pro has been reached. Switch to another available model to continue.');
+  const pOut = new MockElement('span').append('Out of quota · resets in 2h');
+  alertBox.append(pRetry, pQuota, pOut);
+
+  const userMsg = new MockElement('div', { 'data-testid': 'user-message-content' });
+  const userP = new MockElement('p').append('Model unavailable, retrying in 5s (attempt 1/3)');
+  userMsg.append(userP);
+
+  const mdRoot = new MockElement('div', { 'data-markdown-root': 'true' });
+  const mdP = new MockElement('p').append('Out of quota · resets in 2h');
+  mdRoot.append(mdP);
+
+  const planOl = new MockElement('ol', { 'aria-label': 'Plan, 2 of 3 steps done' });
+  convView.append(alertBox, userMsg, mdRoot);
+  bodyEl.append(convView, planOl);
+
+  api.refresh();
+  assert.equal(pRetry.textContent, '模型暂不可用，将在 5 秒后重试（第 1/3 次）');
+  assert.equal(pQuota.textContent, '你的 Gemini 3.1 Pro 配额已用尽，请切换至其他可用模型继续。');
+  assert.equal(pOut.textContent, '配额已用尽 · 将于 2h 后重置');
+  assert.equal(planOl.getAttribute('aria-label'), '计划，已完成 2/3 步');
+  assert.equal(userP.textContent, 'Model unavailable, retrying in 5s (attempt 1/3)');
+  assert.equal(mdP.textContent, 'Out of quota · resets in 2h');
+
+  rootEl.setAttribute('data-ag-lang', 'en');
+  api.refresh();
+  assert.equal(pRetry.textContent, 'Model unavailable, retrying in 5s (attempt 1/3)');
+  assert.equal(pQuota.textContent, 'Your quota for Gemini 3.1 Pro has been reached. Switch to another available model to continue.');
+  assert.equal(pOut.textContent, 'Out of quota · resets in 2h');
+  assert.equal(planOl.getAttribute('aria-label'), 'Plan, 2 of 3 steps done');
+});
+
+test('Antigravity 2.43.0 static dictionary and dynamic ui-fragments cover marketplaces, memory, response language, telemetry, and quota countdowns', () => {
+  const dict = JSON.parse(OVERRIDE_DICT_RAW);
+  assert.equal(dict['Marketplaces'], '插件市场');
+  assert.equal(dict['Response Language'], '回复语言');
+  assert.equal(dict['Memory'], '记忆');
+  assert.equal(dict['Import from another AI app'], '从其他 AI 应用导入');
+  assert.equal(dict['Remote Computer Permissions'], '远程电脑权限');
+  assert.equal(dict['Daily Limit Remaining'], '每日剩余限额');
+  assert.equal(
+    dict['Telemetry is turned off on this device because a Workspace, enterprise, or policy-restricted account has been used here.'],
+    '由于此设备曾使用过 Workspace、企业或受策略限制的账号，遥测功能已自动关闭。'
+  );
+
+  const { rootEl, bodyEl, MockElement, api } = createMockDom(
+    'zh-CN',
+    UI_FRAGMENTS_SRC,
+    '__agUserUiFragmentsLocalization'
+  );
+  const pPlug = new MockElement('span').append('Plugin: android-cli-plugin');
+  const pCount = new MockElement('span').append('Plugins (12)');
+  const pLimit5h = new MockElement('p').append('You have used some of your 5-hour limit, it will fully refresh in 3h.');
+  const pDaily = new MockElement('p').append('Your daily limit refreshes in 6h.');
+  const wsBtn = new MockElement('button', { 'aria-label': 'Select workspace, current: anti-pro-max' });
+  bodyEl.append(pPlug, pCount, pLimit5h, pDaily, wsBtn);
+
+  api.refresh();
+  assert.equal(pPlug.textContent, '插件：android-cli-plugin');
+  assert.equal(pCount.textContent, '插件 (12)');
+  assert.equal(pLimit5h.textContent, '你已使用部分 5 小时限额，将在 3h 后完全刷新。');
+  assert.equal(pDaily.textContent, '你的每日限额将在 6h 后刷新。');
+  assert.equal(wsBtn.getAttribute('aria-label'), '选择工作区，当前：anti-pro-max');
+
+  rootEl.setAttribute('data-ag-lang', 'en');
+  api.refresh();
+  assert.equal(pPlug.textContent, 'Plugin: android-cli-plugin');
+  assert.equal(pCount.textContent, 'Plugins (12)');
+  assert.equal(pLimit5h.textContent, 'You have used some of your 5-hour limit, it will fully refresh in 3h.');
+  assert.equal(wsBtn.getAttribute('aria-label'), 'Select workspace, current: anti-pro-max');
+});
+
+test('ui-fragments localizes whitelisted conversation status labels without touching markdown or code', () => {
+  const { rootEl, bodyEl, MockElement, api } = createMockDom(
+    'zh-CN',
+    UI_FRAGMENTS_SRC,
+    '__agUserUiFragmentsLocalization'
+  );
+  const convView = new MockElement('div', { 'data-testid': 'conversation-view' });
+  const sAsking = new MockElement('span').append('Asking 1 question');
+  const sCount = new MockElement('span').append('1 question');
+  const sPrep = new MockElement('div').append('Preparing tool calls (2)');
+  const sSkip = new MockElement('div').append('Skipped killing 排查脚本');
+  const sDone = new MockElement('span').append('排查脚本 finished');
+  const mdRoot = new MockElement('div', { 'data-markdown-root': 'true' });
+  const mdSpan = new MockElement('span').append('Asking 1 question');
+  const codeEl = new MockElement('code').append('Preparing tool calls (2)');
+  mdRoot.append(mdSpan, codeEl);
+  convView.append(sAsking, sCount, sPrep, sSkip, sDone, mdRoot);
+  bodyEl.append(convView);
+
+  api.refresh();
+  assert.equal(sAsking.textContent, '正在提问（1 项）');
+  assert.equal(sCount.textContent, '1 个问题');
+  assert.equal(sPrep.textContent, '正在准备工具调用（2）');
+  assert.equal(sSkip.textContent, '已跳过终止 排查脚本');
+  assert.equal(sDone.textContent, '排查脚本 已完成');
+  assert.equal(mdSpan.textContent, 'Asking 1 question');
+  assert.equal(codeEl.textContent, 'Preparing tool calls (2)');
+
+  rootEl.setAttribute('data-ag-lang', 'en');
+  api.refresh();
+  assert.equal(sAsking.textContent, 'Asking 1 question');
+  assert.equal(sPrep.textContent, 'Preparing tool calls (2)');
+  assert.equal(sSkip.textContent, 'Skipped killing 排查脚本');
+  assert.equal(sDone.textContent, '排查脚本 finished');
 });

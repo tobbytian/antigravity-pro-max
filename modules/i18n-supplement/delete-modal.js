@@ -196,6 +196,8 @@
     return true;
   }
 
+  let rafId = null;
+
   function refresh() {
     if (isApplying) return;
     isApplying = true;
@@ -215,25 +217,61 @@
         localizeDeleteModalParagraph(paragraph, true, originals);
       });
     } finally {
+      if (typeof observer?.takeRecords === 'function') observer.takeRecords();
       isApplying = false;
     }
   }
 
+  function scheduleRefresh() {
+    if (typeof requestAnimationFrame !== 'function') {
+      refresh();
+      return;
+    }
+    if (rafId !== null) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      refresh();
+    });
+  }
+
+  function isModalCandidate(node) {
+    if (!node || node.nodeType !== Node.ELEMENT_NODE) return false;
+    if (node.matches?.(SELECTOR)) return true;
+    const role = node.getAttribute?.('role');
+    if (role === 'dialog' || role === 'alertdialog') return true;
+    return Boolean(node.querySelector?.(SELECTOR));
+  }
+
   const observer = new MutationObserver((records) => {
     if (isApplying) return;
-    const shouldRefresh = records.some(({ target, type, addedNodes, removedNodes }) => {
-      if (type === 'attributes') return true;
-      const el = target.nodeType === Node.TEXT_NODE ? target.parentElement : target;
-      if (el?.closest?.('[role="dialog"], [role="alertdialog"], [data-testid*="dialog"], [data-testid*="modal"], div.fixed')) {
-        return true;
+    let shouldRefresh = false;
+    for (let i = 0; i < records.length; i++) {
+      const { target, type, addedNodes, removedNodes } = records[i];
+      if (type === 'attributes') {
+        shouldRefresh = true;
+        break;
       }
-      return [...addedNodes, ...removedNodes].some(
-        (node) =>
-          node.nodeType === Node.ELEMENT_NODE &&
-          (node.matches?.(SELECTOR) || node.querySelector?.(SELECTOR))
-      );
-    });
-    if (shouldRefresh) refresh();
+      const el = target?.nodeType === Node.TEXT_NODE ? target.parentElement : target;
+      if (el?.closest?.('[role="dialog"], [role="alertdialog"], [data-testid*="dialog"], [data-testid*="modal"]')) {
+        shouldRefresh = true;
+        break;
+      }
+      for (let j = 0; j < addedNodes.length; j++) {
+        if (isModalCandidate(addedNodes[j])) {
+          shouldRefresh = true;
+          break;
+        }
+      }
+      if (shouldRefresh) break;
+      for (let j = 0; j < removedNodes.length; j++) {
+        if (isModalCandidate(removedNodes[j])) {
+          shouldRefresh = true;
+          break;
+        }
+      }
+      if (shouldRefresh) break;
+    }
+    if (shouldRefresh) scheduleRefresh();
   });
 
   observer.observe(document.documentElement, {
@@ -248,6 +286,10 @@
     localizeDeleteModalParagraph,
     refresh,
     dispose() {
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       observer.disconnect();
       for (const paragraph of [...originals.keys()]) {
         restoreParagraph(paragraph);

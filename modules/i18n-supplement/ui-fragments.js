@@ -4,8 +4,16 @@
   const slot = '__agUserUiFragmentsLocalization';
   window[slot]?.dispose();
 
-  const EXCLUDED_SELECTOR = 'pre, code, .monaco-editor, [data-markdown-root], textarea, input, [contenteditable="true"]';
+  const EXCLUDED_SELECTOR = 'pre, code, .monaco-editor, [data-markdown-root], [data-testid="user-message-content"], .prose, .markdown, textarea, input, [contenteditable="true"]';
   const DETAIL_EXCLUDED_SELECTOR = '[data-testid="conversation-view"], pre, code, .monaco-editor, textarea, input, [contenteditable="true"]';
+  const CONV_STATUS_RULES = [
+    [/^Asking\s+(\d+)\s+(?:questions?|个问题)$/i, (m) => '正在提问（' + m[1] + ' 项）'],
+    [/^(\d+)\s+questions?$/i, (m) => m[1] + ' 个问题'],
+    [/^Preparing\s+tool\s+calls?\s*\((\d+)\)$/i, (m) => '正在准备工具调用（' + m[1] + '）'],
+    [/^Preparing\s+tool\s+calls?$/i, () => '正在准备工具调用'],
+    [/^Skipped\s+killing\s+(.+)$/i, (m) => '已跳过终止 ' + m[1]],
+    [/^(.+?)\s+finished$/i, (m) => m[1] + ' 已完成'],
+  ];
   const CONTAINER_SELECTOR = 'p, div, span, li, button, a, label';
   const DETAIL_HEADING_SELECTOR = 'h1, h2, h3, h4, th';
   const ATTR_SELECTOR = '[aria-label], [title]';
@@ -62,16 +70,30 @@
     [/^Remove context from\s+(.+)$/i, (_, v) => '从 ' + v + ' 移除上下文'],
     [/^Label for\s+(.+)$/i, (_, v) => v + ' 的标签'],
     [/^Question\s+(\d+)$/i, (_, n) => '问题 ' + n],
+    [/^Plan,\s*(\d+)\s+of\s+(\d+)\s+steps?\s+done$/i, (_, d, t) => '计划，已完成 ' + d + '/' + t + ' 步'],
+    [/^Select model,\s*current:\s*(.+)$/i, (_, v) => '选择模型，当前：' + v],
+    [/^Change\s+(.+?)\s+model,\s*currently\s+(.+)$/i, (_, mode, model) => '切换 ' + mode + ' 模型，当前：' + model],
+    [/^Select workspace,\s*current:\s*(.+)$/i, (_, v) => '选择工作区，当前：' + v],
+    [/^Change permissions on\s+(.+)$/i, (_, v) => '更改 ' + v + ' 上的权限'],
   ];
 
   const trackedContainers = new Map(); // container -> [{ node, source, output }]
   const trackedAttrs = new Map(); // el -> { [attrName]: { source, output } }
+  const dirtyRoots = new Set();
+  const dirtyAttrTargets = new Set();
+  let fullScanPending = false;
   let isApplying = false;
   let rafId = null;
   let timerId = null;
 
   function isExcluded(el) {
-    return Boolean(el && typeof el.closest === 'function' && el.closest(EXCLUDED_SELECTOR));
+    if (!el || typeof el.closest !== 'function') return false;
+    if (el.closest(EXCLUDED_SELECTOR)) return true;
+    const conv = el.closest('[data-testid="conversation-view"]');
+    if (conv && !el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="alert"], [role="status"], [data-testid="chat-composer-error"], [data-testid="agent-input-box"], [data-testid="ephemeral-tool-status"], [data-testid="automation-model-unavailable"]')) {
+      return true;
+    }
+    return false;
   }
 
   function getParts(container) {
@@ -134,7 +156,7 @@
     // 1. Generic delete confirmation: "Are you sure you want to delete " + <expr> + "? This action cannot be undone."
     if (
       parts.length >= 2 &&
-      /^(?:Are you sure you want to delete(?:\s+the)?|确定要删除)$/i.test(first) &&
+      /^Are you sure you want to delete(?:\s+the)?$/i.test(first) &&
       /^\?\s*This action cannot be undone\.?$/i.test(last)
     ) {
       planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: '确定要删除 ' });
@@ -548,6 +570,70 @@
         });
         return true;
       }
+
+      const dynamicRules = [
+        [/^Model unavailable,\s*retrying in\s+(\d+)s\s*\(attempt\s+(\d+)\/(\d+)\)\.?$/i, (m) => '模型暂不可用，将在 ' + m[1] + ' 秒后重试（第 ' + m[2] + '/' + m[3] + ' 次）'],
+        [/^Model unavailable,\s*retrying\s*\(attempt\s+(\d+)\/(\d+)\)\.?$/i, (m) => '模型暂不可用，正在重试（第 ' + m[1] + '/' + m[2] + ' 次）'],
+        [/^Model unavailable,\s*retrying in\s+(\d+)s\.?$/i, (m) => '模型暂不可用，将在 ' + m[1] + ' 秒后重试'],
+        [/^(.+?)\s+\(unavailable\)$/i, (m) => m[1] + '（不可用）'],
+        [/^(.+?)\s+is no longer available\.\s*Runs use\s+(.+?)\s+instead\.?$/i, (m) => m[1] + ' 已不再可用，后续运行将改用 ' + m[2] + '。'],
+        [/^(.+?)\s+is no longer available\.\s*Runs will fail until you pick another model\.?$/i, (m) => m[1] + ' 已不再可用，请选择其他模型后再继续运行。'],
+        [/^Your quota for\s+(.+?)\s+has been reached\.\s*Switch to another available model to continue\.?$/i, (m) => '你的 ' + m[1] + ' 配额已用尽，请切换至其他可用模型继续。'],
+        [/^Your quota for\s+(.+?)\s+has been reached\.?$/i, (m) => '你的 ' + m[1] + ' 配额已用尽。'],
+        [/^Out of quota\s*·\s*resets in\s+(.+?)\.?$/i, (m) => '配额已用尽 · 将于 ' + m[1] + ' 后重置'],
+        [/^Your plan['\u2019]s baseline quota will refresh on\s+(.+?)\.?$/i, (m) => '你的套餐基础配额将于 ' + m[1] + ' 刷新。'],
+        [/^You need at least\s+(\d+)\s+AI Credits to send messages\.\s*To continue using\s+(.+?)\s+now,\s*purchase more AI Credits\.?$/i, (m) => '发送消息至少需要 ' + m[1] + ' AI 点数。如需立即继续使用 ' + m[2] + '，请购买更多 AI 点数。'],
+        [/^You need more AI Credits to send messages\.\s*To continue using\s+(.+?)\s+now,\s*purchase more AI Credits\.?$/i, (m) => '需要更多 AI 点数才能发送消息。如需立即继续使用 ' + m[1] + '，请购买更多 AI 点数。'],
+        [/^Models for\s+(.+?)$/i, (m) => m[1] + ' 可用模型'],
+        [/^Choose model for\s+(.+?)$/i, (m) => '为 ' + m[1] + ' 选择模型'],
+        [/^Thinking effort for\s+(.+?)$/i, (m) => m[1] + ' 思考深度'],
+        [/^Updated\s+(\d+)\s+plugins?$/i, (m) => '已更新 ' + m[1] + ' 个插件'],
+        [/^Allow for\s+(\d+)\s+minutes?$/i, (m) => '允许 ' + m[1] + ' 分钟'],
+        [/^Live preview unavailable\s*·\s*(.+)$/i, (m) => '实时预览不可用 · ' + m[1]],
+        [/^Preview unavailable\s*[—–-]\s*(.+)$/i, (m) => '预览不可用 — ' + m[1]],
+        [/^Plugin:\s*(.+)$/i, (m) => '插件：' + m[1]],
+        [/^Subagent:\s*(.+)$/i, (m) => '子 Agent：' + m[1]],
+        [/^Marketplace:\s*(.+)$/i, (m) => '插件市场：' + m[1]],
+        [/^Environment:\s*(.+)$/i, (m) => '环境：' + m[1]],
+        [/^Synced\s+(.+)$/i, (m) => '同步于 ' + m[1]],
+        [/^Import from\s+(.+)$/i, (m) => '从 ' + m[1] + ' 导入'],
+        [/^Authorize in\s+(.+)$/i, (m) => '在 ' + m[1] + ' 中授权'],
+        [/^Playback speed\s+(.+)$/i, (m) => '播放速度 ' + m[1]],
+        [/^(Plugins|Rules|Skills|Subagents|Prompts|Commands|MCP servers|Chat sessions|Tools & setup)\s*\((\d+)\)$/i, (m) => {
+          const map = {
+            plugins: '插件',
+            rules: '规则',
+            skills: '技能',
+            subagents: '子 Agent',
+            prompts: '提示词',
+            commands: '命令',
+            'mcp servers': 'MCP 服务器',
+            'chat sessions': '对话记录',
+            'tools & setup': '工具与配置',
+          };
+          return (map[m[1].toLowerCase()] || m[1]) + ' (' + m[2] + ')';
+        }],
+        [/^Imported\s+(\d+)\s+items?\.?$/i, (m) => '已导入 ' + m[1] + ' 项。'],
+        [/^Stop all\s+(\d+)\s+items?$/i, (m) => '全部停止（' + m[1] + ' 项）'],
+        [/^You have used some of your 5-hour limit,\s*it will fully refresh in\s+(.+?)\.?$/i, (m) => '你已使用部分 5 小时限额，将在 ' + m[1] + ' 后完全刷新。'],
+        [/^You have used some of your weekly limit,\s*it will fully refresh in\s+(.+?)\.?$/i, (m) => '你已使用部分每周限额，将在 ' + m[1] + ' 后完全刷新。'],
+        [/^You have hit your 5-hour limit,\s*it will refresh in\s+(.+?)\.\s*If on a supported paid plan,\s*you can use AI credits in the interim\.?$/i, (m) => '你已达到 5 小时限额，将在 ' + m[1] + ' 后刷新。若使用支持的付费套餐，期间可消耗 AI 点数继续。'],
+        [/^You have hit your weekly limit,\s*it refreshes in\s+(.+?)\.\s*If on a supported paid plan,\s*you can use AI credits in the interim or upgrade to a higher tier\.?$/i, (m) => '你已达到每周限额，将在 ' + m[1] + ' 后刷新。若使用支持的付费套餐，期间可使用 AI 点数或升级更高档位。'],
+        [/^You have hit your 5-hour limit,\s*so the weekly limit does not currently apply\.\s*Your 5-hour limit will refresh in\s+(.+?)\.?$/i, (m) => '你已达到 5 小时限额（当前暂不受每周限额影响），5 小时限额将在 ' + m[1] + ' 后刷新。'],
+        [/^You have hit your weekly limit,\s*the 5-hour limit does not currently apply\.\s*Your weekly limit will fully refresh in\s+(.+?)\.?$/i, (m) => '你已达到每周限额（当前暂不受 5 小时限额影响），每周限额将在 ' + m[1] + ' 后完全刷新。'],
+        [/^Your daily limit refreshes in\s+(.+?)\.?$/i, (m) => '你的每日限额将在 ' + m[1] + ' 后刷新。'],
+      ];
+      for (const [re, fmt] of dynamicRules) {
+        const mDyn = first.match(re);
+        if (mDyn) {
+          planned.set(parts[0].node, {
+            node: parts[0].node,
+            source: parts[0].source,
+            output: fmt(mDyn),
+          });
+          return true;
+        }
+      }
     }
 
     return false;
@@ -669,8 +755,28 @@
     return false;
   }
 
+  function isConvStatusExcluded(el) {
+    if (!el || typeof el.closest !== 'function') return true;
+    return Boolean(el.closest(EXCLUDED_SELECTOR));
+  }
+
+  function localizeConvStatus(container, parts, planned) {
+    if (parts.length !== 1 || !container.matches?.('div, span, p, button')) return false;
+    const text = parts[0].source.trim();
+    if (!text || text.length > 80 || /[\r\n]/.test(text)) return false;
+    for (const [re, fmt] of CONV_STATUS_RULES) {
+      const m = text.match(re);
+      if (m) {
+        planned.set(parts[0].node, { node: parts[0].node, source: parts[0].source, output: fmt(m) });
+        return true;
+      }
+    }
+    return false;
+  }
+
   function localizeContainer(container, isZh) {
-    if (!container || isExcluded(container)) return false;
+    if (!container || isConvStatusExcluded(container)) return false;
+    const inExcludedConv = isExcluded(container);
     if (!isZh) {
       restoreContainer(container);
       return false;
@@ -678,6 +784,10 @@
     const parts = getParts(container);
     if (parts.length === 0) return false;
     const planned = new Map();
+    if (inExcludedConv) {
+      localizeConvStatus(container, parts, planned);
+      return applyPlanned(container, planned);
+    }
     if (!planSentenceRules(container, parts, planned)) {
       planInlineCounterRules(container, parts, planned);
     }
@@ -723,7 +833,27 @@
     return applyPlanned(el, planned);
   }
 
-  function refresh() {
+  function scanSubtree(root) {
+    if (!root || root.nodeType !== Node.ELEMENT_NODE || !root.isConnected) return;
+    if (root.matches?.(CONTAINER_SELECTOR)) localizeContainer(root, true);
+    root.querySelectorAll?.(CONTAINER_SELECTOR).forEach((el) => {
+      localizeContainer(el, true);
+    });
+    if (root.matches?.(DETAIL_HEADING_SELECTOR)) localizePluginDetailHeading(root);
+    root.querySelectorAll?.(DETAIL_HEADING_SELECTOR).forEach((el) => {
+      localizePluginDetailHeading(el);
+    });
+    if (root.matches?.(ATTR_SELECTOR)) {
+      localizeAttr(root, 'aria-label', true);
+      localizeAttr(root, 'title', true);
+    }
+    root.querySelectorAll?.(ATTR_SELECTOR).forEach((el) => {
+      localizeAttr(el, 'aria-label', true);
+      localizeAttr(el, 'title', true);
+    });
+  }
+
+  function refresh(forceFull = true) {
     if (isApplying) return;
     isApplying = true;
     try {
@@ -736,20 +866,56 @@
       const language = document.documentElement.getAttribute('data-ag-lang');
       const isZh = Boolean(language && language !== 'en');
       if (!isZh) {
+        dirtyRoots.clear();
+        dirtyAttrTargets.clear();
+        fullScanPending = false;
         restoreAll();
         return;
       }
-      document.querySelectorAll(CONTAINER_SELECTOR).forEach((el) => {
-        localizeContainer(el, true);
-      });
-      document.querySelectorAll(DETAIL_HEADING_SELECTOR).forEach((el) => {
-        localizePluginDetailHeading(el);
-      });
-      document.querySelectorAll(ATTR_SELECTOR).forEach((el) => {
-        localizeAttr(el, 'aria-label', true);
-        localizeAttr(el, 'title', true);
-      });
+      if (forceFull || fullScanPending) {
+        dirtyRoots.clear();
+        dirtyAttrTargets.clear();
+        fullScanPending = false;
+        document.querySelectorAll(CONTAINER_SELECTOR).forEach((el) => {
+          localizeContainer(el, true);
+        });
+        document.querySelectorAll(DETAIL_HEADING_SELECTOR).forEach((el) => {
+          localizePluginDetailHeading(el);
+        });
+        document.querySelectorAll(ATTR_SELECTOR).forEach((el) => {
+          localizeAttr(el, 'aria-label', true);
+          localizeAttr(el, 'title', true);
+        });
+        return;
+      }
+
+      if (dirtyRoots.size > 0) {
+        const roots = [...dirtyRoots];
+        const rootSet = new Set(roots);
+        dirtyRoots.clear();
+        for (const root of roots) {
+          if (!root.isConnected) continue;
+          let covered = false;
+          for (let p = root.parentElement; p; p = p.parentElement) {
+            if (rootSet.has(p)) {
+              covered = true;
+              break;
+            }
+          }
+          if (!covered) scanSubtree(root);
+        }
+      }
+      if (dirtyAttrTargets.size > 0) {
+        const attrTargets = [...dirtyAttrTargets];
+        dirtyAttrTargets.clear();
+        for (const el of attrTargets) {
+          if (!el.isConnected || isExcluded(el)) continue;
+          localizeAttr(el, 'aria-label', true);
+          localizeAttr(el, 'title', true);
+        }
+      }
     } finally {
+      if (typeof observer?.takeRecords === 'function') observer.takeRecords();
       isApplying = false;
     }
   }
@@ -759,24 +925,54 @@
     if (typeof requestAnimationFrame === 'function') {
       rafId = requestAnimationFrame(() => {
         rafId = null;
-        refresh();
+        refresh(false);
       });
     } else {
       timerId = setTimeout(() => {
         timerId = null;
-        refresh();
+        refresh(false);
       }, 0);
     }
   }
 
   const observer = new MutationObserver((records) => {
     if (isApplying) return;
-    const relevant = records.some(({ target, type }) => {
-      if (type === 'attributes') return true;
-      const el = target.nodeType === Node.TEXT_NODE ? target.parentElement : target;
-      return !isExcluded(el);
-    });
-    if (relevant) scheduleRefresh();
+    let hasWork = false;
+    for (let i = 0; i < records.length; i++) {
+      const rec = records[i];
+      if (rec.type === 'attributes') {
+        if (rec.attributeName === 'data-ag-lang') {
+          fullScanPending = true;
+          hasWork = true;
+          break;
+        }
+        const t = rec.target;
+        if (t && t.nodeType === Node.ELEMENT_NODE && !isExcluded(t)) {
+          dirtyAttrTargets.add(t);
+          hasWork = true;
+        }
+        continue;
+      }
+      const base = rec.target?.nodeType === Node.TEXT_NODE ? rec.target.parentElement : rec.target;
+      if (base && base.nodeType === Node.ELEMENT_NODE && !isConvStatusExcluded(base)) {
+        if (rec.type === 'characterData') {
+          dirtyRoots.add(base);
+          hasWork = true;
+        } else {
+          for (let j = 0; j < rec.addedNodes.length; j++) {
+            const n = rec.addedNodes[j];
+            if (n.nodeType === Node.ELEMENT_NODE && !isConvStatusExcluded(n)) {
+              dirtyRoots.add(n);
+              hasWork = true;
+            } else if (n.nodeType === Node.TEXT_NODE) {
+              dirtyRoots.add(base);
+              hasWork = true;
+            }
+          }
+        }
+      }
+    }
+    if (hasWork) scheduleRefresh();
   });
 
   observer.observe(document.documentElement, {

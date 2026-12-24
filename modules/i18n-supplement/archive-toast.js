@@ -57,14 +57,40 @@
     document.querySelectorAll(selector).forEach(updateToast);
   }
   const observer = new MutationObserver(records => {
-    if (records.some(({ target, type, addedNodes, removedNodes }) =>
-      type === 'attributes' ||
-      (target.nodeType === Node.TEXT_NODE ? target.parentElement : target)?.closest(selector) ||
-      [...addedNodes, ...removedNodes].some(node => node.nodeType === Node.ELEMENT_NODE &&
-        (node.matches(selector) || node.querySelector(selector))))) refresh();
+    let shouldRefresh = false;
+    for (let i = 0; i < records.length; i++) {
+      const { target, type, addedNodes, removedNodes } = records[i];
+      if (type === 'attributes') {
+        shouldRefresh = true;
+        break;
+      }
+      const base = target?.nodeType === Node.TEXT_NODE ? target.parentElement : target;
+      if (base?.closest?.(selector)) {
+        shouldRefresh = true;
+        break;
+      }
+      if (base?.closest?.('[data-testid="conversation-view"], [data-markdown-root]')) continue;
+      for (let j = 0; j < addedNodes.length; j++) {
+        const node = addedNodes[j];
+        if (node.nodeType === Node.ELEMENT_NODE && (node.matches?.(selector) || node.querySelector?.(selector))) {
+          shouldRefresh = true;
+          break;
+        }
+      }
+      if (shouldRefresh) break;
+      for (let j = 0; j < removedNodes.length; j++) {
+        const node = removedNodes[j];
+        if (node.nodeType === Node.ELEMENT_NODE && (node.matches?.(selector) || node.querySelector?.(selector))) {
+          shouldRefresh = true;
+          break;
+        }
+      }
+      if (shouldRefresh) break;
+    }
+    if (shouldRefresh) refresh();
   });
   observer.observe(document.documentElement, {
-    attributes: true, attributeFilter: ['data-ag-lang'], childList: true, subtree: true,
+    attributes: true, attributeFilter: ['data-ag-lang'], childList: true, subtree: true, characterData: true,
   });
   window[slot] = {
     dispose() {

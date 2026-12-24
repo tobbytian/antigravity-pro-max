@@ -11,7 +11,7 @@
 
   const VIEW_SELECTOR = '[data-testid="conversation-view"], [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
   const COMPOSER_SELECTOR = '[data-testid="agent-input-box"], .surface-composer, [id="antigravity.agentSidePanelInputBox"]';
-  const THINKING_SELECTOR = '[data-testid="thinking-block"]';
+  const THINKING_SELECTOR = '[data-testid="thinking-block"], [data-testid="thinking-collapsible-trigger"]';
   const TABLE_SELECTOR = '[data-markdown-root] table, .prose table, .markdown table, [data-testid="conversation-view"] table';
   const FILE_CELL_SELECTOR = '[data-markdown-root] td, .prose td, .markdown td, [data-testid="conversation-view"] table td';
   const EXCLUDED_CELL_ANCESTOR = '[role="dialog"], #ag-token-analytics-panel, [data-ag-token-ui]';
@@ -108,16 +108,26 @@
       setDragActive(false);
     };
 
+    const onEscapeReset = (e) => {
+      if (e?.key === 'Escape' && dragDepth > 0) onDragReset();
+    };
+
     composer.addEventListener('dragenter', onDragEnter, { passive: true });
     composer.addEventListener('dragleave', onDragLeave, { passive: true });
     composer.addEventListener('drop', onDragReset, { passive: true });
     composer.addEventListener('dragend', onDragReset, { passive: true });
+    window.addEventListener?.('blur', onDragReset);
+    window.addEventListener?.('drop', onDragReset, true);
+    window.addEventListener?.('keydown', onEscapeReset, true);
 
     composerCleanups.set(composer, () => {
       composer.removeEventListener('dragenter', onDragEnter);
       composer.removeEventListener('dragleave', onDragLeave);
       composer.removeEventListener('drop', onDragReset);
       composer.removeEventListener('dragend', onDragReset);
+      window.removeEventListener?.('blur', onDragReset);
+      window.removeEventListener?.('drop', onDragReset, true);
+      window.removeEventListener?.('keydown', onEscapeReset, true);
       setDragActive(false);
     });
   }
@@ -140,6 +150,9 @@
 
   function findThinkingToggle(block) {
     if (!block) return null;
+    if (block.matches?.('button[data-testid="thinking-collapsible-trigger"], button[aria-expanded]') && isVisible(block)) {
+      return block;
+    }
     const expandedBtn = block.querySelector('button[aria-expanded]');
     if (expandedBtn && isVisible(expandedBtn)) return expandedBtn;
     const anyBtn = block.querySelector('button');
@@ -209,7 +222,13 @@
       view.querySelectorAll(THINKING_SELECTOR).forEach((block) => {
         if (!isVisible(block)) return;
         const toggle = findThinkingToggle(block);
-        if (!toggle || toggle.getAttribute('aria-expanded') !== 'false') return;
+        if (!toggle) return;
+        if (toggle.getAttribute('aria-expanded') !== 'false') {
+          if (!observedTiming.has(block)) {
+            observedTiming.set(block, { startAt: Date.now(), endAt: NaN });
+          }
+          return;
+        }
 
         let badge = thinkingBadges.get(block);
         let durationMs;
@@ -341,13 +360,23 @@
     }
   }
 
+  const cellSigCache = new WeakMap();
+  const dirtyResizeCells = new Set();
+  let cellResizeRaf = 0;
+
   function polishFileListCell(td) {
     if (!td || !td.isConnected) return false;
     if (td.closest?.(EXCLUDED_CELL_ANCESTOR)) return false;
+    const width = Number(td.clientWidth) || 0;
+    const textSig = `${width}|${td.childNodes?.length || 0}|${td.textContent || ''}`;
+    if (cellSigCache.get(td) === textSig) return true;
 
     const textEntries = [];
     collectVisibleTextNodes(td, null, textEntries);
-    if (textEntries.length === 0) return false;
+    if (textEntries.length === 0) {
+      cellSigCache.set(td, textSig);
+      return false;
+    }
 
     const tokens = [];
     let lastItemEl = null;
@@ -400,7 +429,10 @@
       }
     }
 
-    if (pairs.length === 0) return false;
+    if (pairs.length === 0) {
+      cellSigCache.set(td, textSig);
+      return false;
+    }
 
     for (const pair of pairs) {
       if (!origSepMap.has(pair.node)) origSepMap.set(pair.node, pair.orig);
@@ -408,6 +440,7 @@
       if (pair.node.nodeValue !== pair.orig) pair.node.nodeValue = pair.orig;
     }
 
+    const pendingWrites = [];
     for (const pair of pairs) {
       const prevRects = getEntryRects(pair.prev);
       if (prevRects.length === 0) continue;
@@ -417,11 +450,7 @@
         const nextRects = getEntryRects(pair.next);
         if (nextRects.length === 0) continue;
         if (Math.abs(nextRects[0].top - prevLast.top) >= 6) {
-          pair.node.nodeValue = ' ';
-          const afterRects = getEntryRects(pair.next);
-          if (afterRects.length > 0 && Math.abs(afterRects[0].top - prevLast.top) < 6) {
-            pair.node.nodeValue = pair.orig;
-          }
+          pendingWrites.push({ pair, nextVal: ' ', prevLast });
         }
       } else {
         const m = pair.match;
@@ -430,16 +459,43 @@
         const tokenRect = getTextRangeRect(pair.node, tokenStart, tokenEnd);
         if (!tokenRect) continue;
         if (Math.abs(tokenRect.top - prevLast.top) >= 6) {
-          const hiddenVal = ' ' + m[4] + m[5];
-          pair.node.nodeValue = hiddenVal;
-          const afterRect = getTextRangeRect(pair.node, 1, 1 + m[4].length);
-          if (afterRect && Math.abs(afterRect.top - prevLast.top) < 6) {
-            pair.node.nodeValue = pair.orig;
-          }
+          pendingWrites.push({ pair, nextVal: ' ' + m[4] + m[5], prevLast });
         }
       }
     }
+
+    for (const item of pendingWrites) {
+      item.pair.node.nodeValue = item.nextVal;
+    }
+    for (const item of pendingWrites) {
+      const { pair, prevLast } = item;
+      if (pair.kind === 'pure') {
+        const afterRects = getEntryRects(pair.next);
+        if (afterRects.length > 0 && Math.abs(afterRects[0].top - prevLast.top) < 6) {
+          pair.node.nodeValue = pair.orig;
+        }
+      } else {
+        const m = pair.match;
+        const afterRect = getTextRangeRect(pair.node, 1, 1 + m[4].length);
+        if (afterRect && Math.abs(afterRect.top - prevLast.top) < 6) {
+          pair.node.nodeValue = pair.orig;
+        }
+      }
+    }
+    cellSigCache.set(td, `${width}|${td.childNodes?.length || 0}|${td.textContent || ''}`);
     return true;
+  }
+
+  function flushDirtyResizeCells() {
+    cellResizeRaf = 0;
+    for (const td of dirtyResizeCells) {
+      if (!td.isConnected) continue;
+      const width = td.clientWidth;
+      if (cellWidths.get(td) === width) continue;
+      cellWidths.set(td, width);
+      polishFileListCell(td);
+    }
+    dirtyResizeCells.clear();
   }
 
   const cellResizeObserver = typeof window.ResizeObserver === 'function'
@@ -447,10 +503,12 @@
         for (const entry of entries) {
           const td = entry.target;
           if (!td || !td.isConnected) continue;
-          const width = td.clientWidth;
-          if (cellWidths.get(td) === width) continue;
-          cellWidths.set(td, width);
-          polishFileListCell(td);
+          dirtyResizeCells.add(td);
+        }
+        if (typeof window.requestAnimationFrame === 'function') {
+          if (!cellResizeRaf) cellResizeRaf = window.requestAnimationFrame(flushDirtyResizeCells);
+        } else {
+          flushDirtyResizeCells();
         }
       })
     : null;
@@ -512,8 +570,25 @@
     return false;
   }
 
+  let thinkingSyncRaf = 0;
+  function scheduleThinkingSyncImmediate() {
+    if (document.hidden) return;
+    if (typeof window.requestAnimationFrame === 'function') {
+      if (thinkingSyncRaf) return;
+      thinkingSyncRaf = window.requestAnimationFrame(() => {
+        thinkingSyncRaf = 0;
+        if (!document.hidden) syncThinkingBlocks();
+      });
+    } else {
+      syncThinkingBlocks();
+    }
+  }
+
   const observer = new MutationObserver((records) => {
     if (document.hidden) return;
+    if (records.some((r) => r.type === 'attributes' && r.attributeName === 'aria-expanded' && r.target?.closest?.(THINKING_SELECTOR))) {
+      scheduleThinkingSyncImmediate();
+    }
     if (!scanTimer && records.some(isRelevantMutation)) schedule();
   });
 
@@ -535,6 +610,15 @@
     document.removeEventListener('visibilitychange', schedule);
     if (scanTimer) window.clearTimeout(scanTimer);
     scanTimer = 0;
+    if (cellResizeRaf && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(cellResizeRaf);
+      cellResizeRaf = 0;
+    }
+    if (thinkingSyncRaf && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(thinkingSyncRaf);
+      thinkingSyncRaf = 0;
+    }
+    dirtyResizeCells.clear();
     for (const teardown of composerCleanups.values()) {
       try { teardown(); } catch {}
     }

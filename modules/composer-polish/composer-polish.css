@@ -2,11 +2,25 @@
 /* Claude Design System (CDS) Composer, Thinking Duration & Pill Polish */
 
 /* Drag-and-drop physical glow ring on native composer */
+.surface-composer,
+.surface-composer > .surface-composer-card,
+[id="antigravity.agentSidePanelInputBox"] .surface-composer-card {
+  transition: box-shadow var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1));
+}
+
+body [data-testid="agent-input-box"] [data-cds-drag-active="true"],
+body .surface-composer[data-cds-drag-active="true"],
+body .surface-composer > .surface-composer-card[data-cds-drag-active="true"],
+body [id="antigravity.agentSidePanelInputBox"] .surface-composer-card[data-cds-drag-active="true"],
 [data-cds-drag-active="true"] {
   box-shadow:
     inset 0 0 0 2px var(--cds-clay, #d97757),
     inset 0 0 24px color-mix(in srgb, var(--cds-clay, #d97757) 22%, transparent) !important;
-  transition: box-shadow var(--cds-dur-snap, 120ms) var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1));
+}
+
+@keyframes cds-thinking-badge-in {
+  from { opacity: 0; transform: translate3d(-2px, 0, 0); }
+  to { opacity: 0.74; transform: translate3d(0, 0, 0); }
 }
 
 /* Subtle elapsed thinking duration badge on native collapsed thinking blocks */
@@ -23,6 +37,7 @@
   white-space: nowrap;
   user-select: none;
   pointer-events: none;
+  animation: cds-thinking-badge-in 140ms var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1));
 }
 
 /* Polish native queued message strip */
@@ -41,11 +56,15 @@
 [data-testid="agent-input-box"] button[aria-haspopup="listbox"],
 [data-testid="agent-input-box"] button[aria-haspopup="menu"],
 [data-testid="agent-input-box"] [data-testid="model-selector"],
+[data-testid="agent-input-box"] [data-testid="model-selector-trigger"],
 [data-testid="agent-input-box"] [data-testid="mode-selector"],
+[data-testid="agent-input-box"] [data-testid="permissions-selector-trigger"],
 .surface-composer button[aria-haspopup="listbox"],
 .surface-composer button[aria-haspopup="menu"],
 .surface-composer [data-testid="model-selector"],
-.surface-composer [data-testid="mode-selector"] {
+.surface-composer [data-testid="model-selector-trigger"],
+.surface-composer [data-testid="mode-selector"],
+.surface-composer [data-testid="permissions-selector-trigger"] {
   border-radius: 9999px;
   border: 1px solid color-mix(in srgb, var(--border, rgba(128, 128, 128, 0.22)) 75%, transparent);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
@@ -60,11 +79,15 @@
 [data-testid="agent-input-box"] button[aria-haspopup="listbox"]:hover,
 [data-testid="agent-input-box"] button[aria-haspopup="menu"]:hover,
 [data-testid="agent-input-box"] [data-testid="model-selector"]:hover,
+[data-testid="agent-input-box"] [data-testid="model-selector-trigger"]:hover,
 [data-testid="agent-input-box"] [data-testid="mode-selector"]:hover,
+[data-testid="agent-input-box"] [data-testid="permissions-selector-trigger"]:hover,
 .surface-composer button[aria-haspopup="listbox"]:hover,
 .surface-composer button[aria-haspopup="menu"]:hover,
 .surface-composer [data-testid="model-selector"]:hover,
-.surface-composer [data-testid="mode-selector"]:hover {
+.surface-composer [data-testid="model-selector-trigger"]:hover,
+.surface-composer [data-testid="mode-selector"]:hover,
+.surface-composer [data-testid="permissions-selector-trigger"]:hover {
   opacity: 1;
   border-color: var(--border, rgba(128, 128, 128, 0.3));
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
@@ -78,11 +101,15 @@
   [data-testid="agent-input-box"] button[aria-haspopup="listbox"],
   [data-testid="agent-input-box"] button[aria-haspopup="menu"],
   [data-testid="agent-input-box"] [data-testid="model-selector"],
+  [data-testid="agent-input-box"] [data-testid="model-selector-trigger"],
   [data-testid="agent-input-box"] [data-testid="mode-selector"],
+  [data-testid="agent-input-box"] [data-testid="permissions-selector-trigger"],
   .surface-composer button[aria-haspopup="listbox"],
   .surface-composer button[aria-haspopup="menu"],
   .surface-composer [data-testid="model-selector"],
-  .surface-composer [data-testid="mode-selector"] {
+  .surface-composer [data-testid="model-selector-trigger"],
+  .surface-composer [data-testid="mode-selector"],
+  .surface-composer [data-testid="permissions-selector-trigger"] {
     transition-duration: 0.01ms !important;
   }
 }

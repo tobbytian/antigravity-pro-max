@@ -742,10 +742,15 @@ html[data-ag-preset="apple"]:not([data-ag-theme-mode="dark"]) body:not(.dark) #a
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+  transform: translateY(4px) scale(0.985);
+  transition: opacity 140ms ease, transform 160ms cubic-bezier(.165, .84, .44, 1);
   -webkit-font-smoothing: antialiased;
 }
 
-#ag-quota-tooltip[data-open="1"],
+#ag-quota-tooltip[data-open="1"] {
+  display: block;
+}
+
 #ag-quota-tooltip[data-open="1"][data-visible="1"] {
   display: block !important;
   opacity: 1 !important;

@@ -25,12 +25,12 @@
 }
 
 @keyframes cds-micro-roll-out-a {
-  0% { opacity: 0.9; transform: translate3d(0, 0, 0); }
+  0% { opacity: 0.72; transform: translate3d(0, 0, 0); }
   to { opacity: 0; transform: translate3d(0, -65%, 0); }
 }
 
 @keyframes cds-micro-roll-out-b {
-  0% { opacity: 0.9; transform: translate3d(0, 0, 0); }
+  0% { opacity: 0.72; transform: translate3d(0, 0, 0); }
   to { opacity: 0; transform: translate3d(0, -65%, 0); }
 }
 
@@ -84,7 +84,7 @@ html[data-ag-micro-caption-roll="1"] .ag-turn-activity-caption.cds-micro-roll-b:
   animation: cds-micro-roll-out-b 200ms var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1)) forwards;
 }
 
-/* 2. Physical spring press feedback (scoped & GPU-composited scale) */
+/* 2. Physical spring press feedback (scoped & GPU-composited scale, preserving native transform/shadow transitions) */
 html[data-ag-micro-btn-spring="1"] :is(
   [data-testid="agent-input-box"] button,
   .surface-composer button,
@@ -93,10 +93,12 @@ html[data-ag-micro-btn-spring="1"] :is(
   [data-cds-action-row="1"] button
 ) {
   transition:
-    scale 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    scale 260ms var(--cds-btn-spring, cubic-bezier(0.34, 1.56, 0.64, 1)),
+    transform 140ms ease,
+    box-shadow 140ms ease,
     background-color 120ms ease,
     border-color 120ms ease,
-    opacity 120ms ease,
+    opacity 140ms ease,
     color 120ms ease;
 }
 
@@ -108,7 +110,14 @@ html[data-ag-micro-btn-spring="1"] :is(
   [data-cds-action-row="1"] button
 ):active:not(:disabled) {
   scale: 0.965;
-  transition: scale 65ms ease-out;
+  transition:
+    scale 65ms ease-out,
+    transform 140ms ease,
+    box-shadow 140ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    opacity 140ms ease,
+    color 120ms ease;
 }
 
 /* 3. User message bubble settle entrance (runs after chat scroll-up lands) */
@@ -147,7 +156,7 @@ html[data-ag-micro-user-enter="1"] [data-cds-um-enter="1"] {
 @keyframes cds-micro-step-enter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 6px, 0);
+    transform: translate3d(0, -3px, 0);
   }
   to {
     opacity: 1;
@@ -165,7 +174,7 @@ html[data-ag-micro-chip-enter="1"] .ag-turn-activity-thumbs > :nth-child(3) { an
 html[data-ag-micro-chip-enter="1"] .ag-turn-activity-thumbs > :nth-child(4) { animation-delay: 90ms; }
 
 html[data-ag-micro-chip-enter="1"] [data-ag-turn-activity-row] {
-  animation: cds-micro-step-enter 220ms var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1)) backwards;
+  animation: cds-micro-step-enter 190ms var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1)) backwards;
 }
 
 html[data-ag-micro-chip-enter="1"] [data-ag-turn-activity-row]:nth-child(2) { animation-delay: 25ms; }
@@ -173,6 +182,7 @@ html[data-ag-micro-chip-enter="1"] [data-ag-turn-activity-row]:nth-child(3) { an
 html[data-ag-micro-chip-enter="1"] [data-ag-turn-activity-row]:nth-child(4) { animation-delay: 75ms; }
 html[data-ag-micro-chip-enter="1"] [data-ag-turn-activity-row]:nth-child(5) { animation-delay: 100ms; }
 html[data-ag-micro-chip-enter="1"] [data-ag-turn-activity-row]:nth-child(6) { animation-delay: 125ms; }
+html[data-ag-micro-chip-enter="1"] [data-ag-turn-activity-row]:nth-child(n+7) { animation-delay: 140ms; }
 
 /* 5. Asymmetric message action bar reveal + copy resolve checkmark */
 html[data-ag-micro-action-reveal="1"] [data-cds-action-row="1"] {
@@ -258,8 +268,7 @@ html[data-ag-micro-hide-sidebar-time="1"] :is(
   display: none !important;
 }
 
-/* 7. Flush-left conversation rows and show-more buttons with project header icon (frame-0 CSS) */
-html[data-ag-micro-flush-sidebar="1"] [data-testid="conversation-list-sidebar"] :is(div, ul, section):has([data-testid="conversation-row-sidebar"]):not(:has(button[data-testid="project-header"])):not([data-testid="conversation-row-sidebar"]),
+/* 7. Flush-left conversation rows and show-more buttons with project header icon */
 html[data-ag-micro-flush-sidebar="1"] [data-cds-sidebar-flush="1"] {
   padding-left: 0 !important;
   margin-left: 0 !important;
@@ -267,7 +276,6 @@ html[data-ag-micro-flush-sidebar="1"] [data-cds-sidebar-flush="1"] {
 
 html[data-ag-micro-flush-sidebar="1"] [data-testid="conversation-row-sidebar"],
 html[data-ag-micro-flush-sidebar="1"] .agy-sidebar-row,
-html[data-ag-micro-flush-sidebar="1"] [data-testid="conversation-list-sidebar"] :is(div, ul, section):has([data-testid="conversation-row-sidebar"]):not(:has(button[data-testid="project-header"])) > button:not([data-testid="project-header"]),
 html[data-ag-micro-flush-sidebar="1"] [data-cds-sidebar-flush-row="1"] {
   margin-left: var(--cds-sidebar-row-ml, 0px) !important;
   padding-left: var(--cds-sidebar-row-pl, 8px) !important;

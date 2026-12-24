@@ -91,6 +91,10 @@
       window.clearTimeout(state.timer);
       state.timer = 0;
     }
+    if (state?.onEnd) {
+      el.removeEventListener?.('animationend', state.onEnd);
+      state.onEnd = null;
+    }
     el.classList?.remove('cds-micro-roll', 'cds-micro-roll-a', 'cds-micro-roll-b');
     el.removeAttribute?.('data-cds-roll-from');
   }
@@ -112,25 +116,45 @@
     prev.text = text;
     if (!oldText) return;
     if (prev.timer) window.clearTimeout(prev.timer);
+    if (prev.onEnd) {
+      el.removeEventListener?.('animationend', prev.onEnd);
+      prev.onEnd = null;
+    }
     prev.phase = !prev.phase;
     const activeCls = prev.phase ? 'cds-micro-roll-a' : 'cds-micro-roll-b';
     const inactiveCls = prev.phase ? 'cds-micro-roll-b' : 'cds-micro-roll-a';
     el.classList?.remove(inactiveCls);
     el.setAttribute('data-cds-roll-from', oldText);
     el.classList?.add('cds-micro-roll', activeCls);
-    prev.timer = window.setTimeout(() => {
-      prev.timer = 0;
+    const finishRoll = () => {
+      if (prev.timer) {
+        window.clearTimeout(prev.timer);
+        prev.timer = 0;
+      }
+      if (prev.onEnd) {
+        el.removeEventListener?.('animationend', prev.onEnd);
+        prev.onEnd = null;
+      }
       if (el.isConnected) {
         el.classList?.remove('cds-micro-roll', 'cds-micro-roll-a', 'cds-micro-roll-b');
         el.removeAttribute('data-cds-roll-from');
       }
-    }, 220);
+    };
+    if (typeof el.addEventListener === 'function') {
+      const onEnd = (ev) => {
+        if (!ev || ev.target !== el || (ev.animationName && !ev.animationName.startsWith('cds-micro-roll-in'))) return;
+        finishRoll();
+      };
+      prev.onEnd = onEnd;
+      el.addEventListener('animationend', onEnd);
+    }
+    prev.timer = window.setTimeout(finishRoll, 220);
   }
 
   function bindCaptionObservers() {
     if (!flags.captionRoll) return;
     for (const [el, obs] of captionObservers) {
-      if (!el.isConnected) {
+      if (!el.isConnected || !el.closest?.('[data-ag-turn-running="1"]')) {
         obs.disconnect();
         captionObservers.delete(el);
       }
@@ -138,6 +162,7 @@
     document.querySelectorAll(CAPTION_SELECTOR).forEach((el) => {
       if (!el.isConnected) return;
       syncCaptionElement(el);
+      if (!el.closest?.('[data-ag-turn-running="1"]')) return;
       if (!captionObservers.has(el)) {
         const obs = new MutationObserver(() => syncCaptionElement(el));
         obs.observe(el, { characterData: true, childList: true, subtree: true });
@@ -235,6 +260,7 @@
     }
     document.querySelectorAll(`${RESPONSE_SELECTOR}, ${USER_SELECTOR}`).forEach((anchor) => {
       if (scannedAnchors.has(anchor)) return;
+      if (anchor.querySelector?.('[data-ag-turn-running="1"]')) return;
       let sib = anchor.nextElementSibling;
       for (let steps = 0; sib && steps < 4; sib = sib.nextElementSibling, steps++) {
         if (sib.matches?.(`${USER_SELECTOR}, ${RESPONSE_SELECTOR}`)) break;
@@ -345,6 +371,9 @@
     const rows = document.querySelectorAll(SIDEBAR_ROW_SELECTOR);
     const seenLists = new Set();
     const seenGroups = new Set();
+    const plans = [];
+
+    // Phase 1: Batch all layout reads before any DOM/style writes
     rows.forEach((row) => {
       const listEl = row.parentElement;
       if (!listEl || seenLists.has(listEl)) return;
@@ -366,13 +395,6 @@
       }
       if (!group || !headerBtn) return;
 
-      for (let anc = listEl; anc && anc !== group; anc = anc.parentElement) {
-        if (!anc.hasAttribute('data-cds-sidebar-flush')) {
-          anc.setAttribute('data-cds-sidebar-flush', '1');
-        }
-        markedSidebarFlush.add(anc);
-      }
-
       let ml = 0;
       let pl = 8;
       if (typeof headerBtn.getBoundingClientRect === 'function' && typeof group.getBoundingClientRect === 'function') {
@@ -389,10 +411,46 @@
         }
       }
 
-      const sidebarRoot = group.closest?.(SIDEBAR_ROOT_SELECTOR);
-      if (sidebarRoot && sidebarRoot.style && typeof sidebarRoot.style.setProperty === 'function') {
-        sidebarRoot.style.setProperty('--cds-sidebar-row-ml', `${ml}px`);
-        sidebarRoot.style.setProperty('--cds-sidebar-row-pl', `${pl}px`);
+      const showMoreBtns = [];
+      if (!seenGroups.has(group)) {
+        seenGroups.add(group);
+        group.querySelectorAll('button, [role="button"]').forEach((btn) => {
+          if (btn === headerBtn || btn.closest?.(SIDEBAR_ROW_SELECTOR)) return;
+          const text = (btn.textContent || '').trim();
+          if (text && SIDEBAR_SHOW_MORE_RE.test(text)) showMoreBtns.push(btn);
+        });
+      }
+
+      plans.push({
+        listEl,
+        group,
+        headerBtn,
+        sidebarRoot: group.closest?.(SIDEBAR_ROOT_SELECTOR) || null,
+        mlPx: `${ml}px`,
+        plPx: `${pl}px`,
+        showMoreBtns,
+      });
+    });
+
+    // Phase 2: Apply attribute & CSS variable writes only when changed
+    const setVarIfChanged = (el, name, val) => {
+      if (!el?.style || typeof el.style.setProperty !== 'function') return;
+      if (typeof el.style.getPropertyValue === 'function' && el.style.getPropertyValue(name) === val) return;
+      el.style.setProperty(name, val);
+    };
+
+    for (const plan of plans) {
+      const { listEl, group, headerBtn, sidebarRoot, mlPx, plPx, showMoreBtns } = plan;
+      for (let anc = listEl; anc && anc !== group; anc = anc.parentElement) {
+        if (anc.getAttribute?.('data-cds-sidebar-flush') !== '1') {
+          anc.setAttribute('data-cds-sidebar-flush', '1');
+        }
+        markedSidebarFlush.add(anc);
+      }
+
+      if (sidebarRoot) {
+        setVarIfChanged(sidebarRoot, '--cds-sidebar-row-ml', mlPx);
+        setVarIfChanged(sidebarRoot, '--cds-sidebar-row-pl', plPx);
         markedSidebarRoots.add(sidebarRoot);
       }
 
@@ -400,39 +458,29 @@
         if (child === headerBtn) continue;
         const tag = child.tagName?.toUpperCase?.();
         if (tag === 'SVG' || tag === 'STYLE') continue;
-        if (!child.hasAttribute('data-cds-sidebar-flush-row')) {
+        if (child.getAttribute?.('data-cds-sidebar-flush-row') !== '1') {
           child.setAttribute('data-cds-sidebar-flush-row', '1');
         }
-        if (child.style && typeof child.style.setProperty === 'function') {
-          child.style.setProperty('--cds-sidebar-row-ml', `${ml}px`);
-          child.style.setProperty('--cds-sidebar-row-pl', `${pl}px`);
-        }
+        setVarIfChanged(child, '--cds-sidebar-row-ml', mlPx);
+        setVarIfChanged(child, '--cds-sidebar-row-pl', plPx);
         markedSidebarFlushRows.add(child);
       }
 
-      if (!seenGroups.has(group)) {
-        seenGroups.add(group);
-        group.querySelectorAll('button, [role="button"]').forEach((btn) => {
-          if (btn === headerBtn || btn.closest?.(SIDEBAR_ROW_SELECTOR)) return;
-          const text = (btn.textContent || '').trim();
-          if (!text || !SIDEBAR_SHOW_MORE_RE.test(text)) return;
-          for (let anc = btn.parentElement; anc && anc !== group; anc = anc.parentElement) {
-            if (!anc.hasAttribute('data-cds-sidebar-flush')) {
-              anc.setAttribute('data-cds-sidebar-flush', '1');
-            }
-            markedSidebarFlush.add(anc);
+      for (const btn of showMoreBtns) {
+        for (let anc = btn.parentElement; anc && anc !== group; anc = anc.parentElement) {
+          if (anc.getAttribute?.('data-cds-sidebar-flush') !== '1') {
+            anc.setAttribute('data-cds-sidebar-flush', '1');
           }
-          if (!btn.hasAttribute('data-cds-sidebar-flush-row')) {
-            btn.setAttribute('data-cds-sidebar-flush-row', '1');
-          }
-          if (btn.style && typeof btn.style.setProperty === 'function') {
-            btn.style.setProperty('--cds-sidebar-row-ml', `${ml}px`);
-            btn.style.setProperty('--cds-sidebar-row-pl', `${pl}px`);
-          }
-          markedSidebarFlushRows.add(btn);
-        });
+          markedSidebarFlush.add(anc);
+        }
+        if (btn.getAttribute?.('data-cds-sidebar-flush-row') !== '1') {
+          btn.setAttribute('data-cds-sidebar-flush-row', '1');
+        }
+        setVarIfChanged(btn, '--cds-sidebar-row-ml', mlPx);
+        setVarIfChanged(btn, '--cds-sidebar-row-pl', plPx);
+        markedSidebarFlushRows.add(btn);
       }
-    });
+    }
   }
 
   function runScan(initial = false) {
@@ -498,11 +546,29 @@
     return false;
   }
 
+  let sidebarRafHandle = 0;
+
+  function scheduleSidebarSync() {
+    if (document.hidden) return;
+    const run = () => {
+      sidebarRafHandle = 0;
+      if (document.hidden) return;
+      syncSidebarTimestamps();
+      syncSidebarAlignment();
+    };
+    if (typeof window.requestAnimationFrame === 'function') {
+      if (sidebarRafHandle) return;
+      sidebarRafHandle = window.requestAnimationFrame(run);
+    } else {
+      run();
+    }
+  }
+
   const observer = new MutationObserver((records) => {
     if (document.hidden) return;
     if (records.some(isSidebarMutation)) {
-      syncSidebarTimestamps();
-      syncSidebarAlignment();
+      scheduleSidebarSync();
+      return;
     }
     if (!scanTimer && records.some(isRelevantMutation)) scheduleScan();
   });
@@ -527,6 +593,10 @@
     if (rafHandle && typeof window.cancelAnimationFrame === 'function') {
       window.cancelAnimationFrame(rafHandle);
       rafHandle = 0;
+    }
+    if (sidebarRafHandle && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(sidebarRafHandle);
+      sidebarRafHandle = 0;
     }
     if (deferredActionTimer) {
       window.clearTimeout(deferredActionTimer);

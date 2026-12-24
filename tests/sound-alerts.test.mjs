@@ -13,6 +13,7 @@ function mountAlerts() {
   let userRow = null;
   let responseRow = null;
   let approval = false;
+  let runningCard = null;
   let conversationId = 'first';
   const frequencies = [];
   const listeners = new Map();
@@ -49,6 +50,7 @@ function mountAlerts() {
         if (selector === '[data-testid="conversation-view"]') return [view];
         if (selector === '[data-testid="agent-input-box"]') return [composer];
         if (selector === '[data-testid="interaction-takeover-card"]' && approval) return [card];
+        if (selector.includes('running-items-card') && runningCard) return [runningCard];
         return [];
       },
     },
@@ -83,21 +85,23 @@ function mountAlerts() {
       running = isRunning;
       poll();
     },
-    reply({ priorSteps = [], status = 3, when = now } = {}) {
+    reply({ priorSteps = [], status = 3, when = now, omitIsRunning = false } = {}) {
+      const props = {
+        container: {
+          isLatest: true,
+          steps: [userStep(), ...priorSteps, {
+            type: 15, status, plannerResponse: { response: 'A final reply' }, metadata: { completedAt: iso(when) },
+          }],
+        },
+      };
+      if (!omitIsRunning) props.isRunning = false;
       responseRow = {
         ...attributes,
-        __reactFiber$test: fiber({
-          isRunning: false,
-          container: {
-            isLatest: true,
-            steps: [userStep(), ...priorSteps, {
-              type: 15, status, plannerResponse: { response: 'A final reply' }, metadata: { completedAt: iso(when) },
-            }],
-          },
-        }),
+        __reactFiber$test: fiber(props),
       };
     },
     setApproval(value) { approval = value; },
+    setRunningCard(text) { runningCard = text ? Object.assign(new Element(), { textContent: text }) : null; },
     stop() { listeners.get('click')({ target: stopButton }); },
     switchConversation() { conversationId = 'other'; },
   };
@@ -169,4 +173,23 @@ test('short runs are silent and approval plays only its own tone', () => {
   alerts.tick(800, false);
   alerts.tick(3_000);
   assert.deepEqual(alerts.frequencies, [659.25, 659.25]);
+});
+
+test('Antigravity 2.42.0 running-items-card blocked state triggers approval tone', () => {
+  const alerts = mountAlerts();
+  alerts.start();
+  alerts.tick(4_000);
+  alerts.setRunningCard('Waiting for your approval');
+  alerts.tick(800, false);
+  alerts.tick(3_000);
+  assert.deepEqual(alerts.frequencies, [659.25, 659.25]);
+});
+
+test('Antigravity 2.42.0 reply without parent isRunning triggers completion sound', () => {
+  const alerts = mountAlerts();
+  alerts.start();
+  alerts.tick(4_000);
+  alerts.reply({ omitIsRunning: true });
+  alerts.tick(1, false);
+  assert.deepEqual(alerts.frequencies, [523.25, 783.99]);
 });

@@ -265,7 +265,7 @@
     for (const card of cards) {
       if (!card.closest(SIDE_CONVERSATION_SELECTOR) && isVisibleEl(card)) return true;
     }
-    const panels = document.querySelectorAll('[data-testid="running-items-panel"]');
+    const panels = document.querySelectorAll('[data-testid="running-items-panel"], [data-testid="running-items-card"]');
     for (const panel of panels) {
       if (panel.closest(SIDE_CONVERSATION_SELECTOR) || !isVisibleEl(panel)) continue;
       const text = String(panel.textContent || '');
@@ -286,15 +286,15 @@
       const block = children[i];
       const alerts = block.querySelectorAll('[role="alert"]');
       for (const el of alerts) {
-        if (isIgnoredTextContainer(el) || !isVisibleEl(el)) continue;
+        if (isIgnoredTextContainer(el)) continue;
         const t = String(el.textContent || '').trim();
-        if (t && /error|failed|terminated|错误|失败|终止|中断/i.test(t)) errorTexts.push(t);
+        if (t && /error|failed|terminated|错误|失败|终止|中断/i.test(t) && isVisibleEl(el)) errorTexts.push(t);
       }
       const controls = block.querySelectorAll('button, span, div, p');
       for (const el of controls) {
-        if (el.children.length > 1 || isIgnoredTextContainer(el) || !isVisibleEl(el)) continue;
+        if (el.children.length > 1 || isIgnoredTextContainer(el)) continue;
         const t = String(el.textContent || '').trim();
-        if (t && ERROR_CONTROL_RE.test(t)) errorTexts.push(t);
+        if (t && ERROR_CONTROL_RE.test(t) && isVisibleEl(el)) errorTexts.push(t);
       }
     }
     return errorTexts.length > 0 ? `${errorTexts.length}|${errorTexts[errorTexts.length - 1].slice(0, 80)}` : '';
@@ -326,8 +326,53 @@
       p.userStep || (p.step?.$typeName?.endsWith('UserInput') && p.metadata));
     const sentAt = timestamp((user?.userStep?.metadata || user?.metadata)?.createdAt);
     if (!Number.isFinite(sentAt) || user?.sendError || (user?.userStep?.step?.value || user?.step)?.isQueuedMessage) return NaN;
-    const reply = findNativeProps(latest('[data-testid="agent-response"]'), p =>
-      Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
+    const replyEl = latest('[data-testid="agent-response"]');
+    const resolveTurnProps = (el) => {
+      if (!el) return null;
+      const legacy = findNativeProps(el, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
+      if (legacy) return legacy;
+      const base =
+        findNativeProps(el, p => Array.isArray(p.container?.steps) && Object.hasOwn(p, 'continuesIntoNextTurn')) ||
+        findNativeProps(el, p => Array.isArray(p.container?.steps));
+      if (!base) return null;
+      let isRunning = false;
+      if (base.container.isLatest !== false) {
+        let resolved = null;
+        const wf = typeof el.querySelector === 'function' ? el.querySelector('button[data-testid="worked-for-collapsible"]') : null;
+        if (wf) {
+          const wKey = Object.keys(wf).find(name => name.startsWith('__reactFiber$'));
+          let wfFiber = wKey && wf[wKey];
+          for (let depth = 0; wfFiber && depth < 10; depth++, wfFiber = wfFiber.return) {
+            if (typeof wfFiber.memoizedProps?.isRunning === 'boolean') {
+              resolved = wfFiber.memoizedProps.isRunning;
+              break;
+            }
+          }
+        }
+        if (resolved === null) {
+          const rKey = Object.keys(el).find(name => name.startsWith('__reactFiber$'));
+          let rFiber = rKey && el[rKey];
+          for (let depth = 0; rFiber && depth < 20; depth++, rFiber = rFiber.return) {
+            const p = rFiber.memoizedProps;
+            if (p && !Array.isArray(p.container?.steps) && p.status !== undefined) {
+              if (p.status === 2 || p.status === 'CASCADE_RUN_STATUS_RUNNING' || p.status === 'RUNNING') {
+                resolved = true;
+              }
+              break;
+            }
+          }
+        }
+        if (resolved === null) {
+          resolved = base.container.steps.some(s =>
+            [1, 2, 8, 11].includes(s?.status) ||
+            /^(?:CORTEX_STEP_STATUS_)?(?:PENDING|RUNNING|GENERATING|QUEUED)$/i.test(String(s?.status || ''))
+          );
+        }
+        isRunning = Boolean(resolved);
+      }
+      return { ...base, isRunning };
+    };
+    const reply = resolveTurnProps(replyEl);
     if (!reply || reply.isRunning || reply.container.isLatest === false || reply.continuesIntoNextTurn) return NaN;
     const steps = reply.container.steps;
     const userIndex = steps.findLastIndex(step => ['userInput', 14, 'CORTEX_STEP_TYPE_USER_INPUT'].includes(stepKind(step)));
@@ -350,6 +395,13 @@
 
   function pollSignals() {
     if (destroyed) return;
+    if (prefs.mode === 'off' && state.baselineReady) {
+      state.wasRunning = false;
+      state.run = null;
+      state.wasApproval = false;
+      state.lastErrorSig = '';
+      return;
+    }
     const view = getMainConversationView();
     const convKey = getConversationKey(view);
     if (state.convKey !== convKey || state.view !== view) {
@@ -364,7 +416,7 @@
 
     const isRunning = Boolean(ctx?.metrics?.streaming || getMainInputBox()?.querySelector(STOP_SELECTOR));
     const hasApproval = detectApproval();
-    const errorSig = detectErrorSig();
+    const errorSig = (prefs.scope === 'all' || !state.baselineReady) ? detectErrorSig() : '';
     const now = Date.now();
 
     if (!state.baselineReady) {
@@ -866,6 +918,7 @@
         return;
       }
       if (r.type !== 'childList' || settingsTimer) continue;
+      if (r.target.closest?.('[data-testid="conversation-view"], [data-markdown-root]')) continue;
       // Only the settings panel can mount or replace the sound controls.
       const modal = '.settings-modal-container';
       if (r.target.closest?.(modal) || Array.prototype.some.call(r.addedNodes, node =>

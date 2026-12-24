@@ -178,15 +178,19 @@
     } catch {}
   }
 
+  const syncedRows = new WeakSet();
+
   function renderLabel(anchor, at, duration, english, targetRow = null) {
     if (!Number.isFinite(at) || Math.abs(at) > 8.64e15) return false;
     const previous = labels.get(anchor);
     const inline = duration != null && Boolean(targetRow);
     const label = previous?.element || document.createElement(inline ? 'span' : 'div');
-    label.className = duration == null
+    const nextClass = duration == null
       ? `${labelClass} ${labelClass}--sent`
       : `${labelClass} ${labelClass}--inline`;
-    if (previous?.at !== at || previous?.duration !== duration || previous?.english !== english) {
+    if (label.className !== nextClass) label.className = nextClass;
+    const changed = previous?.at !== at || previous?.duration !== duration || previous?.english !== english;
+    if (changed) {
       const time = document.createElement('time');
       time.dateTime = new Date(at).toISOString();
       time.textContent = formatTime(at);
@@ -203,7 +207,10 @@
     if (duration == null) {
       if (label.parentElement !== anchor) anchor.append(label);
     } else if (targetRow) {
-      syncNativeTextStyle(label, targetRow);
+      if (changed || !syncedRows.has(targetRow) || label.parentElement !== targetRow) {
+        syncNativeTextStyle(label, targetRow);
+        syncedRows.add(targetRow);
+      }
       if (label.parentElement !== targetRow || targetRow.lastElementChild !== label) targetRow.append(label);
     }
     return true;
@@ -230,7 +237,52 @@
         if (!actionRow) return;
         let turn = turnTimeCache.get(anchor);
         if (!turn) {
-          const props = findProps(anchor, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
+          const resolveTurnProps = (el) => {
+            if (!el) return null;
+            const legacy = findProps(el, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
+            if (legacy) return legacy;
+            const base =
+              findProps(el, p => Array.isArray(p.container?.steps) && Object.hasOwn(p, 'continuesIntoNextTurn')) ||
+              findProps(el, p => Array.isArray(p.container?.steps));
+            if (!base) return null;
+            let isRunning = false;
+            if (base.container.isLatest !== false) {
+              let resolved = null;
+              const wf = typeof el.querySelector === 'function' ? el.querySelector('button[data-testid="worked-for-collapsible"]') : null;
+              if (wf) {
+                const wKey = Object.keys(wf).find(name => name.startsWith('__reactFiber$'));
+                let wfFiber = wKey && wf[wKey];
+                for (let depth = 0; wfFiber && depth < 10; depth++, wfFiber = wfFiber.return) {
+                  if (typeof wfFiber.memoizedProps?.isRunning === 'boolean') {
+                    resolved = wfFiber.memoizedProps.isRunning;
+                    break;
+                  }
+                }
+              }
+              if (resolved === null) {
+                const rKey = Object.keys(el).find(name => name.startsWith('__reactFiber$'));
+                let rFiber = rKey && el[rKey];
+                for (let depth = 0; rFiber && depth < 20; depth++, rFiber = rFiber.return) {
+                  const p = rFiber.memoizedProps;
+                  if (p && !Array.isArray(p.container?.steps) && p.status !== undefined) {
+                    if (p.status === 2 || p.status === 'CASCADE_RUN_STATUS_RUNNING' || p.status === 'RUNNING') {
+                      resolved = true;
+                    }
+                    break;
+                  }
+                }
+              }
+              if (resolved === null) {
+                resolved = base.container.steps.some(s =>
+                  [1, 2, 8, 11].includes(s?.status) ||
+                  /^(?:CORTEX_STEP_STATUS_)?(?:PENDING|RUNNING|GENERATING|QUEUED)$/i.test(String(s?.status || ''))
+                );
+              }
+              isRunning = Boolean(resolved);
+            }
+            return { ...base, isRunning };
+          };
+          const props = resolveTurnProps(anchor);
           turn = props && completedTurn(props);
           if (turn) turnTimeCache.set(anchor, turn);
         }

@@ -214,3 +214,13 @@ test('assistant timing appends to outer horizontal flex row when buttons are wra
   assert.equal(ui.footer.lastElementChild, inline);
   assert.equal(ui.btnGroup.querySelector('.ag-turn-timing--inline'), null);
 });
+
+test('Antigravity 2.42.0 assistant timing mounts when parent Fiber omits isRunning', () => {
+  const ui = mount({ isRunning: false, mountActionRow: true });
+  delete ui.view.querySelector('[data-testid="agent-response"]').__reactFiber$test.memoizedProps.isRunning;
+  ui.flush();
+  const inline = ui.footer.querySelector('.ag-turn-timing--inline');
+  assert.ok(inline, 'timing should render even without parent isRunning');
+  assert.ok(inline.textContent.includes('用时 5分19秒'));
+  ui.cleanup();
+});

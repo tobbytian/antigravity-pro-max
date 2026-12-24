@@ -128,19 +128,6 @@
           enhancedStatusNodes.add(textTarget);
         }
       });
-
-      if (running) {
-        view.querySelectorAll('[data-ag-turn-activity-bar] [data-ag-turn-running="1"]').forEach((btn) => {
-          const caption = btn.querySelector('[data-ag-turn-caption]') || findTextTarget(btn);
-          if (caption && isVisible(caption)) {
-            activeNodes.add(caption);
-            if (!caption.classList.contains('cds-shimmer-text-shine')) {
-              caption.classList.add('cds-shimmer-text-shine');
-              enhancedStatusNodes.add(caption);
-            }
-          }
-        });
-      }
     });
 
     for (const el of enhancedStatusNodes) {
@@ -155,8 +142,10 @@
     if (jumpPill && jumpPill.isConnected) return jumpPill;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'cds-jump-bottom-pill cds-pill-pop-up';
-    btn.hidden = true;
+    btn.className = 'cds-jump-bottom-pill';
+    btn.setAttribute('data-visible', '0');
+    btn.setAttribute('aria-hidden', 'true');
+    btn.tabIndex = -1;
 
     const icon = document.createElement('span');
     icon.className = 'cds-jump-bottom-pill__icon';
@@ -187,13 +176,20 @@
     if (!rect) return;
     const centerX = `${Math.round(rect.left + rect.width / 2)}px`;
     const topY = `${Math.round(Math.max(16, rect.top - 42))}px`;
-    if (lastPillLeft !== centerX) {
-      pill.style.left = centerX;
+    if (lastPillLeft !== centerX || lastPillTop !== topY) {
       lastPillLeft = centerX;
-    }
-    if (lastPillTop !== topY) {
-      pill.style.top = topY;
       lastPillTop = topY;
+      pill.style.setProperty('--cds-pill-x', centerX);
+      pill.style.setProperty('--cds-pill-y', topY);
+    }
+  }
+
+  function setPillVisible(pill, visible) {
+    const next = visible ? '1' : '0';
+    if (pill.getAttribute('data-visible') !== next) {
+      pill.setAttribute('data-visible', next);
+      pill.setAttribute('aria-hidden', visible ? 'false' : 'true');
+      pill.tabIndex = visible ? 0 : -1;
     }
   }
 
@@ -209,23 +205,23 @@
     const scroller = mainScrollEl && mainScrollEl.isConnected ? mainScrollEl : null;
     const composer = activeComposerEl && activeComposerEl.isConnected ? activeComposerEl : null;
     if (!scroller || !composer || !isVisible(scroller)) {
-      if (!pill.hidden) pill.hidden = true;
+      setPillVisible(pill, false);
       return;
     }
 
     const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
     if (distanceFromBottom <= JUMP_THRESHOLD_PX) {
-      if (!pill.hidden) pill.hidden = true;
+      setPillVisible(pill, false);
       return;
     }
 
-    const wasHidden = pill.hidden;
+    const wasHidden = pill.getAttribute('data-visible') !== '1';
     if (forceMeasureComposer || wasHidden || !cachedComposerRect) {
       cachedComposerRect = composer.getBoundingClientRect();
     }
     applyPillPosition(pill, cachedComposerRect);
     if (wasHidden) {
-      pill.hidden = false;
+      setPillVisible(pill, true);
     }
   }
 
@@ -279,8 +275,7 @@
         activeComposerEl = nextComposer;
         if (typeof ResizeObserver === 'function') {
           composerRo = new ResizeObserver(() => {
-            cachedComposerRect = null;
-            if (!document.hidden) syncJumpPill(true);
+            scheduleTick(true);
           });
           composerRo.observe(activeComposerEl);
         }

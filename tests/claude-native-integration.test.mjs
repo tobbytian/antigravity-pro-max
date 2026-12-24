@@ -559,3 +559,29 @@ test('theme.css includes scoped CDS prose typography rules', () => {
     assert.ok(block.includes(token), `missing expected CDS typography token: ${token}`);
   }
 });
+
+test('Antigravity 2.42.0 selector compatibility covers thinking-collapsible, running-items-card, permissions-selector-trigger, and floating composer', () => {
+  const themeCss = readFileSync(join(REPO_ROOT, 'theme-patch', 'core', 'theme.css'), 'utf8');
+  assert.ok(themeCss.includes('[data-testid="thinking-collapsible-trigger"]'), 'theme.css should style thinking-collapsible-trigger');
+  assert.ok(themeCss.includes('[data-testid="thinking-collapsible-content"]'), 'theme.css should style thinking-collapsible-content');
+  assert.ok(themeCss.includes('.agy-floating-composer-pill.surface-composer'), 'theme.css should keep floating composer pill geometry');
+
+  const composerCss = readFileSync(join(REPO_ROOT, 'modules', 'composer-polish', 'composer-polish.css'), 'utf8');
+  assert.ok(composerCss.includes('[data-testid="permissions-selector-trigger"]'), 'composer-polish.css should style permissions-selector-trigger');
+  assert.ok(composerCss.includes('[data-testid="model-selector-trigger"]'), 'composer-polish.css should style model-selector-trigger');
+
+  const composerJs = readFileSync(join(REPO_ROOT, 'modules', 'composer-polish', 'composer-polish.js'), 'utf8');
+  assert.ok(composerJs.includes('[data-testid="thinking-collapsible-trigger"]'), 'composer-polish.js should match thinking-collapsible-trigger');
+
+  const clawdJs = readFileSync(join(REPO_ROOT, 'modules', 'clawd-mascot', 'clawd-mascot.js'), 'utf8');
+  assert.ok(clawdJs.includes('[data-testid="running-items-card"]'), 'clawd-mascot.js should match running-items-card');
+  assert.ok(clawdJs.includes('[data-testid="thinking-collapsible-trigger"]'), 'clawd-mascot.js should match thinking-collapsible-trigger');
+
+  const taCss = readFileSync(join(REPO_ROOT, 'modules', 'turn-activity', 'turn-activity.css'), 'utf8');
+  assert.ok(taCss.includes('[data-testid="thinking-collapsible-trigger"]'), 'turn-activity.css should include thinking-collapsible-trigger');
+  assert.ok(taCss.includes('[data-testid="thinking-collapsible-content"]'), 'turn-activity.css should include thinking-collapsible-content');
+
+  const override = JSON.parse(readFileSync(join(REPO_ROOT, 'theme-patch', 'user', 'i18n.override.json'), 'utf8'));
+  const dict = override.exact && typeof override.exact === 'object' ? override.exact : override;
+  assert.equal(dict['Scroll to Top'], '回到顶部');
+});

@@ -422,6 +422,8 @@ html[data-ag-os="win32"] :is(code, pre, kbd, samp, .font-mono, .monaco-editor, .
 :is([data-markdown-root], [data-testid="user-message-content"], [data-testid="user-message-content"] .select-text, .agy-user-bubble, .prose, .markdown),
 :is([data-markdown-root], .prose, .markdown) :is(p, li, blockquote, td, th),
 [data-testid="thinking-block"] > button,
+[data-testid="thinking-collapsible-trigger"],
+[data-testid="thinking-collapsible-content"],
 html[data-ag-custom-font-size="true"] :is([data-markdown-root], [data-testid="user-message-content"], [data-testid="user-message-content"] .select-text, .agy-user-bubble, .prose, .markdown, [class*="chat-message"]) {
   font-size: var(--ag-chat-font-size, 14px) !important;
 }
@@ -627,6 +629,22 @@ body[data-agy-theme][data-newux-theme="onyx"] .surface-composer:focus-within > .
   box-shadow: none !important;
   outline: none !important;
   border-radius: calc(var(--nux-composer-frame-radius, 21px) - var(--ag-composer-bw, 2px)) !important;
+}
+
+/* Antigravity 2.42+ 辅助面板浮动输入框胶囊圆角与单层边框兼容 */
+body[data-agy-theme] .agy-floating-composer-pill.surface-composer,
+body[data-agy-theme].dark .agy-floating-composer-pill.surface-composer {
+  border-radius: 22px !important;
+}
+body[data-agy-theme] .agy-floating-composer-pill.surface-composer > .surface-composer-card,
+body[data-agy-theme].dark .agy-floating-composer-pill.surface-composer > .surface-composer-card {
+  border-radius: calc(22px - var(--ag-composer-bw, 2px)) !important;
+}
+body[data-agy-theme] .agy-floating-composer-pill.surface-composer[data-has-status="true"] {
+  border-radius: 18px !important;
+}
+body[data-agy-theme] .agy-floating-composer-pill.surface-composer[data-has-status="true"] > .surface-composer-card {
+  border-radius: calc(18px - var(--ag-composer-bw, 2px)) !important;
 }
 
 :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"], .surface-composer) > div:not(.surface-composer-card):not([aria-hidden="true"]):not(.voice-glow-ring):not([data-testid="holiday-snow-overlay"]):not([data-testid="holiday-frost-overlay"]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-radix-popper-content-wrapper]):not([data-floating-ui-portal]):not(.agy-overlay):not(.surface-glass):not(:empty):not([hidden]) ~ .surface-composer-card {
@@ -1845,11 +1863,11 @@ html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.
   color: #111110 !important;
 }
 
-html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) [data-testid="thinking-block"] {
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-testid="thinking-block"], [data-testid="thinking-collapsible-trigger"], [data-testid="thinking-collapsible-content"]) {
   margin-block: 6px 8px;
 }
 
-html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) [data-testid="thinking-block"] > button {
+html[data-ag-preset="claude-native"]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([data-testid="thinking-block"] > button, [data-testid="thinking-collapsible-trigger"], [data-testid="thinking-collapsible-content"]) {
   font-size: var(--ag-chat-font-size, 14px) !important;
 }
 

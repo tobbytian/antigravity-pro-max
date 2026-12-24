@@ -57,6 +57,17 @@ CDS 收敛了全站动效时长与缓动函数，消除不同组件各自为政�
 - **行级内联批注与检查点回退**：Plan 与 Diff 支持行级琥珀高亮批注（`--cds-bg-editor-comment`）汇总回传；会话消息支持 `/rewind` 节点安全回退。
 - **低噪交互性格**：常规工具调用由 UI 静音消化，汇报遵循结论先行、短段加粗引导、双列表格与严格区分“通过 / 失败 / 未运行”。
 
+### 5. WorkingMark 六态点阵与微交互细节（二期逆向）
+
+- **WorkingMark 六态参数化点阵**：从 Claude 客户端提取的 `var(--cds-clay)` 陶土色点阵状态标记（原版 20×20px，48×48 viewBox），包含 `default` / `search` / `write` / `read` / `code` / `think` 六种语义态与 seam-aware hub 平滑过渡状态机，依据当前工具（含 MCP 工具名关键词）与思考阶段自动映射状态；在 Antigravity 14px 字号 / 1.4 行高下实机校准为 **16×16px**（四点正方最大上下跨度约 11px，居中不顶格）。
+- **6 项微交互源码发现**（从 `ion-dist.asar` 共 136 个 CDS 组件、332 组 `@keyframes` 中提炼）：
+  1. **状态文案竖向滚动切换**（`cds-pill-roll-in-up` / `cds-pill-roll-out`）：进度摘要文案切换时旧文案向上淡出、新文案自 `translateY(70%)` 滚入，与左侧点阵切换联动。
+  2. **按钮物理弹簧按压反馈**（`--cds-btn-spring`）：基于 CSS `linear()` 弹簧曲线，按下微缩、松手轻微过冲回弹，零 JS 开销。
+  3. **用户消息弹性入场**（`cds-um-enter` / `code-user-bubble-enter`）：新发送气泡以右下角为原点执行 `scale(.92) translateY(6px)` 到 `none` 的 450ms 过冲入场，历史消息与切会话不重播。
+  4. **胶囊与步骤行柔化交错入场**（`cds-chip-in` / `cvc-tool-step-enter`）：缩略图/附件胶囊带 `blur(2px)` + `scale(.8)` 柔化入场，展开后的工具步骤行带 6px 上浮交错出现。
+  5. **操作栏不对称显隐与复制确认描边**（`cds-message-actions-reveal` / `cds-resolve-square`）：消息操作栏悬停延迟 100ms 显露、移出 60ms 快速收起以防误触闪烁；点击复制弹出陶土色描边方框填充对勾。
+  6. **长回复吸顶提问条**（`epitaxy-sticky-prompt-clip`）：长回复将原提问滚出视口后顶部滑出单行微阴影提问条，悬停展开最多 5 行、点击跳回原提问（暂未落地，列为后续独立模块候选）。
+
 ---
 
 ## 二、实机视觉校准关键发现（从“旧版暖米色+青蓝”到“极净微暖白”）
@@ -81,7 +92,8 @@ CDS 收敛了全站动效时长与缓动函数，消除不同组件各自为政�
 | **独立 CDS 浅/深预设与设置开关** | Layer 1: `theme-patch` | `theme-patch/core/theme.css`<br>`theme-patch/core/runtime.js`<br>`theme-patch/core/daemon.mjs`<br>`theme-patch/core/i18n.json`<br>`theme-patch/user/config.json` | 新增独立预设 `claude-native` / `claude-native-dark`（完全隔离莫兰迪青绿规则，不影响原有 8 套主题）；注册 `claudeMotion`、`composerPolish`、`serifVoice` 开关；通过 `manifest.json` 校验哈希完整性。 |
 | **呼吸点、流光、滚边缘渐隐与回底胶囊** | Layer 2: `modules` | `modules/claude-motion/claude-motion.css`<br>`modules/claude-motion/claude-motion.js` | 为原生运行态注入 `cds-working-dot-halo` 与 `cds-shimmer-text-shine`；为主对话区与长输出挂载滚动边缘渐隐及回底悬浮胶囊；支持 `prefers-reduced-motion` 与后台页面自动暂停。 |
 | **拖拽光环、思考耗时与胶囊精修** | Layer 2: `modules` | `modules/composer-polish/composer-polish.css`<br>`modules/composer-polish/composer-polish.js` | 监听原生输入框 `dragenter`/`dragleave`/`drop` 触发内发光环；向原生折叠思考块追加本地计时耗时（`思考了 X 秒` / `Thought for Xs`）；圆角化原生队列条与底部选择器。 |
-| **Timeline 活动流与 `35rem` 输出限高** | Layer 2: `modules` | `modules/turn-activity/turn-activity.css`<br>`modules/turn-activity/turn-activity.js` | 复用 `turn-activity-model.js` 分组状态机，升级 Timeline 导引线、`cds-resolve-square` 完成描边勾选、长输出 `35rem` 限高柔焦及一键展开全量；在 `claude-native` 下自动切换为无框纯灰字单行摘要。 |
+| **Timeline 活动流与 `35rem` 输出限高** | Layer 2: `modules` | `modules/turn-activity/turn-activity.css`<br>`modules/turn-activity/turn-activity.js`<br>`modules/turn-activity/corner-dots.js` | 复用 `turn-activity-model.js` 分组状态机，升级 Timeline 导引线、`cds-resolve-square` 完成描边勾选、长输出 `35rem` 限高柔焦及一键展开全量，并在进度摘要左侧集成 16×16px 六态 `WorkingMark` 点阵动画；在 `claude-native` 下自动切换为无框纯灰字单行摘要。 |
+| **微交互增强（状态滚切、弹簧按压等 5 项）** | Layer 2: `modules` | `modules/claude-micro/claude-micro.css`<br>`modules/claude-micro/claude-micro.js` | 独立封装状态文案竖向滚动、按钮弹簧按压、用户消息弹性入场、胶囊与步骤行交错入场、操作栏不对称显隐与复制描边 5 项微交互，并在 `theme-patch/user/config.json` 中提供总开关及 `captionRoll`、`buttonSpring`、`userBubbleEnter`、`chipAndStepEnter`、`actionRevealAndResolve` 独立分项开关。 |
 | **Diff 行级批注与轻量检查点回退** | Layer 3: `plugins` | `plugins/claude-sidebar/sidecars/workspace/index.html`<br>`plugins/claude-sidebar/sidecars/workspace/main.mjs` | 在 Changes Diff 抽屉增加点击代码行添加琥珀色批注并一键汇总发送至对话；在服务端新增 `/api/git/checkpoint/{list,create,restore,delete}`，基于 `git stash create` + `refs/anti-checkpoints/*` 实现无损快照回退。 |
 | **可独立开关的 Claude 交互性格插件** | Layer 3: `plugins` | `plugins/claude-migration-pack/plugin.json`<br>`plugins/claude-migration-pack/rules/AGENTS.md`<br>`plugins/claude-migration-pack/skills/plan-review/SKILL.md` | 以 Antigravity 原生插件形态提供结论先行、工具静默、结构化两列表格、严格验收区分及计划审阅工作流。 |
 | **构建打包、部署与回归门禁** | 工具链与测试 | `scripts/build-custom.mjs`<br>`scripts/deploy.ps1`<br>`tests/claude-native-integration.test.mjs`<br>`tests/claude-sidebar.test.mjs` | 将全部 9 个运行时模块与 3 个原生插件接入构建打包、增量同步与自动化单元测试。 |

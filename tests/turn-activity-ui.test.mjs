@@ -10,7 +10,7 @@ const marked = 'data-ag-turn-activity-row';
 const managed = 'data-ag-turn-activity-managed';
 const panel = 'data-ag-turn-activity-container';
 
-function mount({ running = true, trailingPlan = false, hostedNarration = false, answerInGroup = false, turnActivity = true, nowIso = '2026-12-05T09:00:19Z', toolMedia = [], proseImages = [], domToolImages = [], barWidth = 600, runArgs = null, readArgs = null, runDone = false, phases = [], focusStatus = '' } = {}) {
+function mount({ running = true, trailingPlan = false, hostedNarration = false, answerInGroup = false, turnActivity = true, nowIso = '2026-12-05T09:00:19Z', toolMedia = [], proseImages = [], domToolImages = [], barWidth = 600, runArgs = null, readArgs = null, runDone = false, phases = [], focusStatus = '', withRaf = false } = {}) {
   let observe, tick;
   let clean;
   let nextTimer = 0;
@@ -179,6 +179,7 @@ function mount({ running = true, trailingPlan = false, hostedNarration = false, 
     MutationObserver: class { constructor(f) { observe = f; } observe() {} disconnect() {} },
     setInterval: fn => { tick = fn; return 1; }, clearInterval() {},
     setTimeout(fn) { timers.set(++nextTimer, fn); return nextTimer; }, clearTimeout: id => timers.delete(id),
+    ...(withRaf ? { requestAnimationFrame(fn) { timers.set(++nextTimer, fn); return nextTimer; }, cancelAnimationFrame: id => timers.delete(id) } : {}),
   };
   env.window = env.top = env;
   runInNewContext(source, env);
@@ -192,7 +193,7 @@ function mount({ running = true, trailingPlan = false, hostedNarration = false, 
     spotlights: () => response.querySelector('[data-ag-turn-activity-spotlights]'),
     lightbox: () => docBody.querySelector('[data-ag-turn-activity-lightbox]'),
     El, view, response, list, shell, nativeButton, body, chip, readTrigger, readRow, commandRow, plan, prose,
-    codeBlock, flush, env, tick: () => { tick(); flush([]); }, cleanup: () => clean(), nativeClicks: () => nativeClicks,
+    codeBlock, flush, observe: recs => observe(recs), env, tick: () => { tick(); flush([]); }, cleanup: () => clean(), nativeClicks: () => nativeClicks,
     diff({ index = 4, conversation = 'qa-conversation' } = {}) {
       const card = new El('div', { 'data-testid': 'changed-files-card' });
       card.__reactFiber$fixture = { memoizedProps: { turnDiff: { fileDiffs: {
@@ -220,8 +221,12 @@ test('running details start folded and open into one row stack without moving th
   ui.readTrigger.click();
   assert.equal(ui.codeBlock.parentElement, ui.readRow);
   ui.complete();
-  assert.equal(ui.summary().getAttribute('aria-expanded'), 'true');
+  assert.equal(ui.summary().getAttribute('aria-expanded'), 'false');
   assert.ok(ui.summary().children[0].textContent.includes('已运行 1 条命令'));
+  assert.equal(ui.nativeClicks(), 0);
+  ui.summary().click();
+  ui.flush();
+  assert.equal(ui.summary().getAttribute('aria-expanded'), 'true');
   assert.ok(ui.readRow.hasAttribute(marked));
   assert.equal(ui.nativeClicks(), 1);
   ui.cleanup();
@@ -263,13 +268,14 @@ test('native change totals are accepted only for the current turn and preserve t
   assert.equal(other.summary().children[2].textContent, '');
 });
 
-test('an explicit waiting step restores native visibility and never clicks an approval target', () => {
+test('an explicit waiting step keeps prior routine steps folded in quiet waiting mode and never clicks an approval target', () => {
   const ui = mount();
   assert.ok(ui.shell.hasAttribute(folded));
   ui.waiting();
-  assert.equal(ui.summary(), null);
-  assert.ok(!ui.shell.hasAttribute(folded));
-  assert.ok(!ui.nativeButton.hasAttribute(managed));
+  assert.ok(ui.summary());
+  assert.equal(ui.summary().getAttribute('data-ag-turn-waiting'), '1');
+  assert.ok(ui.summary().children[0].textContent.includes('等待输入'));
+  assert.ok(ui.shell.hasAttribute(folded));
   assert.equal(ui.nativeClicks(), 0);
 });
 
@@ -435,13 +441,16 @@ test('answered ask-question cards in previous or current turns do not disable fo
   const floatingPrompt = new ui.El('div', { 'data-testid': 'ask-question-overlay' });
   ui.view.append(floatingPrompt);
   ui.flush();
-  assert.equal(ui.summary(), null);
-  assert.ok(!ui.shell.hasAttribute(folded));
+  assert.ok(ui.summary());
+  assert.equal(ui.summary().getAttribute('data-ag-turn-waiting'), '1');
+  assert.ok(ui.summary().children[0].textContent.includes('等待输入'));
+  assert.ok(ui.shell.hasAttribute(folded));
 
-  // Once the user answers and the floating overlay unmounts, folding resumes automatically.
+  // Once the user answers and the floating overlay unmounts, running mode resumes automatically.
   floatingPrompt.remove();
   ui.flush();
   assert.ok(ui.summary());
+  assert.equal(ui.summary().getAttribute('data-ag-turn-waiting'), '0');
   assert.ok(ui.shell.hasAttribute(folded));
 });
 
@@ -1588,7 +1597,8 @@ test('settled worked-for-collapsible containing thinkingIndicator with non-think
   ];
   ui.flush();
 
-  assert.ok(!ui.shell.hasAttribute(folded));
+  assert.ok(ui.summary());
+  assert.ok(ui.shell.hasAttribute(folded));
   ui.cleanup();
 });
 
@@ -1624,5 +1634,243 @@ test('settled worked-for-collapsible with array disclosure.children and settled 
   ui.flush();
 
   assert.ok(!ui.shell.hasAttribute(folded));
+  ui.cleanup();
+});
+test('CSS uses strict non-colliding order slots so phaseLogs and step-plan never swap', () => {
+  const css = load('turn-activity.css');
+  assert.match(css, /\[data-ag-turn-has-anchor\]\s*>\s*\[data-ag-turn-activity-phases\]\s*\{\s*order:\s*1;/);
+  assert.match(css, /\[data-ag-turn-activity-plan\]\s*\{\s*order:\s*2;/);
+  assert.match(css, /\[data-ag-turn-activity-spotlights\]\s*\{\s*order:\s*3;/);
+  assert.match(css, /\[data-ag-turn-activity-detail\]\s*\{\s*order:\s*4;/);
+  assert.match(css, /\[data-ag-turn-activity-host\]\s*>\s*\*\s*\{\s*order:\s*5;/);
+});
+
+test('complex multi-round ask_question keeps anchor locked in waiting state, preserves step-plan, and holds monotonic phase timer', () => {
+  const ui = mount({ running: true, nowIso: '2026-12-19T09:05:10Z' });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const read1 = { step: { case: 'generic' }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 }, createdAt: '2026-12-19T09:00:02Z', toolCall: { name: 'read_file', id: 'r1', argumentsJson: JSON.stringify({ Path: 'a.js' }) } } };
+  const ask1Done = { step: { case: 'generic' }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 3 }, createdAt: '2026-12-19T09:01:00Z', toolCall: { name: 'ask_question', id: 'q1' } } };
+  const read2 = { step: { case: 'generic' }, status: 2, metadata: { sourceTrajectoryStepInfo: { stepIndex: 4 }, createdAt: '2026-12-19T09:05:00Z', toolCall: { name: 'read_file', id: 'r2', argumentsJson: JSON.stringify({ Path: 'b.js' }) } } };
+  const ask2Wait = { step: { case: 'generic' }, status: 9, metadata: { sourceTrajectoryStepInfo: { stepIndex: 5 }, createdAt: '2026-12-19T09:05:05Z', toolCall: { name: 'ask_question', id: 'q2' } } };
+
+  const ask1El = new ui.El('div', { 'data-step-index': '3', 'data-testid': 'ask-question-card' });
+  const ask2El = new ui.El('div', { 'data-step-index': '5', 'data-testid': 'ask-question-card' });
+  ui.list.prepend(ask1El);
+  props.container.steps = [userStep, read1, ask1Done, read2];
+  ui.flush();
+
+  assert.ok(ui.list.hasAttribute('data-ag-turn-has-anchor'));
+  assert.ok(ask1El.hasAttribute('data-ag-turn-activity-prose'));
+  assert.equal(ui.summary().children[1].textContent, '10秒', 'timer locks to phase resume start instead of 310s turn start');
+
+  // When entering waiting on ask2, anchor remains locked and step-plan stays visible.
+  ui.list.append(ask2El);
+  props.container.steps = [userStep, read1, ask1Done, read2, ask2Wait];
+  ui.flush();
+
+  assert.ok(ui.list.hasAttribute('data-ag-turn-has-anchor'));
+  assert.ok(ask1El.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(ask2El.hasAttribute('data-ag-turn-activity-prose'));
+  assert.ok(!ui.plan.hasAttribute(folded), 'step-plan stays visible while awaiting user input');
+  assert.equal(ui.summary().getAttribute('data-ag-turn-waiting'), '1');
+  ui.cleanup();
+});
+
+test('settled prior worked-for-collapsible folds cleanly while turn is still running', () => {
+  const ui = mount({ running: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const oldRead = { step: { case: 'generic' }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 }, toolCall: { name: 'read_file', id: 'r-old', argumentsJson: JSON.stringify({ Path: 'old.js' }) } } };
+  const activeEdit = { step: { case: 'generic' }, status: 2, metadata: { sourceTrajectoryStepInfo: { stepIndex: 6 }, toolCall: { name: 'edit_file', id: 'e-live', argumentsJson: JSON.stringify({ TargetFile: 'AndroidManifest.xml' }) } } };
+  props.container.steps = [userStep, oldRead, activeEdit];
+
+  const oldShell = new ui.El('div', { class: 'relative' });
+  const oldBtn = new ui.El('button', { 'data-testid': 'worked-for-collapsible', 'aria-expanded': 'false' });
+  oldBtn.textContent = '已工作 44秒';
+  oldBtn.__reactFiber$fixture = {
+    memoizedProps: {
+      dataTestId: 'worked-for-collapsible',
+      isActive: false,
+      triggerVisible: true,
+      children: { props: { node: { groups: [
+        { type: 'stepPlan' },
+        { type: 'thinkingIndicator', stepHasNonThinkingContent: true },
+        { type: 'toolGroupCollapsible', steps: [oldRead] },
+      ] } } },
+    },
+  };
+  oldShell.append(oldBtn);
+  ui.list.prepend(oldShell);
+  ui.flush();
+
+  assert.ok(ui.summary());
+  assert.ok(oldShell.hasAttribute(folded), 'settled prior worked-for-collapsible must fold instead of rendering alongside the activity bar');
+  ui.cleanup();
+});
+
+test('collapsed running turn synchronously folds newly inserted non-markdown status nodes before paint', () => {
+  const ui = mount({ running: true, withRaf: true });
+  const wrapper = new ui.El('div');
+  wrapper.textContent = '正在工作...';
+  ui.list.append(wrapper);
+  ui.observe([{ type: 'childList', target: ui.list, addedNodes: [wrapper], removedNodes: [] }]);
+  assert.ok(wrapper.hasAttribute(folded), 'non-markdown pending wrapper folds synchronously before paint');
+  ui.cleanup();
+});
+
+test('stale worked-for-collapsible isRunning=true settles automatically when steps are done and final reply finished', () => {
+  const ui = mount({ running: false });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  // Simulate Antigravity 2.42 leaving a stale isRunning=true on the collapsed worked-for fiber after reply finishes.
+  delete props.isRunning;
+  const wfFiber = ui.nativeButton.__reactFiber$fixture.memoizedProps;
+  wfFiber.isRunning = true;
+  ui.flush();
+
+  assert.ok(ui.summary());
+  assert.equal(ui.summary().getAttribute('data-ag-turn-running'), '0');
+  const mark = ui.summary().querySelector('[data-cds="WorkingMark"]');
+  assert.equal(mark?.hidden, true, 'CornerDots must stop and hide when final answer is already done');
+  assert.ok(ui.summary().children[0].textContent.includes('已运行 1 条命令'));
+  ui.cleanup();
+});
+
+test('streaming final answer immediately stops CornerDots and switches bar to settled summary', () => {
+  const ui = mount({ running: true, runDone: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const streamReply = {
+    step: { case: 'plannerResponse', value: { response: '### 总结\n\n已全部完成。' } },
+    status: 8,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 10 } },
+  };
+  props.container.steps = [...props.container.steps.slice(0, -1), streamReply];
+  ui.flush();
+
+  assert.ok(ui.summary());
+  assert.equal(ui.summary().getAttribute('data-ag-turn-running'), '0');
+  const mark = ui.summary().querySelector('[data-cds="WorkingMark"]');
+  assert.equal(mark?.hidden, true, 'CornerDots stops as soon as final answer starts streaming');
+  assert.ok(ui.summary().children[0].textContent.includes('已运行 1 条命令'));
+  ui.cleanup();
+});
+
+test('running intermediate substantive prose inside expanded worked-for-collapsible hides duplicate button and pins above bar', () => {
+  const ui = mount({ running: true });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const oldRead = { step: { case: 'generic' }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 }, toolCall: { name: 'read_file', id: 'r1' } } };
+  const listProse = {
+    step: { case: 'plannerResponse', value: { response: '现场根因：\n1. 第一个问题。\n2. 第二个问题。' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 3 } },
+  };
+  const activeEdit = { step: { case: 'generic' }, status: 2, metadata: { sourceTrajectoryStepInfo: { stepIndex: 6 }, toolCall: { name: 'edit_file', id: 'e-live', argumentsJson: JSON.stringify({ TargetFile: 'PenBridgeHook.java' }) } } };
+  props.container.steps = [userStep, oldRead, listProse, activeEdit];
+
+  const proseShell = new ui.El('div', { class: 'relative' });
+  const proseBtn = new ui.El('button', { 'data-testid': 'worked-for-collapsible', 'aria-expanded': 'true' });
+  proseBtn.textContent = '已工作 40秒';
+  proseBtn.__reactFiber$fixture = {
+    memoizedProps: {
+      dataTestId: 'worked-for-collapsible',
+      isActive: false,
+      triggerVisible: true,
+      children: { props: { node: { groups: [{ type: 'step', step: listProse }] } } },
+    },
+  };
+  const proseBody = new ui.El('div', { class: 'bleed-contain' });
+  const proseStepEl = new ui.El('div', { 'data-step-index': '3' });
+  const md = new ui.El('div', { 'data-markdown-root': '' });
+  md.textContent = '现场根因：1. 第一个问题。2. 第二个问题。';
+  proseStepEl.append(md);
+  proseBody.append(proseStepEl);
+  proseShell.append(proseBtn, proseBody);
+  ui.list.append(proseShell);
+  ui.flush();
+
+  assert.ok(proseBtn.hasAttribute(managed), 'duplicate 已工作 button hides cleanly');
+  assert.ok(!proseBody.hasAttribute(folded) && !proseStepEl.hasAttribute(folded), 'substantive intermediate prose stays visible');
+  assert.ok(proseShell.hasAttribute('data-ag-turn-activity-prose'), 'intermediate prose pins above bar at order:0');
+  assert.ok(!proseShell.hasAttribute('data-ag-turn-activity-detail'), 'intermediate prose is not pushed below bar as detail');
+  ui.cleanup();
+});
+
+test('settled turn folds worked-for-collapsible containing long bulleted intermediate narration without deadlocking toggle', () => {
+  const ui = mount({ running: false });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  const oldRead = { step: { case: 'generic' }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 }, toolCall: { name: 'read_file', id: 'r1' } } };
+  const longText = `排查分析：\n${'• 原因细节说明非常详细。\n'.repeat(30)}`;
+  const longNarration = {
+    step: { case: 'plannerResponse', value: { response: longText } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 3 } },
+  };
+  const finalReply = {
+    step: { case: 'plannerResponse', value: { response: '最终回复在外部。' } },
+    status: 3,
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: 4 } },
+  };
+  props.container.steps = [userStep, oldRead, longNarration, finalReply];
+
+  const workProps = ui.nativeButton.__reactFiber$fixture.memoizedProps;
+  workProps.children.props.node.groups = [
+    { type: 'toolGroupCollapsible', steps: [oldRead] },
+    { type: 'step', step: longNarration },
+  ];
+  ui.flush();
+
+  assert.ok(ui.summary());
+  assert.ok(ui.shell.hasAttribute(folded), 'settled worked-for-collapsible containing long intermediate prose must fold completely');
+  ui.summary().click();
+  ui.flush();
+  assert.equal(ui.summary().getAttribute('aria-expanded'), 'true');
+  ui.summary().click();
+  ui.flush();
+  assert.equal(ui.summary().getAttribute('aria-expanded'), 'false');
+  assert.ok(ui.shell.hasAttribute(folded));
+  ui.cleanup();
+});
+
+test('bare "正在查看" / "Exploring" placeholders stay quiet while pending and never override thinking', () => {
+  const ui = mount({ running: true, nowIso: '2026-12-05T09:00:00Z' });
+  const props = ui.response.__reactFiber$fixture.memoizedProps;
+  const userStep = props.container.steps[0];
+  props.container.steps = [userStep];
+  ui.shell.remove();
+  ui.prose.remove();
+
+  const statusEl = new ui.El('div', { 'data-testid': 'ephemeral-tool-status' });
+  const statusText = new ui.El('span', { class: 'truncate' });
+  statusText.textContent = '正在查看';
+  statusEl.append(statusText);
+  ui.list.append(statusEl);
+  ui.flush();
+
+  assert.equal(ui.summary().getAttribute('data-ag-turn-pending'), '1');
+  assert.equal(ui.summary().children[0].textContent, '');
+  assert.equal(ui.summary().children[4].hidden, true);
+
+  // Even when a native disclosure button or thinking step appears, "正在查看" / "Exploring" never overrides "思考"
+  const nativeBtn = new ui.El('button', { 'data-testid': 'tool-group-collapsible', 'aria-label': '正在查看' });
+  nativeBtn.textContent = '正在查看';
+  ui.list.append(nativeBtn);
+  props.container.steps = [
+    userStep,
+    { step: { case: 'plannerResponse', value: { thinking: 'checking...' } }, status: 2, metadata: { sourceTrajectoryStepInfo: { stepIndex: 2 } } },
+  ];
+  ui.flush();
+
+  assert.equal(ui.summary().getAttribute('data-ag-turn-pending'), '0');
+  assert.equal(ui.summary().children[0].textContent, '思考');
+  assert.equal(ui.summary().querySelector('[data-cds="WorkingMark"]').getAttribute('data-ag-dot-state'), 'think');
+
+  // English "Exploring" is also filtered and never cached as a concrete caption
+  statusText.textContent = 'Exploring';
+  nativeBtn.setAttribute('aria-label', 'Exploring');
+  nativeBtn.textContent = 'Exploring';
+  ui.flush();
+  assert.equal(ui.summary().children[0].textContent, '思考');
   ui.cleanup();
 });

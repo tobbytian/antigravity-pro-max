@@ -36,7 +36,7 @@ test('a settled turn deduplicates files and keeps failed and canceled actions se
   assert.equal(t.hasAnswer, true);
   assert.equal(t.files, 1);
   assert.deepEqual(plain(t.patch), { added: 2, removed: 1 });
-  assert.deepEqual(plain(t.counts), { edit: 2, read: 0, search: 1, command: 1, mcp: 0, skill: 0, other: 0, failed: 1, stopped: 1 });
+  assert.deepEqual(plain(t.counts), { edit: 2, read: 0, search: 1, command: 1, mcp: 0, skill: 0, subagent: 0, other: 0, failed: 1, stopped: 1 });
   assert.equal(t.activity.has(21), false);
 });
 
@@ -189,6 +189,25 @@ test('narrationSteps captures pure intermediate planner prose when activity exis
 
   const noActivity = turn([narrBefore, finalReply], false);
   assert.equal(noActivity.narrationSteps.size, 0);
+});
+
+test('priorInteractiveIndex stays monotonically anchored across running and waiting transitions', () => {
+  const read1 = tool('read_file', 15, 3, {}, { argumentsJson: JSON.stringify({ Path: 'a.js' }) });
+  const ask1 = tool('ask_question', 16, 3, {}, {});
+  const read2 = { ...tool('read_file', 17, 3, {}, { argumentsJson: JSON.stringify({ Path: 'b.js' }) }) };
+  read2.metadata.createdAt = '2026-12-19T08:02:00Z';
+  const ask2Waiting = tool('ask_question', 18, 9, {}, {});
+
+  const tRunning = turn([read1, ask1, read2], true);
+  assert.equal(tRunning.priorInteractiveIndex, 16);
+  assert.equal(tRunning.phaseStartedAt, Date.parse('2026-12-19T08:02:00Z'));
+  assert.equal(tRunning.hasInteractiveSteps, true);
+
+  // Entering waiting on ask2 must NOT drop priorInteractiveIndex to null or lose phaseStartedAt.
+  const tWaiting = turn([read1, ask1, read2, ask2Waiting], true);
+  assert.equal(tWaiting.waiting, true);
+  assert.equal(tWaiting.priorInteractiveIndex, 18);
+  assert.equal(tWaiting.phaseStartedAt, Date.parse('2026-12-19T08:02:00Z'));
 });
 
 test('dotStateForTurn maps running turn states across all six corner-dots modes and clears when settled', () => {

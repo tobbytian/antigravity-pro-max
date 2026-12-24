@@ -11,7 +11,7 @@ const agCornerDots = (() => {
     write:   { period: 2.0000, seams: [0, 0.333, 0.667],    dots: 3 },
     read:    { period: 2.0000, seams: [0, 0.5],             dots: 3 },
     code:    { period: 2.5000, seams: [0, 0.25, 0.5, 0.75], dots: 4 },
-    think:   { period: 3.6667, seams: [0, 0.5],             dots: 3 },
+    think:   { period: 3.6667, seams: [0, 0.25, 0.5, 0.75], dots: 3 },
   };
 
   const HUB = Object.freeze({
@@ -208,6 +208,55 @@ const agCornerDots = (() => {
     if (id != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
   }
 
+  function sampleLoopFrames(state, steps = 48) {
+    const loops = identityLoops(state);
+    const frames = [[], [], [], []];
+    for (let k = 0; k <= steps; k++) {
+      const u = (k / steps) * loops;
+      const pose = evaluateState(state, u);
+      const unused = 4 - pose.length;
+      for (let i = 0; i < 4; i++) {
+        if (i < unused) {
+          frames[i].push({
+            offset: k / steps,
+            transform: 'translate(24px, 24px) scale(0, 0)',
+            opacity: '0',
+          });
+        } else {
+          const p = pose[i - unused];
+          frames[i].push({
+            offset: k / steps,
+            transform: `translate(${p.cx.toFixed(2)}px, ${p.cy.toFixed(2)}px) scale(${(p.rx / 4).toFixed(3)}, ${(p.ry / 4).toFixed(3)})`,
+            opacity: p.opacity.toFixed(3),
+          });
+        }
+      }
+    }
+    return frames;
+  }
+
+  function poseToKeyframes(fromPose, toPose, ease = 'ease-in-out') {
+    const out = [[], [], [], []];
+    const unusedFrom = 4 - fromPose.length;
+    const unusedTo = 4 - toPose.length;
+    for (let i = 0; i < 4; i++) {
+      const a = i < unusedFrom ? { ...HUB, rx: 0, ry: 0, opacity: 0 } : fromPose[i - unusedFrom];
+      const b = i < unusedTo ? { ...HUB, rx: 0, ry: 0, opacity: 0 } : toPose[i - unusedTo];
+      out[i].push(
+        {
+          transform: `translate(${a.cx.toFixed(2)}px, ${a.cy.toFixed(2)}px) scale(${(a.rx / 4).toFixed(3)}, ${(a.ry / 4).toFixed(3)})`,
+          opacity: a.opacity.toFixed(3),
+          easing: ease,
+        },
+        {
+          transform: `translate(${b.cx.toFixed(2)}px, ${b.cy.toFixed(2)}px) scale(${(b.rx / 4).toFixed(3)}, ${(b.ry / 4).toFixed(3)})`,
+          opacity: b.opacity.toFixed(3),
+        }
+      );
+    }
+    return out;
+  }
+
   class CornerDots {
     constructor(container, options = {}) {
       this.currentState = normalizeState(options.state ?? 'default');
@@ -233,6 +282,8 @@ const agCornerDots = (() => {
       this.destroyed = false;
       this.dotEls = [];
       this.lastRendered = [];
+      this.waapiAnims = [];
+      this.waapiGen = 0;
 
       const color = options.color ?? 'currentColor';
       const size = options.size ?? 48;
@@ -255,10 +306,21 @@ const agCornerDots = (() => {
       for (let i = 0; i < 4; i++) {
         const el = document.createElementNS(SVG_NS, 'ellipse');
         el.setAttribute('fill', color);
+        if (typeof el.animate === 'function') {
+          el.setAttribute('cx', '0');
+          el.setAttribute('cy', '0');
+          el.setAttribute('rx', '4');
+          el.setAttribute('ry', '4');
+          if (el.style) {
+            el.style.transformOrigin = '0 0';
+            el.style.willChange = 'transform, opacity';
+          }
+        }
         svg.appendChild(el);
         this.dotEls.push(el);
         this.lastRendered.push({ cx: '', cy: '', rx: '', ry: '', opacity: '' });
       }
+      this.useWaapi = typeof this.dotEls[0]?.animate === 'function';
 
       container.appendChild(svg);
 
@@ -266,8 +328,9 @@ const agCornerDots = (() => {
         this.reducedMotion = Boolean(event?.matches);
         if (!this.reducedMotion) {
           if (!this.stopped) this.start();
-        } else if (this.rafId !== null) {
+        } else if (this.rafId !== null || this.waapiAnims.length > 0) {
           this.cancelFrame();
+          this.cancelWaapi();
           this.showStatic(this.queuedState ?? this.currentState);
         }
       };
@@ -278,15 +341,59 @@ const agCornerDots = (() => {
         this.reducedMotion = this.motionQuery?.matches === true;
       }
 
-      this.render();
+      if (this.reducedMotion || !this.useWaapi) this.render();
       if (!this.reducedMotion) this.start();
     }
 
     setState(next, immediate = false) {
       const state = normalizeState(next);
 
-      if (this.reducedMotion && this.rafId === null) {
+      if (this.reducedMotion && this.rafId === null && this.waapiAnims.length === 0) {
         this.showStatic(state);
+        return;
+      }
+
+      if (this.useWaapi) {
+        if (state === this.currentState && this.queuedState === null) return;
+        this.queuedState = state === this.currentState ? null : state;
+        if (this.stopped || this.destroyed || this.queuedState === null) return;
+        if (this.transitionMode === 'cut') {
+          this.currentState = this.queuedState;
+          this.queuedState = null;
+          this.announceState();
+          this.startWaapiLoop();
+          return;
+        }
+        const gen = ++this.waapiGen;
+        const fromPose = evaluateState(this.currentState, 0);
+        const hubPose = Array.from({ length: STATE_CONFIGS[this.currentState].dots }, () => HUB);
+        const toPose = evaluateState(state, 0);
+        const targetState = state;
+        this.cancelWaapi();
+        this.transitionPhase = 'out';
+        this.onPhaseChange?.('out');
+        const outMs = Math.max(40, Math.round(this.outDuration * 1000));
+        const inMs = Math.max(40, Math.round(this.inDuration * 1000));
+        const outFrames = poseToKeyframes(fromPose, hubPose, 'cubic-bezier(0.65, 0, 0.35, 1)');
+        const outAnims = this.dotEls.map((el, i) => el.animate(outFrames[i], { duration: outMs, fill: 'forwards' }));
+        this.waapiAnims = outAnims;
+        outAnims[0]?.finished?.then(() => {
+          if (this.destroyed || this.stopped || this.waapiGen !== gen) return;
+          this.currentState = targetState;
+          this.queuedState = null;
+          this.transitionPhase = 'in';
+          this.announceState();
+          this.onPhaseChange?.('in');
+          const inFrames = poseToKeyframes(hubPose, toPose, 'cubic-bezier(0.22, 1, 0.36, 1)');
+          const inAnims = this.dotEls.map((el, i) => el.animate(inFrames[i], { duration: inMs, fill: 'forwards' }));
+          this.waapiAnims = inAnims;
+          inAnims[0]?.finished?.then(() => {
+            if (this.destroyed || this.stopped || this.waapiGen !== gen) return;
+            this.transitionPhase = 'loop';
+            this.onPhaseChange?.('loop');
+            this.startWaapiLoop();
+          }, () => {});
+        }, () => {});
         return;
       }
 
@@ -333,10 +440,33 @@ const agCornerDots = (() => {
       return this.transitionPhase;
     }
 
+    cancelWaapi() {
+      for (const anim of this.waapiAnims) {
+        try { anim.cancel(); } catch {}
+      }
+      this.waapiAnims = [];
+    }
+
+    startWaapiLoop() {
+      if (this.destroyed || this.stopped || this.reducedMotion || !this.useWaapi) return;
+      this.cancelWaapi();
+      const state = this.currentState;
+      const duration = Math.max(100, Math.round((STATE_CONFIGS[state].period * identityLoops(state) * 1000) / this.speed));
+      const frames = sampleLoopFrames(state);
+      this.waapiAnims = this.dotEls.map((el, i) =>
+        el.animate(frames[i], { duration, iterations: Infinity, easing: 'linear' })
+      );
+    }
+
     start() {
       if (this.destroyed) return;
       this.stopped = false;
-      if (this.rafId !== null || this.reducedMotion) return;
+      if (this.reducedMotion) return;
+      if (this.useWaapi) {
+        if (this.waapiAnims.length === 0) this.startWaapiLoop();
+        return;
+      }
+      if (this.rafId !== null) return;
       this.lastTs = nowMs();
       const tick = (now) => {
         if (this.destroyed || this.stopped) {
@@ -354,7 +484,9 @@ const agCornerDots = (() => {
 
     stop() {
       this.stopped = true;
+      this.waapiGen++;
       this.cancelFrame();
+      this.cancelWaapi();
     }
 
     destroy() {
@@ -455,7 +587,25 @@ const agCornerDots = (() => {
       this.phase = 0;
       this.elapsed = 0;
       this.transitionPhase = 'loop';
-      this.render();
+      if (this.useWaapi) {
+        this.cancelWaapi();
+        const pose = evaluateState(this.currentState, 0);
+        const unused = this.dotEls.length - pose.length;
+        for (let i = 0; i < this.dotEls.length; i++) {
+          const el = this.dotEls[i];
+          if (!el?.style) continue;
+          if (i < unused) {
+            el.style.transform = 'translate(24px, 24px) scale(0, 0)';
+            el.style.opacity = '0';
+          } else {
+            const p = pose[i - unused];
+            el.style.transform = `translate(${p.cx.toFixed(2)}px, ${p.cy.toFixed(2)}px) scale(${(p.rx / 4).toFixed(3)}, ${(p.ry / 4).toFixed(3)})`;
+            el.style.opacity = p.opacity.toFixed(3);
+          }
+        }
+      } else {
+        this.render();
+      }
       if (changed) this.announceState();
       if (wasTransitioning) this.onPhaseChange?.('loop');
     }

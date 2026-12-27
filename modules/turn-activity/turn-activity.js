@@ -11,25 +11,30 @@
   const WORK_BUTTON = `button[data-testid="${WORK}"]`;
   const TOOL_BUTTON = `button[data-testid="${TOOLS}"]`;
   const DISCLOSURES = `${WORK_BUTTON}, ${TOOL_BUTTON}`;
-  const NATIVE_STATUS = '[data-testid="ephemeral-tool-status"]';
+  const NATIVE_STATUS = '[data-testid="ephemeral-tool-status"], [data-testid="agent-loading"]';
   const THINKING_INDICATOR = '[data-testid="thinking-indicator"]';
   const THINKING_BLOCK = '[data-testid="thinking-block"]';
   const THINKING_TRIGGER = '[data-testid="thinking-collapsible-trigger"]';
   const THINKING_CONTENT = '[data-testid="thinking-collapsible-content"]';
   const DETAIL_MUTATION = `${DISCLOSURES}, ${THINKING_BLOCK}, ${THINKING_TRIGGER}, ${THINKING_CONTENT}, ${THINKING_INDICATOR}, .bleed-contain, div[data-step-index], ${NATIVE_STATUS}`;
-  const PENDING_WORKING_RE = /^(?:正在工作|Working)\s*(?:\.{0,3}|…)?$/i;
+  const PENDING_WORKING_RE = /^(?:正在工作|正在处理|正在操作|Working|Processing|Operating)\s*(?:\.{0,3}|…)?$/i;
   const PENDING_THINK_THRESHOLD_MS = 5000;
   const THINKING_CAPTION_RE = /^(?:正在思考|思考中?|Thinking(?:\b|$))/i;
   const THINKING_BUTTON_RE = /^(?:已思考|正在思考|Thought for|Thinking)(?:\s+[\d<]+.*)?$/i;
   const SUBAGENT_MSG_RE = /^(?:来自\s+.+\s+的消息|Message from\s+.+|.{1,100}\s+(?:finished|已完成)|(?:Skipped killing|已跳过终止)\s+.{1,100})(?:\s*[›>])?$/i;
-  const GENERIC_EPHEMERAL_RE = /^(?:正在查看|Exploring|Viewing)\s*(?:\.{0,3}|…)?$/i;
-  const GENERIC_LIVE_CAPTION_RE = /^(?:正在处理|正在工作|正在查看|Working|Exploring|Viewing)\s*(?:\.{0,3}|…)?$/i;
+  const GENERIC_EPHEMERAL_RE = /^(?:正在查看|正在探索|Exploring|Viewing)\s*(?:\.{0,3}|…)?$/i;
+  const GENERIC_LIVE_CAPTION_RE = /^(?:正在处理|正在工作|正在操作|正在查看|正在探索|Working|Processing|Operating|Exploring|Viewing)\s*(?:\.{0,3}|…)?$/i;
   const PLAN_CONTROL = '[data-testid="step-plan"], [data-testid="step-plan-chip"]';
   const NON_PLAN_CONTROL = '[data-testid="running-items-panel"], [data-testid="running-items-card"], [data-testid="interaction-takeover-card"], [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid*="artifact"], [data-testid*="mcp-app"], [data-testid*="preview"], [data-testid*="widget"], [role="alert"], [role="alertdialog"], [role="dialog"], iframe, video, audio, canvas, form, input, textarea, select';
   const CONTROL = `${PLAN_CONTROL}, ${NON_PLAN_CONTROL}`;
   const TAKEOVER = '[data-testid="interaction-takeover-card"]';
   const ATTENTION = `${TAKEOVER}, [data-testid*="ask-question"], [data-testid*="user-question"], [data-testid*="approval"]`;
-  const UI = '[data-ag-turn-activity-bar], [data-ag-turn-activity-spotlights], [data-ag-turn-activity-phases], [data-ag-turn-activity-ui], [data-ag-turn-activity-lightbox]';
+  const READ_ONLY = '[data-testid="ask-question-entry-readonly"]';
+  const QUESTION = READ_ONLY + ', [data-testid="ask-question-card"], [data-testid="user-question-card"]';
+  const HISTORY_FOLD = 'data-ag-turn-history-fold';
+  const HISTORY = 'data-ag-turn-history';
+  const PROMPT = 'data-ag-turn-prompt';
+  const UI = '[data-ag-turn-history-toggle], [data-ag-turn-activity-bar], [data-ag-turn-activity-spotlights], [data-ag-turn-activity-phases], [data-ag-turn-activity-ui], [data-ag-turn-activity-lightbox]';
   const ROW = 'data-ag-turn-activity-row';
   const NARRATION = 'data-ag-turn-activity-narration';
   const FOLD = 'data-ag-turn-activity-fold';
@@ -57,6 +62,7 @@
   const viewKeys = new WeakMap();
   let nextView = 0;
   const runningResponses = new Set();
+  const turns = agNativeTurn.watch(response => schedule(response));
   const dirtyResponses = new Set();
   let fullScan = false;
   let attentionNodes = null;
@@ -151,6 +157,16 @@
 
   const ownSteps = (response, selector) => [...response.querySelectorAll(selector)]
     .filter(el => el.closest(RESPONSE) === response && !el.closest(AUX) && !el.closest(UI));
+  // Fxd may place the loader next to agent-response under the turn wrapper.
+  function turnNativeStatusNodes(response, view, running) {
+    const nodes = ownSteps(response, NATIVE_STATUS);
+    if (!running) return nodes;
+    const wrapper = response.parentElement || view;
+    for (const node of wrapper.querySelectorAll(NATIVE_STATUS)) {
+      if (!node.closest(RESPONSE) && !node.closest(AUX) && !node.closest(UI) && node.closest(VIEW) === view) nodes.push(node);
+    }
+    return nodes;
+  }
   const hasControl = node => Boolean(node.matches(CONTROL) || node.querySelector(CONTROL));
   const isActiveSubagentRow = (node, turn) => {
     if (!turn?.running || !turn?.activeSubagentSteps?.size || !node) return false;
@@ -183,77 +199,7 @@
     return null;
   }
 
-  function nativeProps(el, predicate) {
-    const key = Object.keys(el).find(name => name.startsWith('__reactFiber$'));
-    for (let fiber = key && el[key], depth = 0; fiber && depth < 30; fiber = fiber.return, depth++) {
-      const props = fiber.memoizedProps;
-      if (props && predicate(props)) return props;
-    }
-    return null;
-  }
-
-  function resolveTurnProps(el) {
-    if (!el) return null;
-    const legacy = nativeProps(el, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
-    if (legacy) return legacy;
-    const base =
-      nativeProps(el, p => Array.isArray(p.container?.steps) && Object.hasOwn(p, 'continuesIntoNextTurn')) ||
-      nativeProps(el, p => Array.isArray(p.container?.steps));
-    if (!base) return null;
-    let isRunning = false;
-    if (base.container.isLatest !== false) {
-      let resolved = null;
-      const wfs = typeof el.querySelectorAll === 'function' ? el.querySelectorAll(WORK_BUTTON) : [];
-      const wf = wfs.length ? wfs[wfs.length - 1] : (typeof el.querySelector === 'function' ? el.querySelector(WORK_BUTTON) : null);
-      if (wf) {
-        const wKey = Object.keys(wf).find(name => name.startsWith('__reactFiber$'));
-        let wfFiber = wKey && wf[wKey];
-        for (let depth = 0; wfFiber && depth < 10; depth++, wfFiber = wfFiber.return) {
-          if (typeof wfFiber.memoizedProps?.isRunning === 'boolean') {
-            resolved = wfFiber.memoizedProps.isRunning;
-            break;
-          }
-        }
-      }
-      if (resolved === null) {
-        const rKey = Object.keys(el).find(name => name.startsWith('__reactFiber$'));
-        let rFiber = rKey && el[rKey];
-        for (let depth = 0; rFiber && depth < 20; depth++, rFiber = rFiber.return) {
-          const p = rFiber.memoizedProps;
-          if (p && !Array.isArray(p.container?.steps) && p.status !== undefined) {
-            if (p.status === 2 || p.status === 'CASCADE_RUN_STATUS_RUNNING' || p.status === 'RUNNING') {
-              resolved = true;
-            }
-            break;
-          }
-        }
-      }
-      if (resolved === null) {
-        resolved = base.container.steps.some(s =>
-          [1, 2, 8, 11].includes(s?.status) ||
-          /^(?:CORTEX_STEP_STATUS_)?(?:PENDING|RUNNING|GENERATING|QUEUED)$/i.test(String(s?.status || ''))
-        );
-      }
-      if (resolved === true) {
-        const stepsList = base.container.steps;
-        const stepsHasActive = stepsList.some(s =>
-          [1, 2, 8, 11].includes(s?.status) ||
-          /^(?:CORTEX_STEP_STATUS_)?(?:PENDING|RUNNING|GENERATING|QUEUED)$/i.test(String(s?.status || ''))
-        );
-        const lastStep = stepsList.findLast(s => s && typeof s === 'object');
-        const lastIsPlanner = lastStep?.step?.case === 'plannerResponse' || lastStep?.type === 15 || lastStep?.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
-        const lastVal = lastStep?.step?.value ?? lastStep?.plannerResponse;
-        const lastDone = lastStep?.status === 3 || lastStep?.status === 'CORTEX_STEP_STATUS_DONE';
-        const endedWithDoneAnswer = Boolean(
-          lastIsPlanner && lastDone && !lastVal?.toolCalls?.length &&
-          (lastVal?.response?.trim?.() || lastVal?.modifiedResponse?.trim?.() || lastVal?.media?.length)
-        );
-        if (!stepsHasActive && endedWithDoneAnswer) resolved = false;
-      }
-      isRunning = Boolean(resolved);
-    }
-    return { ...base, isRunning };
-  }
+  const { findProps: nativeProps } = agNativeTurn;
 
   function groupFor(button, turn) {
     const type = button.getAttribute('data-testid');
@@ -280,6 +226,17 @@
       return Boolean(row.getAttribute('data-step-index')?.trim()) && turn.activity.has(idx) && !hasControl(row) && !row.querySelector(DISCLOSURES);
     }));
     let partial = bodyHasControl;
+    const settledWorkTool = step => {
+      const index = model.indexOfStep(step);
+      if (index == null || !turn.toolSteps?.has(index)) return false;
+      if (turn.startIndex != null && index <= turn.startIndex) return false;
+      if (model.statusOf(step) !== 'done') return false;
+      const value = step?.step?.value ?? step?.codeAction;
+      if (step?.attachments?.length || value?.media?.length || value?.result?.media?.length) return false;
+      const toolName = String(step?.metadata?.toolCall?.name || '').toLowerCase();
+      if (/^(?:open_artifact|notify_user)$/.test(toolName)) return false;
+      return true;
+    };
     if (type === WORK) {
       const groups = extractWorkGroups(disclosure.children);
       // Only host-grouped prose strictly before a separate, identified final answer is treated as narration.
@@ -296,19 +253,8 @@
             (turn.answerIndex == null || index !== turn.answerIndex);
         }
         if (turn.running && model.isSubstantiveProse?.(text)) return false;
-        return turn.startIndex != null && index != null && index > turn.startIndex &&
+        return index != null && (turn.startIndex == null || index > turn.startIndex) &&
           (turn.running ? (turn.lastIndex != null && index < turn.lastIndex) : (turn.answerIndex != null && index < turn.answerIndex));
-      };
-      const settledWorkTool = step => {
-        const index = model.indexOfStep(step);
-        if (index == null || !turn.toolSteps?.has(index)) return false;
-        if (turn.startIndex != null && index <= turn.startIndex) return false;
-        if (model.statusOf(step) !== 'done') return false;
-        const value = step?.step?.value ?? step?.codeAction;
-        if (step?.attachments?.length || value?.media?.length || value?.result?.media?.length) return false;
-        const toolName = String(step?.metadata?.toolCall?.name || '').toLowerCase();
-        if (/^(?:open_artifact|notify_user)$/.test(toolName)) return false;
-        return true;
       };
       const workItemStep = step => safeStep(step) || workNarration(step) || settledWorkTool(step);
       const answerIsFinal = !turn.running || turn.lastIndex == null || turn.answerIndex == null || turn.answerIndex >= turn.lastIndex;
@@ -324,7 +270,7 @@
             Number.isSafeInteger(item.index) ? item.index : null);
         if (idx == null) return workGroupSettled && !shellContainsAnswer;
         return Boolean(turn.narrationSteps?.has(idx)) ||
-          (workGroupSettled && turn.startIndex != null && idx > turn.startIndex &&
+          (workGroupSettled && (turn.startIndex == null || idx > turn.startIndex) &&
             (turn.answerIndex != null
               ? (shellContainsAnswer ? idx < turn.answerIndex : idx <= turn.answerIndex)
               : (turn.lastIndex != null && idx <= turn.lastIndex)));
@@ -339,20 +285,47 @@
       );
       const isFoldableWorkItem = item => item?.type === 'step' ? (workItemStep(item.step) || settledMessageItem(item)) :
         item?.type === 'toolGroupCollapsible' ? Array.isArray(item.steps) && item.steps.length > 0 && item.steps.every(workItemStep) :
+        item?.type === 'ephemeralToolStatus' ? Array.isArray(item.steps) && item.steps.length > 0 && item.steps.every(workItemStep) :
+        item?.type === 'progressUpdatesCollapsible' ? Array.isArray(item.items) && item.items.length > 0 && item.items.every(sub => sub?.step && workItemStep(sub.step)) :
         item?.type === 'thinkingIndicator' ? safeThinkingItem(item) :
         (settledPlanItem(item) || settledMessageItem(item));
       if (!Array.isArray(groups) || !groups.length) return null;
       let bodyHasIntermediateProse = false;
       if (!groups.every(isFoldableWorkItem)) {
-        bodyHasIntermediateProse = Boolean(turn.running && !turn.streamingAnswer && body && !shellContainsAnswer && !bodyHasControl && body.querySelector?.('[data-markdown-root], .prose'));
+        bodyHasIntermediateProse = Boolean(turn.running && body && !shellContainsAnswer && !bodyHasControl && body.querySelector?.('[data-markdown-root], .prose'));
         if (body && !shellContainsAnswer && (groups.some(isFoldableWorkItem) || bodyHasIntermediateProse)) partial = true;
         else return null;
       }
       var hasIntermediateProse = bodyHasIntermediateProse;
     } else {
       const props = nativeProps(button, p => Array.isArray(p.steps) && typeof p.isRunning === 'boolean');
-      if (!safeSteps(props?.steps)) {
-        if (body && Array.isArray(props?.steps) && props.steps.some(safeStep)) partial = true;
+      const isSilentPlanner = step => {
+        const index = model.indexOfStep(step);
+        const isPlanner = step?.step?.case === 'plannerResponse' || step?.type === 15 || step?.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
+        if (!isPlanner || step.error || step.attachments?.length || step.citations?.length) return false;
+        const value = step?.step?.value ?? step?.plannerResponse;
+        if (value?.media?.length || value?.citations?.length) return false;
+        if (value?.response?.trim?.() || value?.modifiedResponse?.trim?.()) return false;
+        return turn.answerIndex == null || index !== turn.answerIndex;
+      };
+      const isInternalToolGroupStep = step => {
+        if (!step || step.error) return false;
+        const value = step?.step?.value ?? step?.codeAction;
+        if (step.attachments?.length || value?.media?.length || value?.result?.media?.length) return false;
+        const st = model.statusOf(step);
+        if (st === 'waiting') return false;
+        const stepCase = step?.step?.case;
+        if (stepCase === 'systemMessage' || step?.type === 101 || stepCase === 'checkpoint') return true;
+        const toolName = String(step?.metadata?.toolCall?.name || '').toLowerCase();
+        if (toolName === 'manage_task') return true;
+        if (st !== 'done') return false;
+        if (/^(?:open_artifact|notify_user|ask(?:_user)?_question|request_user_input|request_approval)$/.test(toolName)) return false;
+        return settledWorkTool(step);
+      };
+      const safeToolStep = step => safeStep(step) || isSilentPlanner(step) || isInternalToolGroupStep(step);
+      const safeToolSteps = steps => Array.isArray(steps) && steps.length > 0 && steps.every(safeToolStep);
+      if (!safeToolSteps(props?.steps)) {
+        if (body && Array.isArray(props?.steps) && props.steps.some(safeToolStep)) partial = true;
         else return null;
       }
       var hasIntermediateProse = false;
@@ -399,8 +372,12 @@
   }
 
   function isEnglish() {
-    return window.__ag_runtime_ui_lang === 'en' || ctx?.modules?.i18n === false ||
-      (!window.__ag_runtime_ui_lang && ctx?.config?.installedLocale === 'en');
+    const attr = String(document.documentElement?.getAttribute?.('data-ag-lang') || '').trim().toLowerCase();
+    if (attr) return attr === 'en';
+    const nativeLang = String(document.documentElement?.lang || '').trim().toLowerCase();
+    if (nativeLang.startsWith('zh') || nativeLang.startsWith('ja')) return false;
+    return window.__ag_runtime_ui_lang === 'en' ||
+      (!window.__ag_runtime_ui_lang && (ctx?.config?.installedLocale === 'en' || ctx?.config?.installedLocale === 'none'));
   }
 
   function elapsed(ms, english) {
@@ -700,7 +677,7 @@
       if (!el || el.closest?.(`[data-ag-turn-activity-bar], [data-ag-turn-activity-ui], [data-ag-turn-activity-spotlights], [data-testid="step-plan"], [data-testid="step-plan-chip"], ${NATIVE_STATUS}, ${DISCLOSURES}`)) continue;
       const raw = String(el.getAttribute?.('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
       if (!raw || raw.length > 140) continue;
-      if (/^(?:thinking|thought|正在思考|已思考|思考|正在处理|working)/i.test(raw) || GENERIC_EPHEMERAL_RE.test(raw)) continue;
+      if (/^(?:thinking|thought|正在思考|已思考|思考|正在处理|正在工作|正在操作|working|processing|operating)/i.test(raw) || GENERIC_EPHEMERAL_RE.test(raw)) continue;
       if (/^(?:已工作|worked for|正在读取文件|正在运行命令|正在编辑文件|正在搜索|reading files|running a command|editing files|searching)/i.test(raw)) continue;
       const cleaned = raw
         .replace(/\s*[·•]\s*(?:退出码|exit code)\s*-?\d+.*$/i, '')
@@ -742,9 +719,9 @@
     return best;
   }
 
-  function nativeEphemeralCaption(response) {
+  function nativeEphemeralCaption(statusNodes) {
     let best = '';
-    for (const el of ownSteps(response, NATIVE_STATUS)) {
+    for (const el of statusNodes) {
       if (hasControl(el)) continue;
       const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
       if (!text || PENDING_WORKING_RE.test(text) || THINKING_CAPTION_RE.test(text) || GENERIC_EPHEMERAL_RE.test(text)) continue;
@@ -753,8 +730,9 @@
     return best;
   }
 
-  function hasLiveDomThinking(response) {
-    return ownSteps(response, `${NATIVE_STATUS}, ${THINKING_INDICATOR}, ${THINKING_BLOCK}, ${THINKING_TRIGGER}`).some(el => {
+  function hasLiveDomThinking(response, statusNodes) {
+    const otherNodes = ownSteps(response, `${THINKING_INDICATOR}, ${THINKING_BLOCK}, ${THINKING_TRIGGER}`);
+    return [...statusNodes, ...otherNodes].some(el => {
       if (hasControl(el)) return false;
       const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
       return THINKING_CAPTION_RE.test(text);
@@ -778,7 +756,7 @@
       caption = actionLabel(turn.latest, english);
     } else {
       // 4. DOM fallback: extract the latest concrete step row text before falling back to generic verbs.
-      const domStep = domConcreteStepCaption(response, english);
+      const domStep = turn.segmentStart == null ? domConcreteStepCaption(response, english) : '';
       if (domStep) {
         caption = domStep;
       } else if (turn.current?.kind && turn.current.kind !== 'other') {
@@ -992,7 +970,7 @@
     const phases = document.createElement('div');
     phases.setAttribute('data-ag-turn-activity-phases', '');
     phases.hidden = true;
-    record = { key, bar, spotlights, phases, button, thumbs, caption, age, added, removed, icon, mark, dots: null, images: [], thumbSig: '', spotlightSig: '', phasesSig: '', wasRunning: false, wasStreamingAnswer: false, wasAwaitingUser: false, resumeAt: 0, phaseAnchorKey: null, phaseTimerStart: NaN, lastConcreteCaption: '', lastPhaseStartIndex: null, settleTimer: 0, attempted: new WeakSet(),
+    record = { key, bar, spotlights, phases, button, thumbs, caption, age, added, removed, icon, mark, dots: null, images: [], thumbSig: '', spotlightSig: '', phasesSig: '', wasRunning: false, wasAwaitingUser: false, resumeAt: 0, phaseAnchorKey: null, phaseTimerStart: NaN, lastConcreteCaption: '', lastPhaseStartIndex: null, settleTimer: 0,
       marks: new Map(), scrollListeners: new Map(), resize: null };
     // The native checklist sometimes sits inside the detail body. Preserve it rather than moving React nodes.
     placeSummary(response, bar, spotlights, groups, host);
@@ -1002,8 +980,14 @@
       const open = !preferences.get(key);
       preferences.set(key, open);
       if (preferences.size > 180) preferences.delete(preferences.keys().next().value);
-      record.attempted = new WeakSet();
-      render([response]);
+      // Only an explicit disclosure gesture may mount a closed native group.
+      const nativeToOpen = open ? [] : null;
+      render([response], nativeToOpen);
+      // React can mount rows synchronously. Click after the render guard has
+      // released so its mutations reach the observer.
+      for (const button of nativeToOpen || []) {
+        if (button.isConnected && button.getAttribute('aria-expanded') === 'false') button.click();
+      }
     });
     return record;
   }
@@ -1153,64 +1137,19 @@
     summaries.delete(response);
   }
 
-  function pendingWorkingNodes(response, view, scanLeaves = true) {
-    const matches = [];
-    const seen = new Set();
-    const matchedStatuses = new Set();
-    const excludedLeaf = '[data-testid="user-input-step"], [data-markdown-root], .prose, .markdown, pre, code, button, a, input, textarea, [role="dialog"], [role="alert"], [role="alertdialog"]';
-    const isEligible = (el) => {
-      if (!el || !el.isConnected) return false;
-      const raw = el.textContent || '';
-      if (raw.length > 32) return false;
-      const text = raw.replace(/\s+/g, ' ').trim();
-      if (!PENDING_WORKING_RE.test(text)) return false;
-      if (el.closest(AUX) || el.closest(UI) || el.closest(excludedLeaf)) return false;
-      return Boolean(el.closest(`[${FOLD}]`) || el.getClientRects().length > 0);
-    };
-    const pushTarget = (target) => {
-      if (!target || seen.has(target)) return;
-      seen.add(target);
-      matches.push(target);
-    };
-    for (const el of ownSteps(response, `${NATIVE_STATUS}, ${THINKING_INDICATOR}`)) {
-      if (!isEligible(el)) continue;
-      matchedStatuses.add(el);
-      pushTarget(el);
+  // Old clients also emit an unlabelled Working placeholder next to the
+  // list. Never search response prose, tool results or nested conversations.
+  function pendingWorkingNodes(response, host) {
+    const candidates = new Set([...host.children, ...response.children]);
+    const sibling = response.nextElementSibling;
+    if (sibling && !sibling.matches(RESPONSE + ', [data-testid="user-input-step"]')) {
+      candidates.add(sibling);
+      for (const child of sibling.children) candidates.add(child);
     }
-    if (view) {
-      for (const el of view.querySelectorAll(`${NATIVE_STATUS}, ${THINKING_INDICATOR}`)) {
-        const owner = el.closest(RESPONSE);
-        if (owner && owner !== response) continue;
-        if (matchedStatuses.has(el) || !isEligible(el)) continue;
-        matchedStatuses.add(el);
-        pushTarget(el);
-      }
-    }
-    if (scanLeaves) {
-      const roots = [response];
-      let sib = response.nextElementSibling;
-      for (let i = 0; i < 2 && sib; i++, sib = sib.nextElementSibling) {
-        if (!sib.matches?.(`${RESPONSE}, [data-testid="user-input-step"]`)) roots.push(sib);
-      }
-      for (const root of roots) {
-        for (const leaf of root.querySelectorAll('span, div, p')) {
-          const hasOnlyDecorativeChild = leaf.children.length === 1 && !leaf.children[0]?.textContent?.trim() && !leaf.children[0]?.querySelector?.('input, textarea, button, a');
-          if (leaf.children.length > 1 || (leaf.children.length === 1 && !hasOnlyDecorativeChild)) continue;
-          const statusAncestor = leaf.closest(`${NATIVE_STATUS}, ${THINKING_INDICATOR}`);
-          if (statusAncestor && matchedStatuses.has(statusAncestor)) continue;
-          if (!isEligible(leaf)) continue;
-          let target = leaf;
-          const parent = leaf.parentElement;
-          if (parent && parent !== view && !parent.matches?.(`${VIEW}, ${RESPONSE}, [data-step-list], [data-step-rows]`) &&
-              parent.children.length === 1 && !parent.closest(excludedLeaf) &&
-              PENDING_WORKING_RE.test((parent.textContent || '').replace(/\s+/g, ' ').trim())) {
-            target = parent;
-          }
-          pushTarget(target);
-        }
-      }
-    }
-    return matches;
+    return [...candidates].filter(el =>
+      el.matches('span, div, p') && !el.children.length &&
+      !el.closest(UI + ', ' + AUX + ', [data-step-index], [data-markdown-root], .prose, button, [role="dialog"]') &&
+      PENDING_WORKING_RE.test(el.textContent?.trim() || ''));
   }
 
   function thinkingBlocksFor(response, rows) {
@@ -1329,7 +1268,7 @@
   }
 
   function syncPhases(entry, host, turn, english, anchorBefore = null) {
-    const show = Boolean(turn.running && !turn.streamingAnswer && Array.isArray(turn.phaseLogs) && turn.phaseLogs.length > 0);
+    const show = Boolean(turn.running && Array.isArray(turn.phaseLogs) && turn.phaseLogs.length > 0);
     if (!show) {
       if (!entry.phases.hidden || entry.phasesSig !== '') {
         entry.phasesSig = '';
@@ -1368,46 +1307,185 @@
     }
   }
 
-  // A response owns its marks and listeners. Updating one turn must never clear a sibling.
-  function renderResponse(response, view, english, hasBlockingAttention) {
-    const props = resolveTurnProps(response);
-    const turn = model.describeTurn(props);
-    const awaitingUser = Boolean(turn && (turn.waiting || (turn.running && hasBlockingAttention(view)) || response.querySelector(TAKEOVER)));
-    const ephemeralText = turn?.running && !awaitingUser ? nativeEphemeralCaption(response) : '';
-    const domThinking = Boolean(turn?.running && !awaitingUser && hasLiveDomThinking(response));
-    const elapsedMs = turn?.running && Number.isFinite(turn.sentAt) ? Math.max(0, Date.now() - turn.sentAt) : 0;
-    const rawHasRealActivity = Boolean(turn && (turn.current || turn.latest || turn.phase?.text || turn.thinking || domThinking || ephemeralText || [...turn.activity.values()].some(item => item.kind !== 'process')));
-    const pendingTimedOut = Boolean(turn?.running && !awaitingUser && !rawHasRealActivity && elapsedMs >= PENDING_THINK_THRESHOLD_MS);
-    const liveThinking = Boolean(turn?.thinking || domThinking || pendingTimedOut);
-    const hasRealActivity = rawHasRealActivity || pendingTimedOut;
-    const pendingOnly = Boolean(turn?.running && !awaitingUser && !hasRealActivity);
-    const pendingNodes = turn?.running ? pendingWorkingNodes(response, view, true) : [];
-    if (!turn || (!turn.activity.size && !turn.narrationSteps?.size && !pendingOnly && !liveThinking && !ephemeralText) || (!turn.running && !turn.hasAnswer && !awaitingUser)) return;
-    const key = turnKey(view, turn);
-    const existing = summaries.get(response);
-    if (existing?.key === key && ((existing.wasRunning && !turn.running) || (!existing.wasStreamingAnswer && turn.streamingAnswer))) {
-      preferences.delete(key);
+  // Use native step numbers, never localized question/answer text, for ordering.
+  function questionRows(response, props) {
+    const cards = new Map();
+    const answered = new Set();
+    for (const el of ownSteps(response, QUESTION)) {
+      const indexed = el.closest('[data-step-index]');
+      const index = indexed ? Number(indexed.getAttribute('data-step-index'))
+        : nativeProps(el, p => Number.isSafeInteger(p.stepIndex))?.stepIndex;
+      const row = indexed || (el.matches(READ_ONLY) ? el.parentElement?.parentElement : el);
+      if (!row || !response.contains(row)) continue;
+      if (!Number.isSafeInteger(index)) continue;
+      cards.set(index, row);
+      if (el.matches(READ_ONLY)) answered.add(index);
     }
+    if (cards.size > answered.size) {
+      for (const step of props.container.steps) {
+        const index = model.indexOfStep(step);
+        if (cards.has(index) && model.isQuestion(step) && model.statusOf(step) === 'done') answered.add(index);
+      }
+    }
+    return { cards, answered, steps: ownSteps(response, 'div[data-step-index]') };
+  }
+
+  // Apply the same grouping rules as a completed turn. Native disclosures
+  // may have no mounted rows, so never infer the tool counts from the DOM.
+  function historyDetails(response, steps, segment, previous, question) {
+    const before = (a, b) => Boolean(a.compareDocumentPosition(b) & 4);
+    const inside = el => !el.contains(question) && before(el, question) &&
+      (!previous || (before(previous, el) && !previous.contains(el)));
+    const explanation = steps.find(row => Number(row.getAttribute('data-step-index')) === segment.answerIndex);
+    const rows = rowsFor(steps.filter(inside), segment);
+    const details = [...rows, ...thinkingBlocksFor(response, rows).filter(inside)];
+    for (const button of ownSteps(response, DISCLOSURES).filter(inside)) {
+      const group = groupFor(button, segment);
+      if (!group || group.partial || !inside(group.shell)) continue;
+      if (group.shell.querySelector(PLAN_CONTROL)) {
+        details.push(button);
+        if (group.body) details.push(group.body);
+      } else details.push(group.shell);
+    }
+    // A summary belongs before the first detail, outside any nested group.
+    const nodes = [];
+    for (const el of [...new Set(details)].sort((a, b) => before(a, b) ? -1 : 1)) {
+      if (nodes.at(-1)?.contains(el) || (explanation && el.contains(explanation)) ||
+          hasControl(el) || el.querySelector('img')) continue;
+      nodes.push(el);
+    }
+    return nodes;
+  }
+
+  const historyControls = new Map();
+  function syncHistory(response, turn, questions, english) {
+    if (!turn?.history.length && !historyControls.has(response)) return;
+    const previous = historyControls.get(response) || new Map();
+    const next = new Map();
+    function disclosure(nodes, label, kind, owner = nodes[0]) {
+      const first = nodes[0];
+      if (!first || !label) return;
+      let record = previous.get(owner);
+      if (!record) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('data-ag-turn-history-toggle', kind);
+        const caption = kind === 'activity' ? document.createElement('span') : button;
+        if (caption !== button) {
+          caption.className = 'ag-turn-activity-caption';
+          button.append(caption);
+        }
+        record = { button, caption, expanded: false };
+        button.addEventListener('click', () => {
+          record.expanded = !record.expanded;
+          syncDisclosure(record);
+        });
+      }
+      record.nodes = nodes;
+      // The native disclosure must stay the first child of its own header.
+      const anchor = first.matches(DISCLOSURES) ? first.closest('.relative') || first : first;
+      if (record.button.nextElementSibling !== anchor) anchor.before(record.button);
+      field(record.caption, label.length > 100 ? label.slice(0, 99) + '…' : label);
+      record.button.title = label;
+      syncDisclosure(record);
+      next.set(owner, record);
+    }
+    function syncDisclosure({ button, expanded, nodes }) {
+      setAttr(button, 'aria-expanded', String(expanded));
+      for (const node of nodes) {
+        if (expanded) node.removeAttribute(HISTORY_FOLD);
+        else setAttr(node, HISTORY_FOLD, '');
+      }
+    }
+    const keep = new Set();
+    for (const record of previous.values()) for (const node of record.nodes) keep.add(node);
+    let previousQuestion = null;
+    for (const segment of turn?.history || []) {
+      const row = questions.cards.get(segment.index);
+      if (!row) continue;
+      const entries = [...row.querySelectorAll(READ_ONLY)];
+      const card = entries[0]?.parentElement?.parentElement;
+      if (card && row.contains(card) && card !== row && card.children.length === 2 &&
+          !card.querySelector('button, input, textarea, select, form, [role="button"]')) {
+        const answer = entries.map(el => el.children[1]?.textContent?.trim()).filter(Boolean).join(' · ');
+        const title = english ? (entries.length === 1 ? 'Answered 1 question' : 'Answered ' + entries.length + ' questions') : '已回答 ' + entries.length + ' 个问题';
+        if (answer) disclosure([card], '✓  ' + title + '  ·  ' + answer, 'answer');
+      }
+      const details = historyDetails(response, questions.steps, segment.summary, previousQuestion, row);
+      const label = finishedCaption(segment.summary, english, null);
+      disclosure(details, label || (english ? 'Activity' : '查看操作'), 'activity', row);
+      previousQuestion = row;
+    }
+    for (const [owner, record] of previous) if (!next.has(owner)) record.button.remove();
+    for (const record of next.values()) for (const node of record.nodes) keep.delete(node);
+    for (const node of keep) node.removeAttribute(HISTORY_FOLD);
+    if (next.size) historyControls.set(response, next);
+    else historyControls.delete(response);
+  }
+
+  // A response owns its marks and listeners. Updating one turn must never clear a sibling.
+  function renderResponse(response, view, english, hasBlockingAttention, nativeToOpen) {
+    const props = agNativeTurn.read(response);
+    turns.sync(response, props);
+    if (!props || props.state.status === 'canceling' || props.state.status === 'busy') {
+      syncHistory(response);
+      return;
+    }
+    const questions = questionRows(response, props);
+    const turn = model.describeTurn(props, questions);
+    syncHistory(response, turn, questions, english);
+    if (!turn) return;
+    const boundary = questions.cards.get(turn.segmentStart);
+    const prompt = turn.waiting && questions.cards.get(turn.priorInteractiveIndex);
+    const inHistory = el => {
+      if (!boundary) return false;
+      if (el === boundary || boundary.contains(el)) return true;
+      const index = el.closest('[data-step-index]')?.getAttribute('data-step-index');
+      if (index && Number(index) <= turn.segmentStart) return true;
+      return !el.contains(boundary) && Boolean(el.compareDocumentPosition?.(boundary) & 4);
+    };
+    const statusNodes = turnNativeStatusNodes(response, view, turn.running);
+    const awaitingUser = turn.waiting || (turn.running && hasBlockingAttention(view)) || Boolean(response.querySelector(TAKEOVER));
+    if (!turn.running && !turn.hasAnswer && !awaitingUser) return;
+
+    const activeVisual = turn.running && !turn.writing && !awaitingUser;
+    const ephemeralText = activeVisual ? nativeEphemeralCaption(statusNodes) : '';
+    const thinkingNow = activeVisual && (turn.thinking || hasLiveDomThinking(response, statusNodes));
+    const preparing = activeVisual && !thinkingNow && !ephemeralText && !turn.latest && !turn.phase &&
+      ![...turn.activity.values()].some(item => item.kind !== 'process');
+    const key = turnKey(view, turn) + (boundary ? '/after-' + turn.segmentStart : '');
+    const existing = summaries.get(response);
+    const segmentTime = boundary
+      ? (Number.isFinite(turn.phaseStartedAt) ? turn.phaseStartedAt : (existing?.key === key ? existing.segmentTime : Date.now()))
+      : turn.sentAt;
+    const liveThinking = thinkingNow || (preparing && Date.now() - segmentTime >= PENDING_THINK_THRESHOLD_MS);
+    const pendingOnly = preparing && !liveThinking;
+    const showStatus = pendingOnly || liveThinking || ephemeralText;
+    if (!showStatus && !turn.activity.size && !turn.narrationSteps.size) return;
+    const justSettled = existing?.key === key && existing.wasRunning && !turn.running;
+    if (justSettled) preferences.delete(key);
     if (existing?.key === key && turn.running && existing.lastPhaseStartIndex !== turn.currentPhaseStartIndex) {
       existing.lastConcreteCaption = '';
     }
     const open = preferences.get(key) === true;
-    const groups = ownSteps(response, DISCLOSURES).map(button => groupFor(button, turn)).filter(Boolean);
-    const steps = ownSteps(response, 'div[data-step-index]');
+    const groups = ownSteps(response, DISCLOSURES).filter(el => !inHistory(el)).map(button => groupFor(button, turn)).filter(Boolean);
+    const allSteps = questions.steps;
+    const steps = allSteps.filter(el => !inHistory(el));
     const rows = rowsFor(steps, turn);
-    const thinking = thinkingBlocksFor(response, rows);
-    if (!pendingOnly && !liveThinking && !ephemeralText && !groups.length && !rows.length && !thinking.length) return;
+    const thinking = thinkingBlocksFor(response, rows).filter(el => !inHistory(el));
     const hasDetails = groups.length > 0 || rows.length > 0 || thinking.length > 0;
-    const activeVisual = Boolean(turn.running && !turn.streamingAnswer && !awaitingUser);
-    const nativeDiff = activeVisual ? null : nativeDiffFor(response, view, turn);
+    if (!showStatus && !hasDetails) return;
+    const nativeDiff = boundary || activeVisual || awaitingUser ? null : nativeDiffFor(response, view, turn);
     const patch = nativeDiff?.patch ?? turn.patch;
-    const waitBase = awaitingUser ? finishedCaption(turn, english, null) : '';
-    const settledCaption = finishedCaption(turn, english, nativeDiff);
-    let caption = pendingOnly ? '' : (awaitingUser
-      ? (waitBase ? `${waitBase}${english ? ' · Waiting for input' : ' · 等待输入'}` : (english ? 'Waiting for input' : '等待输入'))
-      : (turn.streamingAnswer && settledCaption
-          ? settledCaption
-          : (turn.running ? liveCaption(response, turn, english, { ephemeralText, liveThinking }) : settledCaption)));
+    let caption = '';
+    if (awaitingUser) {
+      const waitingLabel = prompt || turn.waitingQuestion ? '' : (english ? 'Waiting for input' : '等待输入');
+      caption = [finishedCaption(turn, english, null), waitingLabel].filter(Boolean).join(' · ');
+      if (!caption && hasDetails) caption = english ? 'Activity' : '查看操作';
+    } else if (!pendingOnly) {
+      if (!activeVisual) caption = finishedCaption(turn, english, nativeDiff);
+      if (!caption && turn.running) caption = liveCaption(response, turn, english, { ephemeralText, liveThinking });
+    }
     let nextConcreteCaption = '';
     if (activeVisual && !pendingOnly) {
       if (caption && !GENERIC_LIVE_CAPTION_RE.test(caption)) {
@@ -1418,7 +1496,7 @@
     }
     if (!pendingOnly && !caption) return;
     const planEl = ownSteps(response, '[data-testid="step-plan"]').find(el => !el.closest('[role="dialog"]') && !el.closest(`[${FOLD}]`)) || null;
-    const host = findStepHost(response, groups, [...steps, ...thinking], planEl);
+    const host = findStepHost(response, groups, [...allSteps, ...thinking], planEl);
     const isNestedInProseStep = el => {
       const stepRow = el.closest?.('div[data-step-index]');
       if (!stepRow || stepRow === el || rows.includes(stepRow)) return false;
@@ -1436,16 +1514,12 @@
       if (cur && cur !== host) barHost = cur;
     }
     const entry = ensureSummary(response, key, groups, barHost);
-    const justSettled = Boolean(
-      existing?.key === key && existing.wasRunning && !existing.wasStreamingAnswer &&
-      (turn.streamingAnswer || !turn.running)
-    );
     const prevWaiting = Boolean(existing?.key === key && existing.wasAwaitingUser);
     const resumeAt = !turn.running ? 0 : (prevWaiting && !awaitingUser ? Date.now() : (existing?.key === key ? (existing.resumeAt || 0) : 0));
     entry.wasRunning = Boolean(turn.running);
-    entry.wasStreamingAnswer = Boolean(turn.streamingAnswer);
     entry.wasAwaitingUser = awaitingUser;
     entry.resumeAt = resumeAt;
+    entry.segmentTime = segmentTime;
     const anchorKey = turn.priorInteractiveIndex != null ? turn.priorInteractiveIndex : null;
     if (existing?.key === key && existing.phaseAnchorKey !== anchorKey) {
       entry.phaseTimerStart = NaN;
@@ -1468,46 +1542,39 @@
       }, 260);
     }
     const desired = new Map();
-    const nativeToOpen = [];
     const activeOverflowEls = new Set();
     const mark = (el, flag) => {
       let flags = desired.get(el);
       if (!flags) desired.set(el, flags = new Set());
       flags.add(flag);
     };
-    const anchorEl = (turn.priorInteractiveIndex != null)
-      ? (steps.find(el => Number(el.getAttribute('data-step-index')) === turn.priorInteractiveIndex) ||
-          ownSteps(response, ATTENTION).filter(el => el.getClientRects().length > 0).at(-1) ||
-          null)
-      : null;
-    const anchorTop = anchorEl && host.contains(anchorEl) ? directChildOf(host, anchorEl) : null;
-    const hostChildren = anchorTop ? [...(host.children || [])] : [];
-    const anchorPos = anchorTop ? hostChildren.indexOf(anchorTop) : -1;
-    const isAtOrBeforeAnchor = el => {
-      if (anchorPos < 0 || !host.contains(el)) return false;
-      const top = directChildOf(host, el);
-      const pos = top ? hostChildren.indexOf(top) : -1;
-      return pos >= 0 && pos <= anchorPos;
-    };
-    if (anchorPos >= 0) {
-      mark(host, ANCHOR);
-      for (let i = 0; i <= anchorPos; i++) {
-        const ch = hostChildren[i];
-        if (!ch || ch === entry.bar || ch === entry.spotlights || ch === entry.phases || ch === planTop) continue;
-        mark(ch, PROSE);
+    const anchorEl = boundary || (turn.priorInteractiveIndex != null && !turn.waiting
+      ? allSteps.find(el => Number(el.getAttribute('data-step-index')) === turn.priorInteractiveIndex) : null);
+    const prefix = new Set();
+    // A plan and a question can share a wrapper. Sort direct siblings only
+    // and leave the original React tree and its keyboard order intact.
+    for (const scope of new Set([host, barHost])) {
+      if (anchorEl && scope.contains(anchorEl)) {
+        const stop = directChildOf(scope, anchorEl);
+        mark(scope, ANCHOR);
+        for (const child of scope.children) {
+          if (child === stop || (!child.matches(UI) && !child.matches(PLAN_CONTROL) &&
+              !(planEl && child.contains(planEl)))) {
+            prefix.add(child);
+            mark(child, PROSE);
+            mark(child, HISTORY);
+          }
+          if (child === stop) break;
+        }
       }
-    }
-    if (turn.priorInteractiveIndex != null) {
-      for (const stepEl of steps) {
-        if (!host.contains(stepEl) || stepEl.closest?.('[role="dialog"]') || stepEl.closest?.(`[${FOLD}]`) || stepEl.closest?.('.bleed-contain')) continue;
-        const idx = Number(stepEl.getAttribute('data-step-index'));
-        if (!Number.isFinite(idx) || idx > turn.priorInteractiveIndex) continue;
-        const top = directChildOf(host, stepEl);
-        if (!top || top === entry.bar || top === entry.spotlights || top === entry.phases || top === planTop) continue;
-        if (detailItems.some(d => top.contains(d)) && !hasControl(top)) continue;
+      if (prompt && scope.contains(prompt)) {
+        const top = directChildOf(scope, prompt);
+        mark(scope, ANCHOR);
         mark(top, PROSE);
+        mark(top, PROMPT);
       }
     }
+    const isAtOrBeforeAnchor = el => prefix.has(directChildOf(host, el));
     if (nestedPlan) {
       mark(host, HOST);
       if (planTop && planTop !== entry.bar && planTop !== entry.spotlights) mark(planTop, PLAN);
@@ -1543,7 +1610,7 @@
         }
       }
     }
-    if (turn.running && !turn.streamingAnswer) {
+    if (turn.running && !turn.waitingQuestion && !prompt) {
       const firstWorkIdx = turn.firstActivityIndex ?? (turn.activity.size ? Math.min(...turn.activity.keys()) : Infinity);
       const markOpeningIn = (container, excludedPlan) => {
         for (const stepEl of steps) {
@@ -1604,8 +1671,10 @@
       ? entry.phaseTimerStart
       : ((turn.priorInteractiveIndex != null && Number.isFinite(turn.phaseStartedAt))
           ? turn.phaseStartedAt
-          : (entry.resumeAt > 0 ? entry.resumeAt : turn.sentAt));
-    field(entry.age, (activeVisual && Number.isFinite(timerStart)) ? elapsed(Date.now() - timerStart, english) : '');
+          : (entry.resumeAt > 0 ? entry.resumeAt : segmentTime));
+    entry.clockStart = activeVisual ? timerStart : NaN;
+    entry.pendingUntil = pendingOnly ? segmentTime + PENDING_THINK_THRESHOLD_MS : NaN;
+    updateAge(entry, english);
     field(entry.added, !turn.running && patch ? `+${patch.added}` : '');
     field(entry.removed, !turn.running && patch ? `−${patch.removed}` : '');
     const toolSteps = toolStepElements(steps, turn);
@@ -1620,11 +1689,11 @@
     const spotlitSrcs = syncSpotlights(entry, turn, images, { open, english });
     const visibleSrcs = open && images.length ? visibleToolImageSrcs(toolSteps) : spotlitSrcs;
     syncThumbs(entry, images, { english, visibleSrcs, barWidth });
-    const anchorBefore = anchorPos >= 0 ? (planTop && planTop.parentElement === host ? planTop : entry.bar) : null;
+    const anchorBefore = anchorEl ? (planTop && planTop.parentElement === host ? planTop : entry.bar) : null;
     syncPhases(entry, host, turn, english, anchorBefore);
     const stopWrapNodes = new Set([host, barHost, response, ...groups.flatMap(g => [g.body, g.shell].filter(Boolean))]);
     const excludedWrapSel = `${UI}, ${AUX}, [data-markdown-root], .prose, button, [data-testid="step-plan"], [data-testid="step-plan-chip"]`;
-    const foldableWrapperFor = (leaf, leafText = '') => {
+    const foldableWrapperFor = leaf => {
       let cur = leaf;
       for (let depth = 0; depth < 6; depth++) {
         const p = cur?.parentElement;
@@ -1632,45 +1701,21 @@
         if (p.querySelector?.('[data-markdown-root], .prose, button, [data-ag-turn-activity-row]')) break;
         const activeKids = [...(p.children || [])].filter(ch => ch === cur || !desired.get(ch)?.has(FOLD));
         if (activeKids.length !== 1) break;
-        const pText = (p.textContent || '').replace(/\s+/g, ' ').trim();
-        if (leafText && pText && pText !== leafText) break;
         cur = p;
       }
       return cur;
     };
-    for (const native of ownSteps(response, NATIVE_STATUS)) {
-      if (!hasControl(native)) mark(foldableWrapperFor(native), FOLD);
-    }
-    const phaseTexts = new Set([turn.phase?.text, ...(turn.phaseTexts || [])].filter(Boolean).map(t => t.replace(/\s+/g, ' ').trim()));
-    if (phaseTexts.size && typeof response.querySelectorAll === 'function') {
-      const phaseSig = `${steps.length}|${[...phaseTexts].join('\n')}`;
-      if (entry.phaseFoldSig === phaseSig && Array.isArray(entry.phaseFoldNodes) && entry.phaseFoldNodes.every(n => n.isConnected)) {
-        for (const n of entry.phaseFoldNodes) mark(n, FOLD);
-      } else {
-        const matchedFoldNodes = [];
-        for (const leaf of response.querySelectorAll('div, span, p')) {
-          if (leaf.children.length > 0 || leaf.closest(UI) || leaf.closest(AUX) || leaf.closest(excludedWrapSel)) continue;
-          if (hasControl(leaf)) continue;
-          const txt = (leaf.textContent || '').replace(/\s+/g, ' ').trim();
-          if (!phaseTexts.has(txt)) continue;
-          const wrap = foldableWrapperFor(leaf, txt);
-          mark(wrap, FOLD);
-          matchedFoldNodes.push(wrap);
-        }
-        entry.phaseFoldSig = phaseSig;
-        entry.phaseFoldNodes = matchedFoldNodes;
-      }
-    } else {
-      entry.phaseFoldSig = '';
-      entry.phaseFoldNodes = null;
+    for (const native of statusNodes) {
+      if (hasControl(native)) continue;
+      mark(response.contains(native) ? foldableWrapperFor(native) : native, FOLD);
     }
     if (turn.running) {
       runningResponses.add(response);
-      for (const pending of pendingNodes) if (!hasControl(pending)) mark(pending, FOLD);
+      for (const pending of pendingWorkingNodes(response, host)) if (!hasControl(pending)) mark(pending, FOLD);
     } else {
       runningResponses.delete(response);
     }
-    if ((!turn.running && !awaitingUser) || turn.streamingAnswer) {
+    if (!turn.running && !awaitingUser) {
       for (const ctrl of ownSteps(response, '[data-testid="step-plan-chip"], [data-testid="step-plan"]')) {
         mark(ctrl, FOLD);
         const chipHeader = ctrl.getAttribute?.('data-testid') === 'step-plan-chip'
@@ -1694,9 +1739,7 @@
       }
       if (button.getAttribute('aria-expanded') === 'true') {
         mark(button, USED);
-        entry.attempted.delete(button);
-      } else if (visible && !awaitingUser && !entry.attempted.has(button)) {
-        entry.attempted.add(button);
+      } else if (nativeToOpen && visible && !awaitingUser) {
         nativeToOpen.push(button);
       }
     }
@@ -1814,14 +1857,10 @@
       }
     }
     applyMarks(entry, desired);
-    // Only the verified parent disclosures are opened, and only after the user expands this turn.
-    for (const button of nativeToOpen) {
-      if (button.isConnected && button.getAttribute('aria-expanded') === 'false') button.click();
-    }
     return true;
   }
 
-  function render(targets) {
+  function render(targets, nativeToOpen = null) {
     if (disposed || document.hidden || isRendering) return;
     isRendering = true;
     try {
@@ -1838,6 +1877,8 @@
       if (!targets) {
         attentionNodes = null;
         targets = new Set(document.querySelectorAll(VIEW_RESPONSE));
+        turns.prune(targets);
+        for (const response of historyControls.keys()) if (!targets.has(response)) syncHistory(response);
         for (const [response, entry] of summaries) {
           if (!targets.has(response)) removeSummary(response, entry);
         }
@@ -1845,8 +1886,9 @@
       for (const response of targets) {
         if (!response) continue;
         const view = response.isConnected && response.closest(VIEW);
-        const handled = Boolean(view && !response.closest(AUX) && !response.parentElement?.closest(RESPONSE) &&
-          renderResponse(response, view, english, hasBlockingAttention));
+        const eligible = view && !response.closest(AUX) && !response.parentElement?.closest(RESPONSE);
+        if (!eligible) { turns.sync(response, null); syncHistory(response); }
+        const handled = eligible && renderResponse(response, view, english, hasBlockingAttention, nativeToOpen);
         if (response.isConnected && response.getAttribute?.(INSPECTED) !== '1') {
           response.setAttribute?.(INSPECTED, '1');
         }
@@ -1986,10 +2028,14 @@
           let scheduledAny = false;
           let addedHasResponse = false;
           let addedUserStep = false;
+          let touchedNativeStatus = Boolean(target.closest?.(NATIVE_STATUS));
           for (const node of record.addedNodes) {
             if (node.nodeType !== 1 || node.matches(UI)) continue;
             if (node.matches('[data-testid="user-input-step"]') || (node.firstElementChild && node.querySelector('[data-testid="user-input-step"]'))) {
               addedUserStep = true;
+            }
+            if (node.matches(NATIVE_STATUS) || (node.firstElementChild && node.querySelector(NATIVE_STATUS))) {
+              touchedNativeStatus = true;
             }
             if (node.matches(RESPONSE)) {
               addedHasResponse = true;
@@ -2003,6 +2049,23 @@
                 else schedule(r);
                 scheduledAny = true;
               }
+            }
+          }
+          if (!touchedNativeStatus) {
+            for (const node of record.removedNodes) {
+              if (node.nodeType === 1 && !node.matches(UI) && (node.matches(NATIVE_STATUS) || (node.firstElementChild && node.querySelector(NATIVE_STATUS)))) {
+                touchedNativeStatus = true;
+                break;
+              }
+            }
+          }
+          if (touchedNativeStatus && !addedHasResponse) {
+            const viewResponses = [...view.querySelectorAll(RESPONSE)].filter(r => !r.closest(AUX) && !r.parentElement?.closest(RESPONSE));
+            const latestResp = viewResponses[viewResponses.length - 1];
+            if (latestResp) {
+              if (canPrePaintFlush) syncNewResponses.push(latestResp);
+              else schedule(latestResp);
+              scheduledAny = true;
             }
           }
           if (addedUserStep && !addedHasResponse && document.documentElement?.getAttribute?.('data-ag-micro-user-enter') === '1') {
@@ -2132,13 +2195,26 @@
     attributeFilter: ['aria-expanded', 'data-status', 'data-cascade-id', 'data-ag-lang'] });
   document.addEventListener('visibilitychange', onVisibilityChange);
   document.addEventListener('click', onRowDisclosureClick, true);
-  // Recheck live React state even if completion did not add a DOM node.
+
+  function updateAge(entry, english) {
+    field(entry.age, Number.isFinite(entry.clockStart) ? elapsed(Date.now() - entry.clockStart, english) : '');
+  }
+
   const tick = window.setInterval(() => {
-    if (runningResponses.size) attentionNodes = null;
-    for (const response of runningResponses) schedule(response);
+    if (document.hidden || disposed) return;
+    turns.poll();
+    if (!runningResponses.size) return;
+    const english = isEnglish();
+    for (const response of runningResponses) {
+      const entry = summaries.get(response);
+      if (Date.now() >= entry.pendingUntil) schedule(response);
+      else updateAge(entry, english);
+    }
   }, 1000);
   ctx?.onCleanup?.(() => {
     disposed = true;
+    turns.prune();
+    for (const response of historyControls.keys()) syncHistory(response);
     document.documentElement?.removeAttribute?.(ACTIVE_DOC_ATTR);
     for (const el of document.querySelectorAll?.(`[${INSPECTED}]`) || []) el.removeAttribute(INSPECTED);
     observer.disconnect();

@@ -43,11 +43,12 @@ export const MODULE_REGISTRY = {
     css: [],
   },
   'turn-timing': {
-    js: ['modules/turn-timing/turn-timing.js'],
+    js: ['modules/shared/native-turn.js', 'modules/turn-timing/turn-timing.js'],
     css: ['modules/turn-timing/turn-timing.css'],
   },
   'turn-activity': {
     js: [
+      'modules/shared/native-turn.js',
       'modules/turn-activity/corner-dots.js',
       'modules/turn-activity/turn-activity-model.js',
       'modules/turn-activity/turn-activity.js',
@@ -120,12 +121,15 @@ export function buildCustomAssets({
   rootDir = REPO_ROOT,
 } = {}) {
   const selected = resolveModuleList(modules);
+  const included = new Set();
   const jsParts = [JS_HEADER];
   const cssParts = [CSS_HEADER];
 
   for (const modName of selected) {
     const spec = MODULE_REGISTRY[modName];
     for (const rel of spec.js) {
+      if (included.has(rel)) continue;
+      included.add(rel);
       const abs = join(rootDir, rel);
       if (!existsSync(abs)) {
         throw new Error(`Missing module JS file: ${abs}`);

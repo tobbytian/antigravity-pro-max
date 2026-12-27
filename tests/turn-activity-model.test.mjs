@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-const source = readFileSync(new URL('../modules/turn-activity/turn-activity-model.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../modules/shared/native-turn.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../modules/turn-activity/turn-activity-model.js', import.meta.url), 'utf8');
 const model = runInNewContext(`${source}\nagTurnActivityModel`, { URL, btoa });
 const user = { step: { case: 'userInput' }, metadata: { createdAt: '2026-12-05T09:00:00Z', sourceTrajectoryStepInfo: { stepIndex: 14 } } };
 const reply = { step: { case: 'plannerResponse', value: { response: 'A final answer' } }, status: 3 };
@@ -299,4 +299,50 @@ test('phaseLogs records prior phase tool summary and milestone prose while runni
 
   const settled = turn([opening, read1, read2, milestone, { ...cmd1, status: 3 }, finalReply], false);
   assert.deepEqual(plain(settled.phaseLogs), []);
+});
+
+test('active steps can change in place without retaining a cached thinking state', () => {
+  const read = tool('read_file', 15);
+  const planner = { step: { case: 'plannerResponse', value: { thinking: 'planning' } },
+    status: 8, metadata: { sourceTrajectoryStepInfo: { stepIndex: 16 } } };
+  assert.equal(turn([read, planner], true).thinking, true);
+  planner.step.value.response = '开始查看。';
+  const writing = turn([read, planner], true);
+  assert.equal(writing.thinking, false);
+  assert.equal(writing.writing, true);
+  planner.step.value.toolCalls = [{ name: 'read_file' }];
+  assert.equal(turn([read, planner], true).writing, false);
+});
+
+test('phase and total count the same completed calls, failures and interruptions exactly once', () => {
+  const steps = [
+    tool('read_file', 15, 2), tool('read_file', 16, 3, {}, { id: 'tool-15' }),
+    tool('read_file', 17, 3, {}, { id: 'tool-15' }), tool('run_command', 18, 7),
+    tool('run_command', 19, 12), edit(20, 'file:///work/a.js', ['LINE_INSERT']),
+    { step: { case: 'plannerResponse', value: { response: '开始验证。' } },
+      status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 21 } } },
+    tool('run_command', 22, 2),
+  ];
+  const result = turn(steps, true);
+  const phase = result.phaseLogs[0];
+  assert.equal(result.counts.read, 1);
+  assert.equal(result.counts.failed, 1);
+  assert.equal(result.counts.stopped, 1);
+  assert.deepEqual(phase.counts, result.counts);
+  assert.deepEqual(phase.patch, result.patch);
+});
+
+test('successive questions split tool counts, including native interaction metadata', () => {
+  const first = tool('default_api:ask_question', 16);
+  const second = tool('generic', 19);
+  second.completedInteractions = [{ response: { interaction: { case: 'askQuestion' } } }];
+  const result = turn([tool('read_file', 15), first, tool('run_command', 17), second,
+    tool('grep_search', 20), reply]);
+  assert.equal(result.history.length, 2);
+  assert.equal(result.history[0].summary.counts.read, 1);
+  assert.equal(result.history[1].summary.counts.command, 1);
+  assert.equal(result.segmentStart, 19);
+  assert.equal(result.counts.read + result.counts.command, 0);
+  assert.equal(result.counts.search, 1);
+  assert.deepEqual([...result.toolSteps], [20]);
 });

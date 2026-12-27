@@ -12,21 +12,14 @@
   const viewSelector = '[data-testid="conversation-view"], [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"]';
   const labelClass = 'ag-turn-timing';
   const excludedActionAncestors = '[role="dialog"], [data-testid="changed-files-card"], [data-testid="turn-cards-container"], [data-testid="step-plan"], [data-testid="step-plan-chip"], [data-ag-turn-activity-bar]';
-  const failedStepStatuses = new Set([6, 7, 12, 'CORTEX_STEP_STATUS_CANCELED', 'CORTEX_STEP_STATUS_ERROR', 'CORTEX_STEP_STATUS_INTERRUPTED']);
+  const failedStepStatuses = new Set(['canceled', 'error', 'interrupted']);
   const labels = new Map();
+  const turns = agNativeTurn.watch(anchor => {
+    // Streamed tokens do not change a completion timestamp.
+    if (labels.has(anchor) || !agNativeTurn.read(anchor)?.state.running) schedule();
+  });
   const userTimeCache = new WeakMap();
-  const turnTimeCache = new WeakMap();
-
-  // Antigravity attaches the rendered step and turn to the React ancestors of these two rows.
-  function findProps(element, matches) {
-    const key = Object.keys(element).find(name => name.startsWith('__reactFiber$'));
-    let fiber = key && element[key];
-    for (let depth = 0; fiber && depth < 30; depth++, fiber = fiber.return) {
-      const props = fiber.memoizedProps;
-      if (props && matches(props)) return props;
-    }
-    return null;
-  }
+  const { findProps } = agNativeTurn;
 
   function timestamp(value) {
     if (typeof value === 'string') return Date.parse(value);
@@ -70,27 +63,27 @@
     return step?.step?.case || step?.type;
   }
 
-  function completedTurn({ container, isRunning, continuesIntoNextTurn }) {
-    if ((container.isLatest && isRunning) || continuesIntoNextTurn) return null;
+  function completedTurn({ container, state, continuesIntoNextTurn }) {
+    if (state.status !== 'idle' || continuesIntoNextTurn) return null;
     let sentAt = NaN;
     let answerAt = NaN;
     let hasUser = false;
     for (const step of container.steps) {
       const kind = stepKind(step);
-      if (kind === 'userInput' || kind === 14 || kind === 'CORTEX_STEP_TYPE_USER_INPUT') {
+      if (agNativeTurn.isUser(step)) {
         if (hasUser) break;
         hasUser = true;
         sentAt = timestamp(step.metadata?.createdAt);
       } else if (kind === 'plannerResponse' || kind === 15 || kind === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE') {
         const answer = step.step?.value || step.plannerResponse;
-        if (step.status !== 3 && step.status !== 'CORTEX_STEP_STATUS_DONE') {
+        if (agNativeTurn.statusOf(step) !== 'done') {
           answerAt = NaN;
           continue;
         }
         if (answer?.response || answer?.modifiedResponse || answer?.media?.length) {
           answerAt = timestamp(step.metadata?.completedAt ?? step.metadata?.finishedGeneratingAt);
         }
-      } else if (failedStepStatuses.has(step?.status)) {
+      } else if (failedStepStatuses.has(agNativeTurn.statusOf(step))) {
         answerAt = NaN;
       }
     }
@@ -218,8 +211,14 @@
 
   function render() {
     if (document.hidden) return;
-    const english = (window.__ag_runtime_ui_lang || ctx.config.installedLocale) === 'en' || ctx.modules?.i18n === false;
+    const agLang = String(document.documentElement?.getAttribute?.('data-ag-lang') || '').trim().toLowerCase();
+    const nativeLang = String(document.documentElement?.lang || '').trim().toLowerCase();
+    const english = agLang
+      ? agLang === 'en'
+      : !(nativeLang.startsWith('zh') || nativeLang.startsWith('ja')) &&
+        ((window.__ag_runtime_ui_lang || ctx.config.installedLocale) === 'en' || ctx.config.installedLocale === 'none');
     const seen = new Set();
+    const responses = new Set();
     document.querySelectorAll(`${userSelector}, ${responseSelector}`).forEach(anchor => {
       if (!anchor.closest(viewSelector)) return;
       if (anchor.matches(userSelector)) {
@@ -233,62 +232,17 @@
         }
         if (renderLabel(anchor, sentAt, null, english)) seen.add(anchor);
       } else {
+        const props = agNativeTurn.read(anchor);
+        responses.add(anchor);
+        turns.sync(anchor, props);
+        if (!props || props.state.running) return;
         const actionRow = findNativeActionRow(anchor);
         if (!actionRow) return;
-        let turn = turnTimeCache.get(anchor);
-        if (!turn) {
-          const resolveTurnProps = (el) => {
-            if (!el) return null;
-            const legacy = findProps(el, p => Array.isArray(p.container?.steps) && typeof p.isRunning === 'boolean');
-            if (legacy) return legacy;
-            const base =
-              findProps(el, p => Array.isArray(p.container?.steps) && Object.hasOwn(p, 'continuesIntoNextTurn')) ||
-              findProps(el, p => Array.isArray(p.container?.steps));
-            if (!base) return null;
-            let isRunning = false;
-            if (base.container.isLatest !== false) {
-              let resolved = null;
-              const wf = typeof el.querySelector === 'function' ? el.querySelector('button[data-testid="worked-for-collapsible"]') : null;
-              if (wf) {
-                const wKey = Object.keys(wf).find(name => name.startsWith('__reactFiber$'));
-                let wfFiber = wKey && wf[wKey];
-                for (let depth = 0; wfFiber && depth < 10; depth++, wfFiber = wfFiber.return) {
-                  if (typeof wfFiber.memoizedProps?.isRunning === 'boolean') {
-                    resolved = wfFiber.memoizedProps.isRunning;
-                    break;
-                  }
-                }
-              }
-              if (resolved === null) {
-                const rKey = Object.keys(el).find(name => name.startsWith('__reactFiber$'));
-                let rFiber = rKey && el[rKey];
-                for (let depth = 0; rFiber && depth < 20; depth++, rFiber = rFiber.return) {
-                  const p = rFiber.memoizedProps;
-                  if (p && !Array.isArray(p.container?.steps) && p.status !== undefined) {
-                    if (p.status === 2 || p.status === 'CASCADE_RUN_STATUS_RUNNING' || p.status === 'RUNNING') {
-                      resolved = true;
-                    }
-                    break;
-                  }
-                }
-              }
-              if (resolved === null) {
-                resolved = base.container.steps.some(s =>
-                  [1, 2, 8, 11].includes(s?.status) ||
-                  /^(?:CORTEX_STEP_STATUS_)?(?:PENDING|RUNNING|GENERATING|QUEUED)$/i.test(String(s?.status || ''))
-                );
-              }
-              isRunning = Boolean(resolved);
-            }
-            return { ...base, isRunning };
-          };
-          const props = resolveTurnProps(anchor);
-          turn = props && completedTurn(props);
-          if (turn) turnTimeCache.set(anchor, turn);
-        }
+        const turn = completedTurn(props);
         if (turn && renderLabel(anchor, turn.answerAt, turn.answerAt - turn.sentAt, english, actionRow)) seen.add(anchor);
       }
     });
+    turns.prune(responses);
     for (const [anchor, { element }] of labels) {
       if (!seen.has(anchor)) {
         element.remove();
@@ -306,14 +260,15 @@
     }, 100);
   }
   const observer = new MutationObserver(records => {
-    if (records.some(record => !record.target.closest?.(`.${labelClass}`) &&
+    if (records.some(record => !record.target.closest?.(`.${labelClass}, [data-ag-turn-activity-bar]`) &&
       [...record.addedNodes, ...record.removedNodes].some(node => !node.classList?.contains(labelClass)))) schedule();
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('visibilitychange', schedule);
   // A native status update can commit without changing the chat DOM.
-  const refreshTimer = window.setInterval(render, 1000);
+  const refreshTimer = window.setInterval(() => { if (!document.hidden) turns.poll(); }, 1000);
   ctx.onCleanup(() => {
+    turns.prune();
     observer.disconnect();
     window.clearTimeout(timer);
     window.clearInterval(refreshTimer);

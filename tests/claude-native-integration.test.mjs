@@ -278,7 +278,7 @@ test('claude-native presets, settings flags, and core manifest hashes are consis
 });
 
 test('turn-activity-model extracts concrete targets and turn-activity formats named captions', () => {
-  const modelCode = readFileSync(join(REPO_ROOT, 'modules/turn-activity/turn-activity-model.js'), 'utf8');
+  const modelCode = readFileSync(new URL('../modules/shared/native-turn.js', import.meta.url), 'utf8') + '\n' + readFileSync(join(REPO_ROOT, 'modules/turn-activity/turn-activity-model.js'), 'utf8');
   const modelCtx = {};
   runInNewContext(`${modelCode}; this.agTurnActivityModel = agTurnActivityModel;`, modelCtx);
   const { describeTurn } = modelCtx.agTurnActivityModel;

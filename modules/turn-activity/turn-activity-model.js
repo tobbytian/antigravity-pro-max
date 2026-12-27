@@ -1,6 +1,6 @@
 /* __AG_PLUGIN_TURN_ACTIVITY_MODEL_START__ */
 const agTurnActivityModel = (() => {
-  const NUMERIC_STATES = new Map([[1, 'pending'], [2, 'running'], [3, 'done'], [4, 'invalid'], [5, 'cleared'], [6, 'canceled'], [7, 'error'], [8, 'generating'], [9, 'waiting'], [11, 'queued'], [12, 'interrupted']]);
+  const { ACTIVE, statusOf, isUser } = agNativeTurn;
   const TOOL_GROUPS = {
     edit: new Set(['code_action', 'edit_file', 'write_file', 'create_file', 'apply_patch', 'apply_diff', 'replace_file_content', 'multi_replace_file_content', 'delete_file']),
     read: new Set(['read_file', 'view_file', 'view_file_outline', 'read_document', 'view_code_item', 'list_directory', 'list_dir']),
@@ -11,7 +11,6 @@ const agTurnActivityModel = (() => {
   const SUBAGENT_TOOLS = new Set(['invoke_subagent', 'send_message', 'manage_subagents', 'define_subagent', 'swarm', 'run_workflow', 'browser_subagent', 'subagent']);
   const INTERACTIVE_PROMPT_NAMES = /^(?:ask(?:_user)?_question|request_user_input|request_approval|notify_user)$/;
   const PRESERVE_NAMES = /^(?:update_steps|update_plan|update_plan_file|task_list|manage_task|ask(?:_user)?_question|notify_user|request_approval|request_user_input|send_user_input|send_command_input|task_completion|open_artifact)$/;
-  const ACTIVE = new Set(['pending', 'running', 'generating', 'queued']);
 
   function field(value, name) {
     return value && typeof value === 'object' && Object.hasOwn(value, name) ? value[name] : undefined;
@@ -32,15 +31,6 @@ const agTurnActivityModel = (() => {
   function nameOf(value) {
     if (typeof value !== 'string') return '';
     return value.split(/[.:/]/).at(-1).replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/-/g, '_').toLowerCase();
-  }
-
-  function statusOf(step) {
-    const value = step?.status ?? step?.metadata?.status;
-    return typeof value === 'number' ? NUMERIC_STATES.get(value) : String(value || '').replace(/^CORTEX_STEP_STATUS_/, '').toLowerCase();
-  }
-
-  function isUser(step) {
-    return step?.step?.case === 'userInput' || step?.type === 14 || step?.type === 'CORTEX_STEP_TYPE_USER_INPUT';
   }
 
   function finalTextOrMedia(value) {
@@ -67,11 +57,18 @@ const agTurnActivityModel = (() => {
     return Array.isArray(calls) && calls.some(tc => INTERACTIVE_PROMPT_NAMES.test(nameOf(tc?.name)));
   }
 
+  function isQuestion(step) {
+    return step?.step?.case === 'askQuestion' ||
+      step?.requestedInteraction?.interaction?.case === 'askQuestion' ||
+      step?.completedInteractions?.some(event => event.response?.interaction?.case === 'askQuestion') ||
+      /^ask(?:_user)?_question$/.test(nameOf(step?.metadata?.toolCall?.name));
+  }
+
   function isInteractivePromptStep(step) {
     if (!step) return false;
     const kind = nameOf(step.step?.case || String(step.type || '').replace(/^CORTEX_STEP_TYPE_/, '').toLowerCase());
     const name = nameOf(step.metadata?.toolCall?.name) || kind;
-    return INTERACTIVE_PROMPT_NAMES.test(name) || INTERACTIVE_PROMPT_NAMES.test(kind);
+    return isQuestion(step) || INTERACTIVE_PROMPT_NAMES.test(name) || INTERACTIVE_PROMPT_NAMES.test(kind);
   }
 
   function isNarrationCandidate(step) {
@@ -422,7 +419,103 @@ const agTurnActivityModel = (() => {
     return '';
   }
 
-  function describeTurn(props) {
+  function deriveStep(step, identity, index) {
+    const argsJson = step?.metadata?.toolCall?.argumentsJson;
+    const origArgsJson = step?.metadata?.toolCall?.originalArgumentsJson;
+    const valRef = step?.step?.value;
+    const resultRef = valRef?.result ?? step?.codeAction?.actionResult;
+    const isTool = isToolStep(step);
+    const cacheable = isTool && statusOf(step) === 'done';
+    const cachedStep = cacheable && stepDerivedCache.get(step);
+    if (cachedStep &&
+      cachedStep.status === step.status &&
+      cachedStep.argsJson === argsJson &&
+      cachedStep.origArgsJson === origArgsJson &&
+      cachedStep.valRef === valRef &&
+      cachedStep.resultRef === resultRef &&
+      cachedStep.identity === identity &&
+      cachedStep.index === index
+    ) return cachedStep;
+    const stepKind = isTool ? nameOf(step.step?.case || String(step.type || '').replace(/^CORTEX_STEP_TYPE_/, '').toLowerCase()) : '';
+    const stepName = isTool ? (nameOf(step.metadata?.toolCall?.name) || stepKind) : '';
+    const item = classify(step);
+    const isConcrete = Boolean(item && item.kind !== 'process' && item.kind !== 'thinking');
+    const summary = (isTool || isConcrete) ? toolSummaryOf(step) : '';
+    const editInfo = item?.kind === 'edit' ? findEdit(step) : null;
+    const target = isConcrete ? extractTarget(step, item.kind, editInfo?.key) : '';
+    const stepImages = [];
+    const stepSeen = new Set();
+    extractImages(step, identity, index, stepImages, stepSeen);
+    const derived = {
+      status: step?.status,
+      argsJson,
+      origArgsJson,
+      valRef,
+      resultRef,
+      identity,
+      index,
+      isTool,
+      stepName,
+      summary,
+      mcp: isTool ? extractMcp(step, stepKind, stepName) : null,
+      skill: isTool ? extractSkill(step, stepName) : null,
+      item,
+      isConcrete,
+      editInfo,
+      target,
+      phase: extractPhase(step, index),
+      images: stepImages,
+    };
+    if (cacheable) stepDerivedCache.set(step, derived);
+    return derived;
+  }
+
+  // Both the current turn and each phase consume the same classified calls.
+  function summarize(actions) {
+    const counts = { edit: 0, read: 0, search: 0, command: 0, mcp: 0, skill: 0, subagent: 0, other: 0, failed: 0, stopped: 0 };
+    const files = new Set(), mcps = new Set(), skills = new Set(), subagents = new Set();
+    const readFiles = new Set(), editFiles = new Set(), searchTerms = new Set(), commands = new Set();
+    let unknownEdits = 0, patchCount = 0, added = 0, removed = 0;
+    for (const { item, target, editInfo, failed } of actions) {
+      if (item.state === 'canceled' || item.state === 'interrupted') { counts.stopped++; continue; }
+      if (failed) { counts.failed++; continue; }
+      counts[item.kind]++;
+      if (item.kind === 'read' && target) readFiles.add(target);
+      if (item.kind === 'search' && target) searchTerms.add(target);
+      if (item.kind === 'command' && target) commands.add(target);
+      if (item.kind === 'skill' && item.skill) skills.add(item.skill);
+      if (item.kind === 'subagent' && item.label) subagents.add(item.label);
+      if (item.kind === 'mcp') {
+        const label = item.server || item.tool || item.name;
+        if (label) mcps.add(label);
+      }
+      if (item.kind === 'edit') {
+        const { key, patch } = editInfo;
+        if (target) editFiles.add(target);
+        if (key) files.add(key); else unknownEdits++;
+        if (patch) { patchCount++; added += patch.added; removed += patch.removed; }
+      }
+    }
+    return {
+      counts, files: files.size, unknownEdits,
+      mcps: [...mcps], skills: [...skills], subagents: [...subagents],
+      readFiles: [...readFiles], editFiles: [...editFiles], searchTerms: [...searchTerms], commands: [...commands],
+      patch: patchCount && patchCount === counts.edit ? { added, removed } : null,
+    };
+  }
+
+  function recordAction(actions, seenCalls, step, derived) {
+    const { index, item, target, editInfo } = derived;
+    if (!derived.isConcrete) return;
+    const failed = item.state === 'error' || item.state === 'invalid' || Boolean(step.error);
+    if (!failed && !['done', 'canceled', 'interrupted'].includes(item.state)) return;
+    const id = step.metadata?.toolCall?.id || index;
+    if (id != null && seenCalls.has(id)) return;
+    if (id != null) seenCalls.add(id);
+    actions.set(step, { item, target, editInfo, failed });
+  }
+
+  function describeTurn(props, questions) {
     const steps = props?.container?.steps;
     if (!Array.isArray(steps) || props.continuesIntoNextTurn) return null;
     const users = steps.filter(isUser);
@@ -444,79 +537,66 @@ const agTurnActivityModel = (() => {
       identity = firstIdx != null ? `wake-${firstIdx}` : Number.isFinite(sentAt) ? `wake-at-${sentAt}` : '';
       if (!identity) return null;
     }
-    const lastIndex = indexOfStep(after.at(-1));
-    const hasActiveStep = after.some(step => ACTIVE.has(statusOf(step)));
-    const running = Boolean(props.container.isLatest !== false && (props.isRunning || hasActiveStep));
-    const answer = after.findLast(step => (step?.step?.case === 'plannerResponse' || step?.type === 15 || step?.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE') &&
-      statusOf(step) === 'done' && finalTextOrMedia(step.step?.value ?? step.plannerResponse));
-    const answerIndex = indexOfStep(answer);
-    const hasAnswer = Boolean(answer);
-    const waiting = after.some(step => statusOf(step) === 'waiting');
-    const hasInteractiveSteps = after.some(isInteractivePromptStep);
-    let priorInteractivePos = -1;
-    let priorInteractiveIndex = null;
+    // A completed question closes its own segment, even when React has
+    // unmounted the underlying tool rows. Count calls from the step data.
+    const { running, waiting } = props.state ?? agNativeTurn.stateFor(props);
+    let segmentStart = null, priorInteractiveIndex = null, resumePos = -1;
     let phaseStartedAt = NaN;
-    // Lock the anchor monotonically across running and waiting transitions so earlier history
-    // never flips between order:0 and order:5 or resets the phase timer back to turn.sentAt.
-    for (let pos = after.length - 1; pos >= 0; pos--) {
+    const history = [];
+    let waitingQuestion = false;
+    let begin = 0;
+    for (let pos = 0; pos < after.length; pos++) {
       const step = after[pos];
-      if (!isInteractivePromptStep(step)) continue;
-      const st = statusOf(step);
-      if (ACTIVE.has(st)) continue;
-      const stepIdx = indexOfStep(step);
-      if (stepIdx == null) continue;
-      if (st === 'waiting') {
-        priorInteractivePos = pos;
-        priorInteractiveIndex = stepIdx;
-        break;
+      const index = indexOfStep(step);
+      if (index == null) continue;
+      const rendered = questions?.answered.has(index);
+      if (!rendered && !isInteractivePromptStep(step)) continue;
+      const state = statusOf(step);
+      if (state === 'waiting') {
+        waitingQuestion = Boolean(isQuestion(step));
+        priorInteractiveIndex = index;
+        continue;
       }
-      const hasFollowup = after.slice(pos + 1).some(next => {
-        if (!next) return false;
-        const nextIdx = indexOfStep(next);
-        if (nextIdx != null && nextIdx <= stepIdx) return false;
-        const item = classify(next);
-        return Boolean(item && item.kind !== 'process') ||
-          ((next.step?.case === 'plannerResponse' || next.type === 15 || next.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE') &&
-            (ACTIVE.has(statusOf(next)) || finalTextOrMedia(next.step?.value ?? next.plannerResponse)));
-      });
-      if (hasFollowup || waiting) {
-        priorInteractivePos = pos;
-        priorInteractiveIndex = stepIdx;
-        for (let j = pos + 1; j < after.length; j++) {
-          const ts = stamp(after[j]?.metadata?.createdAt);
-          if (Number.isFinite(ts)) { phaseStartedAt = ts; break; }
-        }
-        break;
+      if (state !== 'done') continue;
+      priorInteractiveIndex = index;
+      resumePos = pos + 1;
+      if (rendered || (!questions && isQuestion(step))) {
+        const summary = describeSegment(after.slice(begin, pos), {
+          identity, startIndex: segmentStart ?? startIndex, running: false, waiting: false,
+        });
+        history.push({ index, summary });
+        segmentStart = index;
+        begin = pos + 1;
       }
     }
-    if (priorInteractiveIndex != null && !Number.isFinite(phaseStartedAt)) {
-      for (let pos = priorInteractivePos; pos >= 0; pos--) {
-        const step = after[pos];
-        if (!isInteractivePromptStep(step) || ACTIVE.has(statusOf(step)) || statusOf(step) === 'waiting') continue;
-        for (let j = pos + 1; j < after.length; j++) {
-          const ts = stamp(after[j]?.metadata?.createdAt);
-          if (Number.isFinite(ts)) { phaseStartedAt = ts; break; }
-        }
+    if (resumePos >= 0) {
+      for (let i = resumePos; i < after.length; i++) {
+        phaseStartedAt = stamp(after[i]?.metadata?.createdAt);
         if (Number.isFinite(phaseStartedAt)) break;
       }
     }
+    if (begin) after = after.slice(begin);
+    const hasInteractiveSteps = priorInteractiveIndex != null || after.some(isInteractivePromptStep);
+    return {
+      history, segmentStart, waitingQuestion, priorInteractiveIndex, phaseStartedAt, hasInteractiveSteps, sentAt,
+      ...describeSegment(after, { identity, startIndex, running, waiting, priorInteractiveIndex, wake: !users.length }),
+    };
+  }
+
+  function describeSegment(after, { identity, startIndex, running, waiting, priorInteractiveIndex, wake }) {
+    const lastIndex = indexOfStep(after.at(-1));
+    const answer = after.findLast(step => (step?.step?.case === 'plannerResponse' || step?.type === 15 || step?.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE') &&
+      statusOf(step) === 'done' && finalTextOrMedia(step.step?.value ?? step.plannerResponse));
+    const answerIndex = indexOfStep(answer);
+    const hasAnswer = Boolean(answer);
     const activity = new Map();
     const stepMeta = new Map();
     const toolSteps = new Set();
     const collisions = new Set();
-    const counts = { edit: 0, read: 0, search: 0, command: 0, mcp: 0, skill: 0, subagent: 0, other: 0, failed: 0, stopped: 0 };
-    const files = new Set();
-    const mcps = new Set();
-    const skills = new Set();
-    const subagents = new Set();
+    const actions = new Map();
     const activeSubagentSteps = new Set();
-    const readFiles = new Set();
-    const editFiles = new Set();
-    const searchTerms = new Set();
-    const commands = new Set();
-    const phaseTexts = new Set();
     const plannerIndices = [];
-    let unknownEdits = 0, successfulEdits = 0, patchCount = 0, added = 0, removed = 0, current = null, latest = null, latestStepIndex = null, phase = null, thinkingActive = false;
+    let current = null, latest = null, latestStepIndex = null, phase = null, thinkingActive = false;
     let firstActivityIndex = null, lastActivityIndex = null;
     const seenCalls = new Set();
     const images = [];
@@ -526,60 +606,7 @@ const agTurnActivityModel = (() => {
       if (index != null && (step?.step?.case === 'plannerResponse' || step?.type === 15 || step?.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE')) {
         plannerIndices.push(index);
       }
-      const argsJson = step?.metadata?.toolCall?.argumentsJson;
-      const origArgsJson = step?.metadata?.toolCall?.originalArgumentsJson;
-      const valRef = step?.step?.value;
-      const resultRef = valRef?.result ?? step?.codeAction?.actionResult;
-      const cachedStep = step && typeof step === 'object' ? stepDerivedCache.get(step) : null;
-      const cacheHit = Boolean(
-        cachedStep &&
-        cachedStep.status === step.status &&
-        cachedStep.argsJson === argsJson &&
-        cachedStep.origArgsJson === origArgsJson &&
-        cachedStep.valRef === valRef &&
-        cachedStep.resultRef === resultRef &&
-        cachedStep.identity === identity &&
-        cachedStep.index === index
-      );
-
-      let derived;
-      if (cacheHit) {
-        derived = cachedStep;
-      } else {
-        const isTool = isToolStep(step);
-        const stepKind = isTool ? nameOf(step.step?.case || String(step.type || '').replace(/^CORTEX_STEP_TYPE_/, '').toLowerCase()) : '';
-        const stepName = isTool ? (nameOf(step.metadata?.toolCall?.name) || stepKind) : '';
-        const item = classify(step);
-        const isConcrete = Boolean(item && item.kind !== 'process' && item.kind !== 'thinking');
-        const summary = (isTool || isConcrete) ? toolSummaryOf(step) : '';
-        const editInfo = item?.kind === 'edit' ? findEdit(step) : null;
-        const target = isConcrete ? extractTarget(step, item.kind, editInfo?.key) : '';
-        const stepImages = [];
-        const stepSeen = new Set();
-        extractImages(step, identity, index, stepImages, stepSeen);
-        derived = {
-          status: step?.status,
-          argsJson,
-          origArgsJson,
-          valRef,
-          resultRef,
-          identity,
-          index,
-          isTool,
-          stepName,
-          summary,
-          mcp: isTool ? extractMcp(step, stepKind, stepName) : null,
-          skill: isTool ? extractSkill(step, stepName) : null,
-          item,
-          isConcrete,
-          editInfo,
-          target,
-          phase: extractPhase(step, index),
-          images: stepImages,
-        };
-        if (step && typeof step === 'object') stepDerivedCache.set(step, derived);
-      }
-
+      const derived = deriveStep(step, identity, index);
       if (derived.isTool && index != null) {
         toolSteps.add(index);
         if (firstActivityIndex == null || index < firstActivityIndex) firstActivityIndex = index;
@@ -598,10 +625,7 @@ const agTurnActivityModel = (() => {
           images.push(img);
         }
       }
-      if (derived.phase) {
-        phase = derived.phase;
-        phaseTexts.add(derived.phase.text);
-      }
+      if (derived.phase) phase = derived.phase;
       const item = derived.item;
       if (item && index != null && !collisions.has(index)) {
         if (activity.has(index)) { activity.delete(index); collisions.add(index); }
@@ -613,99 +637,24 @@ const agTurnActivityModel = (() => {
       }
       if (!item) continue;
       if (item.kind === 'thinking' && ACTIVE.has(item.state)) thinkingActive = true;
-      const isConcrete = derived.isConcrete;
-      const summary = derived.summary;
-      const editInfo = derived.editInfo;
-      const target = derived.target;
-      if (ACTIVE.has(item.state) && isConcrete) {
-        current = { ...item, summary, target };
+      if (!derived.isConcrete) continue;
+      const { summary, target } = derived;
+      latest = { ...item, summary, target };
+      if (index != null) latestStepIndex = index;
+      if (ACTIVE.has(item.state)) {
+        current = latest;
+        if (item.kind === 'subagent' && index != null) activeSubagentSteps.add(index);
       }
-      if (isConcrete) {
-        latest = { ...item, summary, target };
-        if (index != null) latestStepIndex = index;
-      }
-      if (item.kind === 'subagent' && ACTIVE.has(item.state) && index != null) {
-        activeSubagentSteps.add(index);
-      }
-      if (!isConcrete) continue;
-      const id = step.metadata?.toolCall?.id || (index == null ? null : index);
-      if (id != null && seenCalls.has(id)) continue;
-      if (id != null) seenCalls.add(id);
-      if (item.state === 'canceled' || item.state === 'interrupted') { counts.stopped++; continue; }
-      if (item.state === 'error' || item.state === 'invalid' || step.error) { counts.failed++; continue; }
-      if (item.state !== 'done') continue;
-      counts[item.kind]++;
-      if (item.kind === 'read' && target) readFiles.add(target);
-      if (item.kind === 'search' && target) searchTerms.add(target);
-      if (item.kind === 'command' && target) commands.add(target);
-      if (item.kind === 'mcp') {
-        const label = item.server || item.tool || item.name;
-        if (label) mcps.add(label);
-        continue;
-      }
-      if (item.kind === 'skill') {
-        if (item.skill) skills.add(item.skill);
-        continue;
-      }
-      if (item.kind === 'subagent') {
-        if (item.label) subagents.add(item.label);
-        continue;
-      }
-      if (item.kind !== 'edit') continue;
-      successfulEdits++;
-      const { key, patch } = editInfo;
-      if (target) editFiles.add(target);
-      if (key) files.add(key); else unknownEdits++;
-      if (patch) { patchCount++; added += patch.added; removed += patch.removed; }
+      recordAction(actions, seenCalls, step, derived);
     }
-    const hasOpenPlanSteps = () => {
-      for (let i = after.length - 1; i >= 0; i--) {
-        const step = after[i];
-        if (!step || typeof step !== 'object') continue;
-        const calls = [step.metadata?.toolCall, ...(step.step?.value?.toolCalls || []), ...(step.plannerResponse?.toolCalls || [])];
-        let rawList = Array.isArray(step.updateSteps?.steps) ? step.updateSteps.steps : null;
-        if (!rawList) {
-          for (let j = calls.length - 1; j >= 0; j--) {
-            const call = calls[j];
-            const cname = nameOf(call?.name);
-            if (cname !== 'update_steps' && cname !== 'update_plan') continue;
-            const args = parseArgs(call?.argumentsJson ?? call?.originalArgumentsJson ?? call?.args);
-            if (Array.isArray(args?.steps) && args.steps.length) { rawList = args.steps; break; }
-          }
-        }
-        if (!Array.isArray(rawList) || !rawList.length) continue;
-        return rawList.some(entry => /^(?:pending|in_progress)$/i.test(String(entry?.status || 'pending').trim()));
-      }
-      return false;
-    };
-    let streamingAnswerIndex = null;
-    if (running && lastActivityIndex != null) {
-      const openPlan = hasOpenPlanSteps();
-      for (let pos = 0; pos < after.length; pos++) {
-        const step = after[pos];
-        const idx = indexOfStep(step);
-        if (idx == null || idx <= lastActivityIndex) continue;
-        const isPlanner = step?.step?.case === 'plannerResponse' || step?.type === 15 || step?.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE';
-        if (!isPlanner || !ACTIVE.has(statusOf(step))) continue;
-        const v = step?.step?.value ?? step?.plannerResponse;
-        if (!finalTextOrMedia(v) || v?.toolCalls?.length) continue;
-        const text = (v?.response?.trim?.() || v?.modifiedResponse?.trim?.() || '').trim();
-        const isSubstantive = Boolean(v?.media?.length) || isSubstantiveProse(text);
-        if (!isSubstantive && openPlan) continue;
-        if (!isSubstantive && priorInteractivePos >= 0) {
-          let prevNonPlanner = null;
-          for (let j = pos - 1; j >= 0; j--) {
-            const k = nameOf(after[j]?.step?.case || String(after[j]?.type || '').replace(/^CORTEX_STEP_TYPE_/, '').toLowerCase());
-            if (k === 'planner_response' || after[j]?.type === 15) continue;
-            prevNonPlanner = after[j];
-            break;
-          }
-          if (prevNonPlanner && isInteractivePromptStep(prevNonPlanner)) continue;
-        }
-        streamingAnswerIndex = idx;
-      }
-    }
-    const streamingAnswer = streamingAnswerIndex != null;
+    // A streamed paragraph may still acquire tool calls. Only change the
+    // visual indicator, never the lifetime or disclosure of the turn.
+    const tail = after.at(-1);
+    const value = tail?.step?.value ?? tail?.plannerResponse;
+    const writing = Boolean(running && !waiting && !current && lastActivityIndex != null &&
+      indexOfStep(tail) > lastActivityIndex && ACTIVE.has(statusOf(tail)) &&
+      (tail?.step?.case === 'plannerResponse' || tail?.type === 15 || tail?.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE') &&
+      finalTextOrMedia(value) && !value?.toolCalls?.length);
     const narrationSteps = new Set();
     const precedesInteractivePrompt = stepPos => {
       for (let j = stepPos + 1; j < after.length; j++) {
@@ -727,7 +676,7 @@ const agTurnActivityModel = (() => {
     const eligibleNarration = (step, stepPos) => isNarrationCandidate(step) && !precedesInteractivePrompt(stepPos);
     const proseCandidates = after.filter((step, pos) => eligibleNarration(step, pos));
     const lastProseIndex = proseCandidates.length ? indexOfStep(proseCandidates.at(-1)) : null;
-    if (activity.size > 0 || (users.length === 0 && proseCandidates.length > 1)) {
+    if (activity.size > 0 || (wake && proseCandidates.length > 1)) {
       for (let pos = 0; pos < after.length; pos++) {
         const step = after[pos];
         const index = indexOfStep(step);
@@ -736,8 +685,6 @@ const agTurnActivityModel = (() => {
         if (priorInteractiveIndex != null && index <= priorInteractiveIndex) continue;
         if (!running && answerIndex != null) {
           if (index < answerIndex && eligibleNarration(step, pos)) narrationSteps.add(index);
-        } else if (streamingAnswer && streamingAnswerIndex != null) {
-          if (index < streamingAnswerIndex && eligibleNarration(step, pos)) narrationSteps.add(index);
         } else if (running && firstActivityIndex != null && lastActivityIndex != null) {
           const v = step?.step?.value ?? step?.plannerResponse;
           const hasToolCalls = Boolean(v?.toolCalls?.length);
@@ -754,67 +701,22 @@ const agTurnActivityModel = (() => {
     }
     const phaseLogs = [];
     if (running && activity.size > 0 && narrationSteps.size > 0 && firstActivityIndex != null) {
-      const makeBucket = () => ({
-        counts: { edit: 0, read: 0, search: 0, command: 0, mcp: 0, skill: 0, subagent: 0, other: 0, failed: 0, stopped: 0 },
-        files: new Set(), mcps: new Set(), skills: new Set(), subagents: new Set(),
-        readFiles: new Set(), editFiles: new Set(), searchTerms: new Set(), commands: new Set(),
-        unknownEdits: 0, hasAny: false,
-      });
-      const flushBucket = b => ({
-        type: 'summary',
-        counts: b.counts,
-        files: b.files.size,
-        unknownEdits: b.unknownEdits,
-        mcps: [...b.mcps],
-        skills: [...b.skills],
-        subagents: [...b.subagents],
-        readFiles: [...b.readFiles],
-        editFiles: [...b.editFiles],
-        searchTerms: [...b.searchTerms],
-        commands: [...b.commands],
-      });
-      let bucket = makeBucket();
-      const segSeen = new Set();
+      let phaseActions = [];
       for (const step of after) {
         const index = indexOfStep(step);
         if (index == null || index < firstActivityIndex) continue;
         if (priorInteractiveIndex != null && index <= priorInteractiveIndex) continue;
         if (narrationSteps.has(index)) {
-          if (bucket.hasAny) {
-            phaseLogs.push(flushBucket(bucket));
-            bucket = makeBucket();
+          if (phaseActions.length) {
+            phaseLogs.push({ type: 'summary', ...summarize(phaseActions) });
+            phaseActions = [];
           }
           const v = step?.step?.value ?? step?.plannerResponse;
           const text = (v?.response?.trim?.() || v?.modifiedResponse?.trim?.() || '').trim();
           if (text) phaseLogs.push({ type: 'prose', text });
           continue;
         }
-        const item = activity.get(index);
-        if (!item || item.kind === 'process' || item.kind === 'thinking') continue;
-        const id = step.metadata?.toolCall?.id || index;
-        if (segSeen.has(id)) continue;
-        segSeen.add(id);
-        if (item.state === 'canceled' || item.state === 'interrupted') { bucket.counts.stopped++; bucket.hasAny = true; continue; }
-        if (item.state === 'error' || item.state === 'invalid' || step.error) { bucket.counts.failed++; bucket.hasAny = true; continue; }
-        if (item.state !== 'done') continue;
-        bucket.counts[item.kind]++;
-        bucket.hasAny = true;
-        const editInfo = item.kind === 'edit' ? findEdit(step) : null;
-        const target = extractTarget(step, item.kind, editInfo?.key);
-        if (item.kind === 'read' && target) bucket.readFiles.add(target);
-        if (item.kind === 'search' && target) bucket.searchTerms.add(target);
-        if (item.kind === 'command' && target) bucket.commands.add(target);
-        if (item.kind === 'mcp') {
-          const label = item.server || item.tool || item.name;
-          if (label) bucket.mcps.add(label);
-        } else if (item.kind === 'skill') {
-          if (item.skill) bucket.skills.add(item.skill);
-        } else if (item.kind === 'subagent') {
-          if (item.label) bucket.subagents.add(item.label);
-        } else if (item.kind === 'edit') {
-          if (target) bucket.editFiles.add(target);
-          if (editInfo?.key) bucket.files.add(editInfo.key); else bucket.unknownEdits++;
-        }
+        if (activity.has(index) && actions.has(step)) phaseActions.push(actions.get(step));
       }
     }
     const currentPhaseStartIndex = (running && phaseLogs.length > 0 && narrationSteps.size > 0)
@@ -829,14 +731,11 @@ const agTurnActivityModel = (() => {
       ? phase
       : null;
     return {
-      identity, startIndex, lastIndex, answerIndex, firstActivityIndex, currentPhaseStartIndex, priorInteractiveIndex, phaseStartedAt, hasInteractiveSteps, activity, narrationSteps, phaseLogs, stepMeta, toolSteps, counts, current, latest,
-      mcps: [...mcps], skills: [...skills], subagents: [...subagents], activeSubagentSteps,
-      readFiles: [...readFiles], editFiles: [...editFiles], searchTerms: [...searchTerms], commands: [...commands],
+      identity, startIndex, lastIndex, answerIndex, firstActivityIndex, currentPhaseStartIndex,
+      activity, narrationSteps, phaseLogs, stepMeta, toolSteps, current, latest, activeSubagentSteps,
+      ...summarize(actions.values()),
       phase: activePhase,
-      phaseTexts: [...phaseTexts],
-      running, waiting, thinking: thinkingActive, hasAnswer, streamingAnswer, sentAt, images,
-      files: files.size, unknownEdits,
-      patch: successfulEdits > 0 && patchCount === successfulEdits ? { added, removed } : null,
+      running, waiting, thinking: thinkingActive, hasAnswer, writing, images,
     };
   }
 
@@ -871,6 +770,6 @@ const agTurnActivityModel = (() => {
     return 'default';
   }
 
-  return { classify, describeTurn, dotStateForTurn, indexOfStep, isSubstantiveProse, statusOf };
+  return { isQuestion, classify, describeTurn, dotStateForTurn, indexOfStep, isSubstantiveProse, statusOf };
 })();
 /* __AG_PLUGIN_TURN_ACTIVITY_MODEL_END__ */

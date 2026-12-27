@@ -1,5 +1,5 @@
 /* __AG_PLUGIN_TURN_ACTIVITY_CSS_START__ */
-html[data-ag-turn-activity-active="1"] :is([data-testid="conversation-view"], [data-testid="side-question-tab-conversation"]) [data-testid="agent-response"]:not([data-ag-turn-activity-inspected="1"]) :is(button[data-testid="worked-for-collapsible"], button[data-testid="tool-group-collapsible"], [data-testid="thinking-block"], [data-testid="thinking-collapsible-trigger"], [data-testid="thinking-collapsible-content"]) {
+html[data-ag-turn-activity-active="1"] :is([data-testid="conversation-view"], [data-testid="side-question-tab-conversation"]) [data-testid="agent-response"]:not([data-ag-turn-activity-inspected="1"]) :is(button[data-testid="worked-for-collapsible"], button[data-testid="tool-group-collapsible"], [data-testid="thinking-block"], [data-testid="thinking-collapsible-trigger"], [data-testid="thinking-collapsible-content"], [data-testid="ephemeral-tool-status"], [data-testid="agent-loading"]) {
   visibility: hidden !important;
 }
 
@@ -70,6 +70,49 @@ html[data-ag-turn-activity-active="1"] :is([data-testid="conversation-view"], [d
 [data-ag-turn-activity-host] > [data-ag-turn-activity-detail] {
   order: 4;
 }
+
+/* Keep earlier question segments in document order, ahead of the live plan.
+ * A waiting question stays below the current segment's explanation. */
+[data-ag-turn-activity-host] > [data-ag-turn-history],
+[data-ag-turn-activity-host] > [data-ag-turn-history-toggle] {
+  order: -1;
+}
+[data-ag-turn-activity-host] > [data-ag-turn-prompt] { order: 6; }
+[data-ag-turn-history-fold] { display: none !important; }
+button[data-ag-turn-history-toggle] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  text-align: start;
+  font-size: var(--ag-chat-font-size, 14px);
+  line-height: 1.5;
+  color: var(--muted-foreground, var(--foreground));
+  background: transparent;
+  border: 0;
+  padding: 4px 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+button[data-ag-turn-history-toggle="answer"] {
+  width: 100%;
+  margin-block: 4px 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border, #eae9e3);
+  border-radius: 12px;
+}
+button[data-ag-turn-history-toggle]:hover { color: var(--foreground); }
+button[data-ag-turn-history-toggle]::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+button[data-ag-turn-history-toggle="answer"]::after { margin-inline-start: auto; }
+button[data-ag-turn-history-toggle][aria-expanded="true"]::after { transform: rotate(135deg); }
 
 [data-ag-turn-activity-bar] {
   display: flex;

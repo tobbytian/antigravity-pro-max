@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-const source = readFileSync(new URL('../modules/turn-timing/turn-timing.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../modules/shared/native-turn.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../modules/turn-timing/turn-timing.js', import.meta.url), 'utf8');
 
 function mount({ isRunning = false, isLatest = true, mountActionRow = true, wrapActionButtons = false } = {}) {
   let clean;
@@ -223,4 +223,27 @@ test('Antigravity 2.42.0 assistant timing mounts when parent Fiber omits isRunni
   assert.ok(inline, 'timing should render even without parent isRunning');
   assert.ok(inline.textContent.includes('用时 5分19秒'));
   ui.cleanup();
+});
+
+test('timing follows the native provider even if a previous completion used the same DOM', () => {
+  const ui = mount();
+  assert.ok(ui.footer.querySelector('.ag-turn-timing--inline'));
+  const f = ui.responseEl.__reactFiber$test;
+  const steps = f.memoizedProps.container.steps;
+  const state = { status: 2, steps, trajectoryLength: steps.length };
+  let listener;
+  f.return = { memoizedProps: { value: {
+    getState: () => state,
+    onDidChange(cb) { listener = cb; return { dispose() { listener = null; } }; },
+  } } };
+  ui.flush();
+  assert.equal(ui.footer.querySelector('.ag-turn-timing--inline'), null);
+  steps.unshift({ status: 9 });
+  steps.push({ type: 141, status: 9 });
+  state.status = 1;
+  listener();
+  ui.flush();
+  assert.ok(ui.footer.querySelector('.ag-turn-timing--inline'));
+  ui.cleanup();
+  assert.equal(listener, null);
 });
